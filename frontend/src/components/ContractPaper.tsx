@@ -1,4 +1,11 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { ContractTableAdjustments, TemplateField } from "../types";
 import {
   CONTRACT_NUMBER_PLACEHOLDER,
@@ -21,6 +28,7 @@ interface ContractPaperProps {
   templateName?: string;
   highlight?: boolean;
   compact?: boolean;
+  activeFieldKey?: string;
   footer?: ReactNode;
 }
 
@@ -35,6 +43,7 @@ export function ContractPaper({
   templateName,
   highlight = true,
   compact = false,
+  activeFieldKey,
   footer,
 }: ContractPaperProps) {
   const paymentValues = useMemo(
@@ -60,8 +69,9 @@ export function ContractPaper({
         renderedValues,
         fields,
         highlight,
+        activeFieldKey,
       ),
-    [content, renderedValues, fields, highlight, tableAdjustments],
+    [content, renderedValues, fields, highlight, tableAdjustments, activeFieldKey],
   );
   const firstHeaderHtml = useMemo(() => {
     return [
@@ -80,6 +90,7 @@ export function ContractPaper({
     [contractNo, hideContractNumber, title],
   );
   const containerRef = useRef<HTMLDivElement>(null);
+  const lastActiveFieldRef = useRef<string | undefined>(undefined);
   const [pageWidth, setPageWidth] = useState(780);
   const [pages, setPages] = useState<string[]>(() => [bodyHtml]);
 
@@ -105,6 +116,43 @@ export function ContractPaper({
     });
     setPages(next.length ? next : [""]);
   }, [bodyHtml, firstHeaderHtml, nextHeaderHtml, pageWidth]);
+
+  useEffect(() => {
+    if (!activeFieldKey) {
+      lastActiveFieldRef.current = undefined;
+      return;
+    }
+    const container = containerRef.current;
+    if (!container) return;
+    const target = Array.from(
+      container.querySelectorAll<HTMLElement>("[data-field-key]"),
+    ).find((element) => element.dataset.fieldKey === activeFieldKey);
+    if (!target) return;
+
+    const scroller = container.closest<HTMLElement>(".paper-scroll");
+    if (!scroller) {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    const targetRect = target.getBoundingClientRect();
+    const scrollerRect = scroller.getBoundingClientRect();
+    const inView =
+      targetRect.top >= scrollerRect.top + 12 &&
+      targetRect.bottom <= scrollerRect.bottom - 12;
+    const changed = lastActiveFieldRef.current !== activeFieldKey;
+    lastActiveFieldRef.current = activeFieldKey;
+    if (!changed && inView) return;
+
+    const top =
+      scroller.scrollTop +
+      (targetRect.top - scrollerRect.top) -
+      scroller.clientHeight / 2 +
+      targetRect.height / 2;
+    scroller.scrollTo({
+      top: Math.max(0, top),
+      behavior: changed ? "smooth" : "auto",
+    });
+  }, [activeFieldKey, pages]);
 
   return (
     <div

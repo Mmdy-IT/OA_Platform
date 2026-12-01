@@ -1,5 +1,6 @@
 import { ConfigProvider } from "antd";
 import zhCN from "antd/locale/zh_CN";
+import { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import {
   AuthProvider,
@@ -26,7 +27,54 @@ import { ReviewInboxPage } from "./pages/ReviewInboxPage";
 import { TemplateEditorPage } from "./pages/TemplateEditorPage";
 import { TemplatesPage } from "./pages/TemplatesPage";
 
+const DESIGN_WIDTH = 1440;
+const MAX_PAGE_SCALE = 2.5;
+
+function useAdaptivePageScale() {
+  useEffect(() => {
+    let frame = 0;
+
+    const apply = () => {
+      frame = 0;
+      const root = document.documentElement;
+      const outerWidth = window.outerWidth || window.innerWidth;
+      const viewportHeight = window.innerHeight;
+      const scale =
+        outerWidth >= DESIGN_WIDTH
+          ? Math.min(MAX_PAGE_SCALE, outerWidth / DESIGN_WIDTH)
+          : 1;
+
+      if (scale > 1.001) {
+        root.style.zoom = scale.toFixed(3);
+      } else {
+        root.style.removeProperty("zoom");
+      }
+      root.style.setProperty("--app-scale", String(scale));
+      root.style.setProperty("--app-height", `${viewportHeight / scale}px`);
+    };
+
+    const schedule = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(apply);
+    };
+
+    apply();
+    window.addEventListener("resize", schedule);
+    window.addEventListener("orientationchange", schedule);
+    return () => {
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("orientationchange", schedule);
+      if (frame) window.cancelAnimationFrame(frame);
+      document.documentElement.style.removeProperty("zoom");
+      document.documentElement.style.removeProperty("--app-scale");
+      document.documentElement.style.removeProperty("--app-height");
+    };
+  }, []);
+}
+
 export default function App() {
+  useAdaptivePageScale();
+
   return (
     <ConfigProvider
       locale={zhCN}

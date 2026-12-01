@@ -1,4 +1,6 @@
 :root {
+  --app-height: 100vh;
+  --app-scale: 1;
   --palette-paper: #FCFCFB;
   --palette-moss: #D5DACE;
   --palette-sage: #465132;
@@ -43,7 +45,7 @@ html {
 body {
   margin: 0;
   min-width: 320px;
-  min-height: 100vh;
+  min-height: var(--app-height);
   color: var(--ink-900);
   background: var(--canvas);
   font-family: "Inter", "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
@@ -92,7 +94,7 @@ code {
 
 .fullscreen-loader {
   display: flex;
-  min-height: 100vh;
+  min-height: var(--app-height);
   align-items: center;
   justify-content: center;
   flex-direction: column;
@@ -118,14 +120,14 @@ code {
 /* Login */
 .login-page {
   display: grid;
-  min-height: 100vh;
+  min-height: var(--app-height);
   grid-template-columns: minmax(520px, 1.12fr) minmax(480px, 0.88fr);
   background: #f8f7f2;
 }
 
 .feishu-login-page {
   display: grid;
-  min-height: 100vh;
+  min-height: var(--app-height);
   place-items: center;
   padding: 28px;
   background:
@@ -252,7 +254,7 @@ code {
   z-index: 1;
   display: flex;
   width: min(760px, 100%);
-  min-height: 100vh;
+  min-height: var(--app-height);
   margin: 0 auto;
   padding: 48px 64px 38px;
   flex-direction: column;
@@ -605,14 +607,14 @@ code {
 
 /* App shell */
 .app-layout {
-  min-height: 100vh;
+  min-height: var(--app-height);
   background: var(--canvas);
 }
 
 .app-sider {
   position: sticky !important;
   top: 0;
-  height: 100vh;
+  height: var(--app-height);
   align-self: flex-start;
   z-index: 20;
   border-right: 1px solid #e6e9df;
@@ -622,7 +624,7 @@ code {
 
 .sider-inner {
   display: flex;
-  height: 100vh;
+  height: var(--app-height);
   padding: 24px 16px 18px;
   flex-direction: column;
   overflow: hidden;
@@ -1104,7 +1106,7 @@ code {
 }
 
 .app-content {
-  min-height: calc(100vh - 68px);
+  min-height: calc(var(--app-height) - 68px);
   background:
     radial-gradient(circle at 82% -8%, rgba(55, 113, 215, 0.05), transparent 30%),
     var(--canvas);
@@ -2024,6 +2026,12 @@ button.template-card:hover {
 .composer-field.has-error .ant-input,
 .composer-field.has-error .ant-input-affix-wrapper,
 .composer-field.has-error .ant-select-selector { border-color: #e68b8b !important; background: #fffafa; }
+.composer-field.is-preview-active {
+  border-radius: 8px;
+  outline: 1px solid rgba(92, 105, 72, 0.34);
+  outline-offset: 5px;
+  background: rgba(213, 218, 206, 0.16);
+}
 
 .field-index { color: #a6b1c1; font-family: "JetBrains Mono", Consolas, monospace; font-size: 8px; }
 .field-type-chip { margin-left: auto; padding: 2px 5px; border-radius: 4px; color: #95a1b2; background: #f4f6f9; font-size: 7.5px; font-weight: 400; }
@@ -2222,7 +2230,7 @@ button.template-card:hover {
 
 @media (min-width: 861px) {
   .content-container-workbench {
-    height: calc(100vh - 68px);
+    height: calc(var(--app-height) - 68px);
     padding: clamp(14px, 2.1vh, 26px) 34px;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -3204,7 +3212,7 @@ button.template-card:hover {
 
 .preview-toolbar .ant-tag { margin: 0 !important; border-radius: 5px !important; font-size: 8.5px !important; }
 .preview-note { display: flex; padding: 0 3px 10px; align-items: center; gap: 6px; color: #95a2b2; font-size: 8.5px; }
-.paper-scroll { height: calc(100vh - 205px); overflow: auto; padding: 10px 12px 28px; border-radius: 14px; background: #e9eef6; scrollbar-width: thin; }
+.paper-scroll { height: calc(var(--app-height) - 205px); overflow: auto; padding: 10px 12px 28px; border-radius: 14px; background: #e9eef6; scrollbar-width: thin; }
 
 /* Contract paper */
 .contract-paper {
@@ -3322,6 +3330,24 @@ button.template-card:hover {
 .paper-value { border-radius: 2px; color: #4E5D3E; background: rgba(90, 106, 70, 0.09); }
 .paper-blank { color: #bd8d35; }
 .paper-empty { color: #4d5560; }
+.paper-field-active {
+  border-radius: 3px;
+  color: #7a4e08 !important;
+  background: #ffe4a3 !important;
+  outline: 2px solid #c58a24;
+  outline-offset: 2px;
+  animation: paper-field-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes paper-field-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px rgba(197, 138, 36, 0.18);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(197, 138, 36, 0.34);
+  }
+}
 
 .paper-signature-space { height: 84px; }
 
@@ -3773,7 +3799,7 @@ button.template-card:hover {
 
 .fields-config-help { margin-top: 6px; color: #96a2b2; font-size: 8.5px; line-height: 1.6; }
 .field-collapse {
-  max-height: calc(100vh - 300px);
+  max-height: calc(var(--app-height) - 300px);
   margin-top: 14px;
   padding-right: 6px;
   overflow-y: auto;
@@ -3857,7 +3883,7 @@ button.template-card:hover {
 @media (max-width: 900px) {
   .login-page { display: block; background: #f8fafc; }
   .login-showcase { display: none; }
-  .login-panel { min-height: 100vh; padding: 28px 22px; }
+  .login-panel { min-height: var(--app-height); padding: 28px 22px; }
   .login-card { width: 100%; max-width: 440px; }
   .app-topbar { padding: 0 18px !important; }
   .content-container { padding: 23px 18px 45px; }
@@ -3887,7 +3913,7 @@ button.template-card:hover {
 @media (max-width: 680px) {
   .content-container { padding-inline: 14px; }
   .app-topbar { height: 60px; padding: 0 12px !important; }
-  .app-content { min-height: calc(100vh - 60px); }
+  .app-content { min-height: calc(var(--app-height) - 60px); }
   .topbar-breadcrumb > span:first-child, .crumb-divider { display: none; }
   .page-title { font-size: 23px; }
   .page-description { font-size: 11px; }
@@ -4165,22 +4191,31 @@ button.template-card:hover {
 
 .permission-person {
   display: flex;
-  min-width: 190px;
+  min-width: 0;
   align-items: center;
   gap: 10px;
 }
 
+.permission-person > div {
+  min-width: 0;
+}
+
 .permission-avatar {
-  display: grid;
+  display: inline-flex;
   width: 34px;
   height: 34px;
   flex: 0 0 auto;
-  place-items: center;
+  align-items: center;
+  justify-content: center;
   border-radius: 10px;
   color: #4E5D3E;
   background: linear-gradient(145deg, #edf0e8, #d5ddc8);
   font-size: 10px;
   font-weight: 650;
+}
+
+.permission-avatar.ant-avatar > img {
+  object-fit: cover;
 }
 
 .permission-avatar.large {
@@ -4193,6 +4228,9 @@ button.template-card:hover {
 .permission-person strong,
 .permission-person span {
   display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .permission-person strong {
@@ -4413,7 +4451,7 @@ button.template-card:hover {
 }
 
 .permission-request-page {
-  height: calc(100vh - 154px);
+  height: calc(var(--app-height) - 154px);
   min-height: 560px;
   overflow: hidden;
 }

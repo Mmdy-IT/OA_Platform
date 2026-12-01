@@ -187,6 +187,7 @@ export function ContractComposer({
   const [dropTarget, setDropTarget] = useState<{ table: number; position: number } | null>(null);
   const dragStateRef = useRef<{ table: number; from: number; to: number } | null>(null);
   const [errors, setErrors] = useState<Set<string>>(new Set());
+  const [previewFieldKey, setPreviewFieldKey] = useState<string | null>(null);
   const [busy, setBusy] = useState<"draft" | "submit" | null>(null);
   const [parties, setParties] = useState<PartyInfo[]>([]);
   const [partyLoading, setPartyLoading] = useState(true);
@@ -429,6 +430,7 @@ export function ContractComposer({
   );
 
   const requiredCount = activeFields.filter((field) => field.required).length;
+  const previewField = activeFields.find((field) => field.key === previewFieldKey);
   const completedRequired = activeFields.filter(
     (field) => field.required && (effectiveValues[field.key] || "").trim(),
   ).length;
@@ -651,6 +653,7 @@ export function ContractComposer({
   };
 
   const handleFieldChange = (field: TemplateField, value: string) => {
+    setPreviewFieldKey(field.key);
     const role = resolveAutoFill(field);
     if (role === "warehouse_short_name") {
       applyWarehouseSelection(field, value);
@@ -687,6 +690,7 @@ export function ContractComposer({
         ? "__title__"
         : invalidFields[0]?.field.key || missingFields[0]?.key;
       if (firstKey) {
+        if (firstKey !== "__title__") setPreviewFieldKey(firstKey);
         document.getElementById(`field-${firstKey}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
       }
       return false;
@@ -849,6 +853,8 @@ export function ContractComposer({
                       autoKindForField(field.key) ??
                       (uppercaseSources[field.key] ? "upper" : null)
                     }
+                    active={previewFieldKey === field.key}
+                    onActivate={() => setPreviewFieldKey(field.key)}
                     onChange={(value) => handleFieldChange(field, value)}
                   />
                 ))}
@@ -1040,11 +1046,13 @@ export function ContractComposer({
               <span className="panel-eyebrow">LIVE PREVIEW</span>
               <h3>合同预览</h3>
             </div>
-            <Tag color="blue" bordered={false}>实时生成</Tag>
+            <Tag color={previewField ? "gold" : "blue"} bordered={false}>
+              {previewField ? `定位：${previewField.label}` : "实时生成"}
+            </Tag>
           </div>
           <div className="preview-note">
             <EditOutlined />
-            空白项会以蓝色标记；表格正文行可在左侧增删，预览会实时同步。
+            正在填写的空白项会在右侧自动定位并高亮；表格正文行也可在左侧增删。
           </div>
           <div className="paper-scroll">
             <ContractPaper
@@ -1056,6 +1064,7 @@ export function ContractComposer({
               contractNo={contractNo}
               hideContractNumber={hideContractNumber}
               templateName={`${template.name} · ${template.version}`}
+              activeFieldKey={previewFieldKey || undefined}
               compact
             />
           </div>
@@ -1077,6 +1086,8 @@ function FieldControl({
   warehouseLoading,
   warehouseError,
   autoKind,
+  active,
+  onActivate,
   onChange,
 }: {
   field: TemplateField;
@@ -1090,6 +1101,8 @@ function FieldControl({
   warehouseLoading: boolean;
   warehouseError: boolean;
   autoKind: AutoAmountFieldKind | null;
+  active: boolean;
+  onActivate: () => void;
   onChange: (value: string) => void;
 }) {
   const autoRole = resolveAutoFill(field);
@@ -1131,7 +1144,11 @@ function FieldControl({
   };
 
   return (
-    <div className={`composer-field ${error ? "has-error" : ""}`} id={`field-${field.key}`}>
+    <div
+      className={`composer-field ${error ? "has-error" : ""} ${active ? "is-preview-active" : ""}`}
+      id={`field-${field.key}`}
+      onFocusCapture={onActivate}
+    >
       <label htmlFor={`input-${field.key}`}>
         <span className="field-index">{String(index + 1).padStart(2, "0")}</span>
         {field.label}

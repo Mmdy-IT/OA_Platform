@@ -6,7 +6,7 @@ import {
   TeamOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { Alert, Button, Checkbox, Drawer, Input, Table, Tag, message } from "antd";
+import { Alert, Avatar, Button, Checkbox, Drawer, Input, Table, Tag, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api";
@@ -80,7 +80,7 @@ export function AdminPermissionsPage() {
     return items.filter((item) => {
       if (roleFilter !== "all" && item.role !== roleFilter) return false;
       if (!keyword) return true;
-      return [item.display_name, item.username, item.department, item.union_id]
+      return [item.display_name, item.username, item.department, item.job_title]
         .join(" ")
         .toLowerCase()
         .includes(keyword);
@@ -145,12 +145,19 @@ export function AdminPermissionsPage() {
     {
       title: "人员",
       key: "person",
+      width: 200,
       render: (_, record) => (
         <div className="permission-person">
-          <span className="permission-avatar">{initials(record.display_name)}</span>
+          <Avatar
+            size={34}
+            src={record.avatar_url || undefined}
+            className="permission-avatar"
+          >
+            {initials(record.display_name)}
+          </Avatar>
           <div>
             <strong>{record.display_name || record.username}</strong>
-            <span>{record.username} · OA ID {record.oa_user_id ?? "-"}</span>
+            <span>{record.username}</span>
           </div>
         </div>
       ),
@@ -159,12 +166,14 @@ export function AdminPermissionsPage() {
       title: "部门",
       dataIndex: "department",
       key: "department",
+      width: 190,
       render: (value: string) => value || "-",
     },
     {
       title: "岗位",
       dataIndex: "job_title",
       key: "job_title",
+      width: 160,
       render: (value: string) => value || "-",
     },
     {
@@ -177,14 +186,6 @@ export function AdminPermissionsPage() {
           {ROLE_META[role]?.label || role}
         </Tag>
       ),
-    },
-    {
-      title: "飞书 union_id",
-      dataIndex: "union_id",
-      key: "union_id",
-      width: 190,
-      render: (value: string) =>
-        value ? <code className="permission-union-id">{value}</code> : <span className="muted-text">未绑定</span>,
     },
     {
       title: "已开通子模块",
@@ -280,7 +281,7 @@ export function AdminPermissionsPage() {
           <Input
             allowClear
             prefix={<SearchOutlined />}
-            placeholder="搜索姓名、账号、部门或 union_id"
+            placeholder="搜索姓名、账号、部门或岗位"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             className="contract-search"
@@ -306,7 +307,13 @@ export function AdminPermissionsPage() {
         {editing && (
           <div className="permission-editor">
             <div className="permission-editor-profile">
-              <span className="permission-avatar large">{initials(editing.display_name)}</span>
+              <Avatar
+                size={48}
+                src={editing.avatar_url || undefined}
+                className="permission-avatar large"
+              >
+                {initials(editing.display_name)}
+              </Avatar>
               <div>
                 <strong>{editing.display_name || editing.username}</strong>
                 <span>{editing.username} · {editing.department || "未设置部门"}</span>

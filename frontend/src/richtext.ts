@@ -46,7 +46,7 @@ const ALLOWED_TAGS = [
 
 const SANITIZE_OPTIONS = {
   ALLOWED_TAGS,
-  ALLOWED_ATTR: ["style", "colspan", "rowspan", "start"],
+  ALLOWED_ATTR: ["style", "class", "colspan", "rowspan", "start", "data-field-key"],
   ALLOW_DATA_ATTR: false,
 };
 
@@ -124,6 +124,7 @@ function replacePlaceholdersInTextNodes(
   values: Record<string, string>,
   fields: TemplateField[],
   highlight: boolean,
+  activeFieldKey?: string,
 ): void {
   const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
@@ -160,6 +161,10 @@ function replacePlaceholdersInTextNodes(
         span.className = highlight ? "paper-blank" : "paper-empty";
         span.textContent = "________________";
       }
+      span.dataset.fieldKey = key;
+      if (key === activeFieldKey) {
+        span.classList.add("paper-field-active");
+      }
       fragment.appendChild(span);
       last = match.index + match[0].length;
     }
@@ -173,10 +178,11 @@ export function renderPlaceholderHtml(
   values: Record<string, string>,
   fields: TemplateField[] = [],
   highlight = true,
+  activeFieldKey?: string,
 ): string {
   const base = toEditorHtml(content);
   const doc = new DOMParser().parseFromString(base, "text/html");
-  replacePlaceholdersInTextNodes(doc, values, fields, highlight);
+  replacePlaceholdersInTextNodes(doc, values, fields, highlight, activeFieldKey);
   return sanitizeRichHtml(doc.body.innerHTML);
 }
 
