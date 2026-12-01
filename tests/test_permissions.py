@@ -248,13 +248,13 @@ def test_permission_role_change_is_not_hidden_by_default_cache(monkeypatch):
     assert user_permissions.resolve_access_profile(user)["role"] == "admin"
 
 
-def test_review_permission_is_only_effective_for_legal_role(monkeypatch):
-    assert "reviews" not in user_permissions.permission_defaults("admin")
+def test_review_permission_can_be_granted_to_any_role(monkeypatch):
+    assert "reviews" in user_permissions.permission_defaults("admin")
     assert "reviews" not in user_permissions.permission_defaults("business")
     assert "reviews" in user_permissions.permission_defaults("legal")
     assert user_permissions._load_permissions_json(
         '["dashboard", "reviews"]', "business"
-    ) == ("dashboard",)
+    ) == ("dashboard", "reviews")
 
     monkeypatch.setattr(user_permissions, "_TABLE_READY", True)
     monkeypatch.setattr(
@@ -272,10 +272,10 @@ def test_review_permission_is_only_effective_for_legal_role(monkeypatch):
     profile = user_permissions._fetch_access_profile_for_user(
         {"id": 1, "username": "admin", "role": "admin"}
     )
-    assert profile["permissions"] == ["dashboard", "templates"]
+    assert profile["permissions"] == ["dashboard", "reviews", "templates"]
 
 
-def test_non_legal_user_cannot_be_granted_or_request_review_permission(monkeypatch):
+def test_non_legal_user_can_be_granted_review_permission(monkeypatch):
     monkeypatch.setattr(user_permissions, "_TABLE_READY", True)
     monkeypatch.setattr(user_permissions, "_sync_local_users", lambda _cursor: None)
     monkeypatch.setattr(
@@ -290,16 +290,11 @@ def test_non_legal_user_cannot_be_granted_or_request_review_permission(monkeypat
         ),
     )
 
-    with pytest.raises(user_permissions.UserPermissionValidationError):
-        user_permissions.update_user_permission(
-            7, permissions=["dashboard", "contracts", "reviews"]
-        )
-    with pytest.raises(user_permissions.UserPermissionValidationError):
-        user_permissions.create_permission_request(
-            {"id": 8, "role": "business", "permissions": ["dashboard", "contracts"]},
-            permissions=["reviews"],
-            reason="尝试申请审核权限",
-        )
+    result = user_permissions.update_user_permission(
+        7, permissions=["dashboard", "contracts", "reviews"]
+    )
+    assert result["id"] == 7
+    assert user_permissions._normalize_permission_keys(["reviews"]) == ("reviews",)
 
 
 def test_business_cannot_access_review_module(client, login_as):
@@ -552,7 +547,7 @@ def test_permission_request_approval_merges_existing_permissions(monkeypatch):
     assert result["reviewer_name"] == "系统管理员"
 
 
-def test_permission_request_approval_skips_reviews_for_non_legal_target(monkeypatch):
+def test_permission_request_approval_keeps_reviews_for_non_legal_target(monkeypatch):
     request_row = {
         "id": 13,
         "oa_user_id": 4,
@@ -606,7 +601,7 @@ def test_permission_request_approval_skips_reviews_for_non_legal_target(monkeypa
     ]
     assert permission_updates
     merged = set(json.loads(permission_updates[0][0]))
-    assert merged == {"dashboard", "contracts", "parties"}
+    assert merged == {"dashboard", "contracts", "reviews", "parties"}
 
 
 def test_permission_values_are_validated(monkeypatch):

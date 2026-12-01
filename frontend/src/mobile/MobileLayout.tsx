@@ -32,6 +32,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/procurement": "采购管理",
   "/permission-requests": "权限申请",
   "/admin/permissions": "权限管理",
+  "/bundle-rules": "合同包规则",
   "/my": "我的",
 };
 
@@ -72,7 +73,7 @@ export function MobileLayout() {
           ...(allowed("templates")
             ? [
                 { label: "合同模板", path: "/templates", icon: "模", badge: "桌面端" },
-                { label: "合同包规则", path: "/bundle-rules", icon: "包", badge: "桌面端" },
+                { label: "合同包规则", path: "/bundle-rules", icon: "包", badge: "进入" },
               ]
             : []),
         ],
@@ -102,6 +103,7 @@ export function MobileLayout() {
       "/procurement",
       "/permission-requests",
       "/admin/permissions",
+      "/bundle-rules",
     ]);
     if (!mobilePaths.has(path)) {
       message.info("该模块暂未适配移动端，请使用桌面端访问。");

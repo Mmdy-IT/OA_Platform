@@ -78,7 +78,7 @@ MODULE_KEYS = tuple(item["key"] for item in MODULES)
 MODULE_ORDER = {key: index for index, key in enumerate(MODULE_KEYS)}
 
 ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
-    "admin": ("dashboard", "contracts", "party_a", "parties", "templates"),
+    "admin": ("dashboard", "contracts", "party_a", "parties", "reviews", "templates"),
     "legal": ("dashboard", "contracts", "party_a", "parties", "reviews", "templates"),
     "business": ("dashboard", "contracts"),
 }
@@ -260,10 +260,7 @@ def _load_permissions_json(raw: Any, role: str = "business") -> tuple[str, ...]:
     parsed = _parse_permission_keys(raw)
     if parsed is None:
         return permission_defaults(role)
-    keys = set(parsed)
-    if role != "legal":
-        keys.discard("reviews")
-    return tuple(sorted((key for key in keys if key in MODULE_ORDER), key=MODULE_ORDER.get))
+    return parsed
 
 
 def _normalize_permission_keys(values: list[str]) -> tuple[str, ...]:
@@ -646,8 +643,6 @@ def update_user_permission(
             existing = _select_record(cursor, record_id)
             if not existing:
                 raise UserPermissionNotFound("人员权限记录不存在")
-            if "reviews" in normalized and str(existing.get("role") or "") != "legal":
-                raise UserPermissionValidationError("仅法务角色可开通审核工作台权限")
             try:
                 cursor.execute(
                     f"""
@@ -725,8 +720,6 @@ def create_permission_request(
     normalized = _normalize_permission_keys(permissions)
     if not normalized:
         raise UserPermissionValidationError("请至少选择一个申请开通的权限")
-    if "reviews" in normalized and str(user.get("role") or "") != "legal":
-        raise UserPermissionValidationError("仅法务角色可申请审核工作台权限")
     reason_value = (reason or "").strip()
     if not reason_value:
         raise UserPermissionValidationError("请填写开通事由")
@@ -852,15 +845,15 @@ def review_permission_request(
                 target = cursor.fetchone()
                 if not target:
                     raise UserPermissionNotFound("申请人的权限记录不存在")
-                target_role = str(target.get("role") or "")
                 merged = set(
-                    _load_permissions_json(target.get("permissions_json"), target_role)
+                    _load_permissions_json(
+                        target.get("permissions_json"),
+                        str(target.get("role") or ""),
+                    )
                 )
                 requested = set(
                     _parse_permission_keys(request_row.get("permissions_json")) or ()
                 )
-                if target_role != "legal":
-                    requested.discard("reviews")
                 merged.update(requested)
                 normalized = tuple(sorted(merged, key=MODULE_ORDER.get))
                 cursor.execute(

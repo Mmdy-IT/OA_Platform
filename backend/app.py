@@ -2194,8 +2194,6 @@ def review_contract(
     background_tasks: BackgroundTasks,
     user: dict = Depends(require_permission("reviews")),
 ):
-    if user["role"] != "legal":
-        raise HTTPException(status_code=403, detail="仅法务角色可以审批合同")
     with db_cursor(commit=True) as conn:
         row = conn.execute("SELECT * FROM contracts WHERE id = ?", (contract_id,)).fetchone()
         if not row:

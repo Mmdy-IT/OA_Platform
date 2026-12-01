@@ -1,4 +1,4 @@
-import { RightOutlined, SearchOutlined } from "@ant-design/icons";
+import { DesktopOutlined, RightOutlined, SearchOutlined } from "@ant-design/icons";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api";
@@ -70,6 +70,11 @@ export function MobileContractsPage() {
             {filter.label}
           </button>
         ))}
+      </div>
+
+      <div className="mobile-desktop-hint">
+        <DesktopOutlined />
+        <span>新建合同请使用桌面端</span>
       </div>
 
       <div className="mobile-section-head mobile-list-head">

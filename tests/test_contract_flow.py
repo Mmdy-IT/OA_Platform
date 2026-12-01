@@ -64,25 +64,36 @@ def test_business_to_legal_contract_flow(client, login_as):
     ).status_code == 403
 
     login_as(client, "admin", "Admin@123")
-    assert client.post(
+    admin_approved = client.post(
         f"/api/contracts/{contract['id']}/review",
-        json={"decision": "approve", "comment": "管理员不应审批"},
-    ).status_code == 403
+        json={"decision": "approve", "comment": "管理员审批通过"},
+    )
+    assert admin_approved.status_code == 200, admin_approved.text
+    assert admin_approved.json()["status"] == "approved"
+
+    login_as(client, "business", "Business@123")
+    legal_contract_response = client.post(
+        "/api/contracts",
+        json={"template_id": template["id"], "title": "法务审批测试合同", "field_values": values},
+    )
+    assert legal_contract_response.status_code == 201, legal_contract_response.text
+    legal_contract = legal_contract_response.json()
+    assert client.post(f"/api/contracts/{legal_contract['id']}/submit").status_code == 200
 
     login_as(client, "legal", "Legal@123")
     pending = client.get(
         "/api/contracts", params={"status": "pending", "scope": "all"}
     ).json()["items"]
-    assert any(item["id"] == contract["id"] for item in pending)
+    assert any(item["id"] == legal_contract["id"] for item in pending)
 
     approved = client.post(
-        f"/api/contracts/{contract['id']}/review",
+        f"/api/contracts/{legal_contract['id']}/review",
         json={"decision": "approve", "comment": "条款核对无误，同意签署。"},
     )
     assert approved.status_code == 200, approved.text
     assert approved.json()["status"] == "approved"
 
-    pdf = client.get(f"/api/contracts/{contract['id']}/pdf")
+    pdf = client.get(f"/api/contracts/{legal_contract['id']}/pdf")
     assert pdf.status_code == 200
     assert pdf.headers["content-type"].startswith("application/pdf")
     assert pdf.content.startswith(b"%PDF")

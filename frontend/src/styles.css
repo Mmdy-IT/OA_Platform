@@ -7419,6 +7419,148 @@ button.template-card:hover {
   font-size: 16px;
 }
 
+.mobile-desktop-hint {
+  display: flex;
+  margin-top: 11px;
+  padding: 9px 11px;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #e4e9dd;
+  border-radius: 9px;
+  color: #7e8b74;
+  background: #f5f8f1;
+  font-size: 9px;
+}
+
+.mobile-bundle-toolbar {
+  display: flex;
+  padding: 15px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-radius: 14px;
+  color: #f8faf4;
+  background: linear-gradient(135deg, #465132, #5b704c);
+}
+
+.mobile-bundle-toolbar span,
+.mobile-bundle-toolbar strong {
+  display: block;
+}
+
+.mobile-bundle-toolbar span {
+  color: rgba(248, 250, 244, 0.55);
+  font-size: 7.5px;
+  letter-spacing: 0.12em;
+}
+
+.mobile-bundle-toolbar strong {
+  margin-top: 4px;
+  font-size: 16px;
+}
+
+.mobile-bundle-toolbar button {
+  display: inline-flex;
+  height: 32px;
+  padding: 0 11px;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid rgba(248, 250, 244, 0.28);
+  border-radius: 999px;
+  color: #f8faf4;
+  background: rgba(248, 250, 244, 0.1);
+  font-size: 9px;
+}
+
+.mobile-bundle-list {
+  display: grid;
+  margin-top: 12px;
+  gap: 9px;
+}
+
+.mobile-bundle-card {
+  padding: 14px;
+  border: 1px solid #e2e7da;
+  border-radius: 13px;
+  background: #fff;
+}
+
+.mobile-bundle-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mobile-bundle-card-head strong,
+.mobile-bundle-card-head small {
+  display: block;
+}
+
+.mobile-bundle-card-head strong {
+  color: #29372e;
+  font-size: 11px;
+}
+
+.mobile-bundle-card-head small {
+  margin-top: 4px;
+  color: #96a18d;
+  font-size: 8.5px;
+}
+
+.mobile-bundle-required {
+  display: flex;
+  margin-top: 12px;
+  padding: 9px 10px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-radius: 8px;
+  background: #f3f6ef;
+}
+
+.mobile-bundle-required span {
+  color: #98a38f;
+  font-size: 8px;
+}
+
+.mobile-bundle-required strong {
+  color: #3e4d36;
+  font-size: 9.5px;
+  font-weight: 600;
+  text-align: right;
+}
+
+.mobile-bundle-actions {
+  display: grid;
+  margin-top: 10px;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.mobile-bundle-actions button {
+  height: 31px;
+  border: 1px solid #dfe6d8;
+  border-radius: 8px;
+  color: #526247;
+  background: #f7faf3;
+  font-size: 9px;
+}
+
+.mobile-bundle-actions button.danger {
+  color: #9a4e3f;
+  background: #fbf1ed;
+  border-color: #efd8cf;
+}
+
+.mobile-bundle-form .ant-form-item {
+  margin-bottom: 13px;
+}
+
+.mobile-bundle-form .ant-form-item-label > label {
+  font-size: 10px;
+}
+
 /* Dropdown labels stay on one line, even when the configured option is long */
 .ant-select-dropdown .ant-select-item-option {
   overflow: hidden;

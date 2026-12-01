@@ -74,13 +74,8 @@ export function MobilePermissionRequestPage() {
   }, [modules]);
 
   const availableModules = useMemo(
-    () =>
-      modules.filter(
-        (module) =>
-          !granted.has(module.key) &&
-          (module.key !== "reviews" || user?.role === "legal"),
-      ),
-    [modules, granted, user?.role],
+    () => modules.filter((module) => !granted.has(module.key)),
+    [modules, granted],
   );
 
   const pendingCount = items.filter((item) => item.status === "pending").length;

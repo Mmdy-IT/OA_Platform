@@ -63,7 +63,6 @@ export function MobileAdminPermissionsPage() {
   };
 
   const toggle = (module: PermissionModule) => {
-    if (module.key === "reviews" && editing?.role !== "legal") return;
     setDraft((current) =>
       current.includes(module.key)
         ? current.filter((key) => key !== module.key)
@@ -168,17 +167,15 @@ export function MobileAdminPermissionsPage() {
               <SafetyCertificateOutlined />
             </div>
             {modules.map((module) => {
-              const locked = module.key === "reviews" && editing.role !== "legal";
               return (
-                <label key={module.key} className={`mobile-permission-option ${locked ? "disabled" : ""}`}>
+                <label key={module.key} className="mobile-permission-option">
                   <Checkbox
                     checked={draft.includes(module.key)}
-                    disabled={locked}
                     onChange={() => toggle(module)}
                   />
                   <span>
                     <strong>{module.label}</strong>
-                    <small>{locked ? "仅法务角色可开通" : module.description}</small>
+                    <small>{module.description}</small>
                   </span>
                 </label>
               );

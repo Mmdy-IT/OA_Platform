@@ -30,6 +30,7 @@ import { TemplateEditorPage } from "./pages/TemplateEditorPage";
 import { TemplatesPage } from "./pages/TemplatesPage";
 import { MobileContractDetailPage } from "./mobile/MobileContractDetailPage";
 import { MobileContractsPage } from "./mobile/MobileContractsPage";
+import { MobileBundleRulesPage } from "./mobile/MobileBundleRulesPage";
 import { MobileHomePage } from "./mobile/MobileHomePage";
 import { MobileLayout } from "./mobile/MobileLayout";
 import { MobileMyPage } from "./mobile/MobileMyPage";
@@ -312,6 +313,14 @@ export default function App() {
                     element={
                       <RequirePermission permissions={["party_a"]}>
                         <MobilePartyPage partyType="甲方" />
+                      </RequirePermission>
+                    }
+                  />
+                  <Route
+                    path="/bundle-rules"
+                    element={
+                      <RequirePermission permissions={["templates"]}>
+                        <MobileBundleRulesPage />
                       </RequirePermission>
                     }
                   />
