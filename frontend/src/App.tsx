@@ -27,24 +27,25 @@ import { ReviewInboxPage } from "./pages/ReviewInboxPage";
 import { TemplateEditorPage } from "./pages/TemplateEditorPage";
 import { TemplatesPage } from "./pages/TemplatesPage";
 
-const DESIGN_WIDTH = 1440;
-const MAX_PAGE_SCALE = 2.5;
+const MIN_PAGE_SCALE = 0.7;
 
 function useAdaptivePageScale() {
   useEffect(() => {
     let frame = 0;
+    let baseWidth = 0;
 
     const apply = () => {
       frame = 0;
       const root = document.documentElement;
       const outerWidth = window.outerWidth || window.innerWidth;
       const viewportHeight = window.innerHeight;
-      const scale =
-        outerWidth >= DESIGN_WIDTH
-          ? Math.min(MAX_PAGE_SCALE, outerWidth / DESIGN_WIDTH)
-          : 1;
+      if (!baseWidth) baseWidth = outerWidth;
+      const scale = Math.min(
+        1,
+        Math.max(MIN_PAGE_SCALE, outerWidth / Math.max(baseWidth, 1)),
+      );
 
-      if (scale > 1.001) {
+      if (scale < 0.999) {
         root.style.zoom = scale.toFixed(3);
       } else {
         root.style.removeProperty("zoom");
