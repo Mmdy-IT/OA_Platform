@@ -44,7 +44,13 @@ export function MobileMyPage() {
     <div className="mobile-page-body">
       <section className="mobile-profile-card">
         <div className="mobile-profile-main">
-          <span className="mobile-profile-avatar">{user?.display_name?.slice(0, 1) || "我"}</span>
+          <span className="mobile-profile-avatar">
+            {user?.avatar_url ? (
+              <img src={user.avatar_url} alt={user.display_name || "头像"} />
+            ) : (
+              user?.display_name?.slice(0, 1) || "我"
+            )}
+          </span>
           <div>
             <strong>{user?.display_name || user?.username}</strong>
             <span>{[user?.job_title, user?.department].filter(Boolean).join(" · ") || "岗位未设置"}</span>

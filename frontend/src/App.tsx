@@ -33,6 +33,9 @@ import { MobileContractsPage } from "./mobile/MobileContractsPage";
 import { MobileHomePage } from "./mobile/MobileHomePage";
 import { MobileLayout } from "./mobile/MobileLayout";
 import { MobileMyPage } from "./mobile/MobileMyPage";
+import { MobileAdminPermissionsPage } from "./mobile/MobileAdminPermissionsPage";
+import { MobilePartyPage } from "./mobile/MobilePartyPage";
+import { MobilePermissionRequestPage } from "./mobile/MobilePermissionRequestPage";
 import { MobileProcurementPage } from "./mobile/MobileProcurementPage";
 import { MobileReviewsPage } from "./mobile/MobileReviewsPage";
 import { MobileUnavailablePage } from "./mobile/MobileUnavailablePage";
@@ -304,7 +307,32 @@ export default function App() {
                       </RequirePermission>
                     }
                   />
+                  <Route
+                    path="/party-a"
+                    element={
+                      <RequirePermission permissions={["party_a"]}>
+                        <MobilePartyPage partyType="甲方" />
+                      </RequirePermission>
+                    }
+                  />
+                  <Route
+                    path="/parties"
+                    element={
+                      <RequirePermission permissions={["parties"]}>
+                        <MobilePartyPage partyType="乙方" />
+                      </RequirePermission>
+                    }
+                  />
                   <Route path="/procurement" element={<MobileProcurementPage />} />
+                  <Route path="/permission-requests" element={<MobilePermissionRequestPage />} />
+                  <Route
+                    path="/admin/permissions"
+                    element={
+                      <RequireRole roles={["admin"]}>
+                        <MobileAdminPermissionsPage />
+                      </RequireRole>
+                    }
+                  />
                   <Route path="/my" element={<MobileMyPage />} />
                   <Route path="/no-access" element={<NoAccessPage />} />
                   <Route path="*" element={<MobileUnavailablePage />} />

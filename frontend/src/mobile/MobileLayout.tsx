@@ -24,9 +24,13 @@ export function useMobileNav(): MobileNavContextValue {
 
 const PAGE_TITLES: Record<string, string> = {
   "/dashboard": "工作台",
-  "/contracts": "合同",
+  "/contracts": "合同列表",
+  "/party-a": "甲方主体信息",
+  "/parties": "乙方主体信息",
   "/reviews": "审核工作台",
   "/procurement": "采购管理",
+  "/permission-requests": "权限申请",
+  "/admin/permissions": "权限管理",
   "/my": "我的",
 };
 
@@ -50,31 +54,38 @@ export function MobileLayout() {
     const allowed = (permission: PermissionKey) => hasPermission(user, permission);
     return [
       {
-        name: "业务办理",
+        name: "合同管理",
         items: [
           ...(allowed("contracts")
-            ? [{ label: "合同管理", path: "/contracts", icon: "合", badge: "进入" }]
+            ? [{ label: "合同列表", path: "/contracts", icon: "合", badge: "进入" }]
+            : []),
+          ...(allowed("party_a")
+            ? [{ label: "甲方主体信息", path: "/party-a", icon: "甲", badge: "进入" }]
+            : []),
+          ...(allowed("parties")
+            ? [{ label: "乙方主体信息", path: "/parties", icon: "乙", badge: "进入" }]
             : []),
           ...(allowed("reviews")
             ? [{ label: "审核工作台", path: "/reviews", icon: "审", badge: "待办" }]
             : []),
-          { label: "采购管理", path: "/procurement", icon: "采", badge: "演示" },
+          ...(allowed("templates")
+            ? [
+                { label: "合同模板", path: "/templates", icon: "模", badge: "桌面端" },
+                { label: "合同包规则", path: "/bundle-rules", icon: "包", badge: "桌面端" },
+              ]
+            : []),
         ],
       },
       {
-        name: "基础资料",
-        items: [
-          { label: "合同模板", path: "/templates", icon: "模", badge: "桌面端" },
-          { label: "甲方主体", path: "/party-a", icon: "甲", badge: "桌面端" },
-          { label: "乙方主体", path: "/parties", icon: "乙", badge: "桌面端" },
-        ],
+        name: "采购管理",
+        items: [{ label: "采购管理", path: "/procurement", icon: "采", badge: "演示" }],
       },
       {
         name: "系统管理",
         items: [
-          { label: "权限申请", path: "/permission-requests", icon: "权", badge: "桌面端" },
+          { label: "权限申请", path: "/permission-requests", icon: "权", badge: "进入" },
           ...(user?.role === "admin"
-            ? [{ label: "权限管理", path: "/admin/permissions", icon: "管", badge: "桌面端" }]
+            ? [{ label: "权限管理", path: "/admin/permissions", icon: "管", badge: "进入" }]
             : []),
         ],
       },
@@ -82,7 +93,15 @@ export function MobileLayout() {
   }, [user]);
 
   const openModule = (path: string) => {
-    const mobilePaths = new Set(["/contracts", "/reviews", "/procurement"]);
+    const mobilePaths = new Set([
+      "/contracts",
+      "/party-a",
+      "/parties",
+      "/reviews",
+      "/procurement",
+      "/permission-requests",
+      "/admin/permissions",
+    ]);
     if (!mobilePaths.has(path)) {
       message.info("该模块暂未适配移动端，请使用桌面端访问。");
       return;
@@ -119,7 +138,11 @@ export function MobileLayout() {
                 <BellOutlined />
               </button>
               <button type="button" className="mobile-avatar" onClick={() => navigate("/my")}>
-                {user?.display_name?.slice(0, 1) || "我"}
+                {user?.avatar_url ? (
+                  <img src={user.avatar_url} alt={user.display_name || "头像"} />
+                ) : (
+                  user?.display_name?.slice(0, 1) || "我"
+                )}
               </button>
             </div>
           </header>
@@ -172,7 +195,13 @@ export function MobileLayout() {
                   </button>
                 </div>
                 <div className="mobile-drawer-profile">
-                  <span className="mobile-profile-avatar">{user?.display_name?.slice(0, 1) || "我"}</span>
+                  <span className="mobile-profile-avatar">
+                    {user?.avatar_url ? (
+                      <img src={user.avatar_url} alt={user.display_name || "头像"} />
+                    ) : (
+                      user?.display_name?.slice(0, 1) || "我"
+                    )}
+                  </span>
                   <div>
                     <strong>{user?.display_name || user?.username}</strong>
                     <span>{[user?.job_title, user?.department].filter(Boolean).join(" · ") || "未设置岗位"}</span>

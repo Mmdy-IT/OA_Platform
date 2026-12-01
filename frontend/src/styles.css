@@ -7004,6 +7004,413 @@ button.template-card:hover {
   border-color: #dfe6d8;
 }
 
+.mobile-avatar img,
+.mobile-profile-avatar img,
+.mobile-permission-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+.mobile-avatar,
+.mobile-profile-avatar {
+  overflow: hidden;
+}
+
+.mobile-party-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mobile-party-toolbar .mobile-search {
+  flex: 1;
+}
+
+.mobile-party-add {
+  display: inline-flex;
+  height: 38px;
+  padding: 0 13px;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 10px;
+  color: #f8faf4;
+  background: #465132;
+  font-size: 10px;
+}
+
+.mobile-party-list {
+  display: grid;
+  gap: 9px;
+}
+
+.mobile-party-card {
+  padding: 14px;
+  border: 1px solid #e2e7da;
+  border-radius: 13px;
+  background: #fff;
+}
+
+.mobile-party-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mobile-party-card-head strong,
+.mobile-party-card-head small {
+  display: block;
+}
+
+.mobile-party-card-head strong {
+  color: #29372e;
+  font-size: 12px;
+}
+
+.mobile-party-card-head small {
+  margin-top: 3px;
+  color: #95a08c;
+  font-size: 8.5px;
+}
+
+.mobile-party-card-head button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid #e2e7da;
+  border-radius: 8px;
+  color: #6d7c62;
+  background: #fbfcf8;
+  font-size: 12px;
+}
+
+.mobile-party-meta {
+  display: grid;
+  margin-top: 11px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.mobile-party-meta div {
+  min-width: 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: #f3f6ef;
+}
+
+.mobile-party-meta span,
+.mobile-party-meta strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-party-meta span {
+  color: #98a38f;
+  font-size: 7.5px;
+}
+
+.mobile-party-meta strong {
+  margin-top: 3px;
+  color: #3c4a35;
+  font-size: 9px;
+  font-weight: 550;
+}
+
+.mobile-party-card > p {
+  margin: 10px 0 0;
+  color: #899680;
+  font-size: 8.5px;
+  line-height: 1.5;
+}
+
+.mobile-party-form .ant-form-item {
+  margin-bottom: 12px;
+}
+
+.mobile-party-form .ant-form-item-label > label {
+  font-size: 10px;
+}
+
+.mobile-permission-hero {
+  display: flex;
+  padding: 17px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-radius: 16px;
+  color: #f7faf2;
+  background:
+    radial-gradient(circle at 94% 0%, rgba(213, 218, 206, 0.18), transparent 32%),
+    linear-gradient(135deg, #465132, #5b704c);
+  box-shadow: 0 14px 28px rgba(70, 81, 50, 0.15);
+}
+
+.mobile-permission-hero span,
+.mobile-permission-hero strong,
+.mobile-permission-hero small {
+  display: block;
+}
+
+.mobile-permission-hero span {
+  color: rgba(247, 250, 242, 0.55);
+  font-size: 7.5px;
+  letter-spacing: 0.12em;
+}
+
+.mobile-permission-hero strong {
+  margin-top: 4px;
+  font-size: 30px;
+  line-height: 1;
+}
+
+.mobile-permission-hero small {
+  margin-top: 4px;
+  color: rgba(247, 250, 242, 0.66);
+  font-size: 9px;
+}
+
+.mobile-permission-hero button {
+  display: inline-flex;
+  height: 34px;
+  padding: 0 12px;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid rgba(247, 250, 242, 0.28);
+  border-radius: 999px;
+  color: #f8faf4;
+  background: rgba(247, 250, 242, 0.1);
+  font-size: 9.5px;
+}
+
+.mobile-permission-list,
+.mobile-permission-user-list {
+  display: grid;
+  gap: 9px;
+}
+
+.mobile-permission-card,
+.mobile-permission-user {
+  padding: 14px;
+  border: 1px solid #e2e7da;
+  border-radius: 13px;
+  background: #fff;
+}
+
+.mobile-permission-card-head,
+.mobile-permission-user-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mobile-permission-card-head strong,
+.mobile-permission-card-head small {
+  display: block;
+}
+
+.mobile-permission-card-head strong {
+  color: #29372e;
+  font-size: 11px;
+}
+
+.mobile-permission-card-head small {
+  margin-top: 3px;
+  color: #96a18d;
+  font-size: 8.5px;
+}
+
+.mobile-permission-tags {
+  display: flex;
+  margin-top: 10px;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.mobile-permission-tags span {
+  padding: 4px 7px;
+  border-radius: 7px;
+  color: #526247;
+  background: #edf1e7;
+  font-size: 8px;
+}
+
+.mobile-permission-tags span.muted {
+  color: #9aa58f;
+  background: #f3f5ef;
+}
+
+.mobile-permission-card > p {
+  margin: 10px 0 0;
+  color: #7d8a73;
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.mobile-permission-review {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid #edf1e8;
+  color: #96a18d;
+  font-size: 8.5px;
+}
+
+.mobile-permission-actions {
+  display: grid;
+  margin-top: 10px;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.mobile-permission-actions button {
+  height: 32px;
+  border: 1px solid #dfe6d8;
+  border-radius: 8px;
+  color: #466047;
+  background: #f7faf3;
+  font-size: 9px;
+}
+
+.mobile-permission-actions button.danger {
+  color: #9a4e3f;
+  background: #fbf1ed;
+  border-color: #efd8cf;
+}
+
+.mobile-permission-form {
+  display: grid;
+  gap: 13px;
+}
+
+.mobile-permission-form h4 {
+  margin: 0 0 6px;
+  color: #86937c;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.mobile-permission-option {
+  display: grid;
+  padding: 9px 4px;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  border-bottom: 1px solid #edf1e8;
+}
+
+.mobile-permission-option.disabled {
+  opacity: 0.58;
+}
+
+.mobile-permission-option strong,
+.mobile-permission-option small {
+  display: block;
+}
+
+.mobile-permission-option strong {
+  color: #34422f;
+  font-size: 10px;
+}
+
+.mobile-permission-option small {
+  margin-top: 2px;
+  color: #96a18d;
+  font-size: 8px;
+  line-height: 1.45;
+}
+
+.mobile-permission-reason > span {
+  display: block;
+  margin-bottom: 6px;
+  color: #86937c;
+  font-size: 9px;
+}
+
+.mobile-permission-user-head {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto auto;
+  align-items: center;
+}
+
+.mobile-permission-avatar {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  overflow: hidden;
+  place-items: center;
+  border-radius: 10px;
+  color: #fff;
+  background: #526247;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.mobile-permission-user-head strong,
+.mobile-permission-user-head small {
+  display: block;
+}
+
+.mobile-permission-user-head strong {
+  color: #29372e;
+  font-size: 10.5px;
+}
+
+.mobile-permission-user-head small {
+  margin-top: 2px;
+  color: #96a18d;
+  font-size: 8px;
+}
+
+.mobile-permission-user-head > button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid #e2e7da;
+  border-radius: 8px;
+  color: #6d7c62;
+  background: #fbfcf8;
+  font-size: 12px;
+}
+
+.mobile-role {
+  padding: 4px 7px;
+  border-radius: 999px;
+  font-size: 8px;
+}
+
+.mobile-role.role-admin {
+  color: #6344a6;
+  background: #f0eafd;
+}
+
+.mobile-role.role-legal {
+  color: #526247;
+  background: #e9eee3;
+}
+
+.mobile-role.role-business {
+  color: #2f7052;
+  background: #e4f0e7;
+}
+
+.mobile-permission-editor-head {
+  padding: 8px 0 12px;
+  border-bottom: 1px solid #edf1e8;
+}
+
+.mobile-permission-editor-head > .anticon {
+  color: #8b9882;
+  font-size: 16px;
+}
+
 /* Dropdown labels stay on one line, even when the configured option is long */
 .ant-select-dropdown .ant-select-item-option {
   overflow: hidden;

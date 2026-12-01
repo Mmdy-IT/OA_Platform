@@ -3,8 +3,9 @@ import {
   CheckCircleOutlined,
   FileTextOutlined,
   RightOutlined,
+  SafetyCertificateOutlined,
   ShoppingCartOutlined,
-  TeamOutlined,
+  UserOutlined,
 } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { useEffect, useState } from "react";
@@ -77,7 +78,7 @@ export function MobileHomePage() {
       <section className="mobile-quick-grid">
         <button type="button" onClick={() => navigate("/contracts")}>
           <span className="mobile-quick-icon sage"><FileTextOutlined /></span>
-          <strong>合同管理</strong>
+          <strong>合同列表</strong>
           <small>查看与审批</small>
         </button>
         <button type="button" onClick={() => navigate("/procurement")}>
@@ -85,15 +86,17 @@ export function MobileHomePage() {
           <strong>采购管理</strong>
           <small>申请与订单</small>
         </button>
-        <button type="button" onClick={() => navigate(canReview ? "/reviews" : "/contracts")}>
-          <span className="mobile-quick-icon mint"><AuditOutlined /></span>
-          <strong>{canReview ? "审核工作台" : "我的合同"}</strong>
-          <small>{canReview ? "待我审批" : "查看进度"}</small>
+        <button type="button" onClick={() => navigate(canReview ? "/reviews" : "/permission-requests")}>
+          <span className="mobile-quick-icon mint">
+            {canReview ? <AuditOutlined /> : <SafetyCertificateOutlined />}
+          </span>
+          <strong>{canReview ? "审核工作台" : "权限申请"}</strong>
+          <small>{canReview ? "待我审批" : "申请模块权限"}</small>
         </button>
-        <button type="button" onClick={() => navigate("/contracts")}>
-          <span className="mobile-quick-icon clay"><TeamOutlined /></span>
-          <strong>合同台账</strong>
-          <small>最近合同</small>
+        <button type="button" onClick={() => navigate("/my")}>
+          <span className="mobile-quick-icon clay"><UserOutlined /></span>
+          <strong>我的</strong>
+          <small>账号与设置</small>
         </button>
       </section>
 
