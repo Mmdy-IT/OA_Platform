@@ -1,0 +1,211 @@
+import {
+  BellOutlined,
+  CloseOutlined,
+  MenuOutlined,
+  RightOutlined,
+  HomeOutlined,
+  UserOutlined,
+} from "@ant-design/icons";
+import { message } from "antd";
+import { createContext, useContext, useMemo, useState } from "react";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { hasPermission, useAuth } from "../auth";
+import type { PermissionKey } from "../types";
+
+interface MobileNavContextValue {
+  openModules: () => void;
+}
+
+const MobileNavContext = createContext<MobileNavContextValue>({ openModules: () => undefined });
+
+export function useMobileNav(): MobileNavContextValue {
+  return useContext(MobileNavContext);
+}
+
+const PAGE_TITLES: Record<string, string> = {
+  "/dashboard": "工作台",
+  "/contracts": "合同",
+  "/reviews": "审核工作台",
+  "/procurement": "采购管理",
+  "/my": "我的",
+};
+
+function pageTitle(pathname: string): string {
+  if (/^\/contracts\/\d+$/.test(pathname)) return "合同详情";
+  const found = Object.keys(PAGE_TITLES).find((path) => pathname.startsWith(path));
+  return found ? PAGE_TITLES[found] : "绵绵聚道";
+}
+
+export function MobileLayout() {
+  const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [modulesOpen, setModulesOpen] = useState(false);
+  const detail = /^\/contracts\/\d+$/.test(location.pathname);
+  const title = pageTitle(location.pathname);
+  const active: "module" | "home" | "my" =
+    location.pathname === "/dashboard" ? "home" : location.pathname === "/my" ? "my" : "module";
+
+  const groups = useMemo(() => {
+    const allowed = (permission: PermissionKey) => hasPermission(user, permission);
+    return [
+      {
+        name: "业务办理",
+        items: [
+          ...(allowed("contracts")
+            ? [{ label: "合同管理", path: "/contracts", icon: "合", badge: "进入" }]
+            : []),
+          ...(allowed("reviews")
+            ? [{ label: "审核工作台", path: "/reviews", icon: "审", badge: "待办" }]
+            : []),
+          { label: "采购管理", path: "/procurement", icon: "采", badge: "演示" },
+        ],
+      },
+      {
+        name: "基础资料",
+        items: [
+          { label: "合同模板", path: "/templates", icon: "模", badge: "桌面端" },
+          { label: "甲方主体", path: "/party-a", icon: "甲", badge: "桌面端" },
+          { label: "乙方主体", path: "/parties", icon: "乙", badge: "桌面端" },
+        ],
+      },
+      {
+        name: "系统管理",
+        items: [
+          { label: "权限申请", path: "/permission-requests", icon: "权", badge: "桌面端" },
+          ...(user?.role === "admin"
+            ? [{ label: "权限管理", path: "/admin/permissions", icon: "管", badge: "桌面端" }]
+            : []),
+        ],
+      },
+    ];
+  }, [user]);
+
+  const openModule = (path: string) => {
+    const mobilePaths = new Set(["/contracts", "/reviews", "/procurement"]);
+    if (!mobilePaths.has(path)) {
+      message.info("该模块暂未适配移动端，请使用桌面端访问。");
+      return;
+    }
+    setModulesOpen(false);
+    navigate(path);
+  };
+
+  return (
+    <MobileNavContext.Provider value={{ openModules: () => setModulesOpen(true) }}>
+      <div className="mobile-preview-shell">
+        <div className="mobile-screen mobile-app-screen">
+          <header className="mobile-topbar">
+            <div className="mobile-brand">
+              {detail ? (
+                <button
+                  type="button"
+                  className="mobile-icon-button"
+                  onClick={() => navigate("/contracts")}
+                  aria-label="返回"
+                >
+                  <RightOutlined style={{ transform: "rotate(180deg)" }} />
+                </button>
+              ) : (
+                <span className="mobile-brand-mark">绵</span>
+              )}
+              <div>
+                <strong>{title}</strong>
+                <small>{detail ? "CONTRACT DETAIL" : "MMDY MOBILE"}</small>
+              </div>
+            </div>
+            <div className="mobile-top-actions">
+              <button type="button" className="mobile-icon-button" aria-label="消息">
+                <BellOutlined />
+              </button>
+              <button type="button" className="mobile-avatar" onClick={() => navigate("/my")}>
+                {user?.display_name?.slice(0, 1) || "我"}
+              </button>
+            </div>
+          </header>
+
+          <main className={`mobile-content mobile-app-main ${detail ? "mobile-app-main-detail" : ""}`}>
+            <Outlet />
+          </main>
+
+          {!detail && (
+            <nav className="mobile-bottom-nav">
+              <button
+                type="button"
+                className={`mobile-nav-menu ${active === "module" ? "active" : ""}`}
+                onClick={() => setModulesOpen(true)}
+                aria-label="打开全部模块"
+              >
+                <MenuOutlined />
+              </button>
+              <button
+                type="button"
+                className={`mobile-nav-center ${active === "home" ? "active" : ""}`}
+                onClick={() => navigate("/dashboard")}
+                aria-label="工作台"
+              >
+                <HomeOutlined />
+              </button>
+              <button
+                type="button"
+                className={`mobile-nav-my ${active === "my" ? "active" : ""}`}
+                onClick={() => navigate("/my")}
+                aria-label="我的"
+              >
+                <UserOutlined />
+              </button>
+            </nav>
+          )}
+
+          {modulesOpen && (
+            <div className="mobile-module-overlay" onClick={() => setModulesOpen(false)}>
+              <section className="mobile-module-sheet" onClick={(event) => event.stopPropagation()}>
+                <div className="mobile-drawer-topline">
+                  <span>全部功能</span>
+                  <button
+                    type="button"
+                    className="mobile-icon-button"
+                    onClick={() => setModulesOpen(false)}
+                    aria-label="关闭"
+                  >
+                    <CloseOutlined />
+                  </button>
+                </div>
+                <div className="mobile-drawer-profile">
+                  <span className="mobile-profile-avatar">{user?.display_name?.slice(0, 1) || "我"}</span>
+                  <div>
+                    <strong>{user?.display_name || user?.username}</strong>
+                    <span>{[user?.job_title, user?.department].filter(Boolean).join(" · ") || "未设置岗位"}</span>
+                  </div>
+                  <RightOutlined />
+                </div>
+                <div className="mobile-drawer-groups">
+                  {groups.map((group) => (
+                    <div className="mobile-drawer-group" key={group.name}>
+                      <h3>{group.name}</h3>
+                      <div className="mobile-drawer-list">
+                        {group.items.map((item) => (
+                          <button
+                            type="button"
+                            key={item.path}
+                            className="mobile-drawer-item"
+                            onClick={() => openModule(item.path)}
+                          >
+                            <span className="mobile-drawer-icon">{item.icon}</span>
+                            <strong>{item.label}</strong>
+                            <span className="mobile-drawer-badge">{item.badge}</span>
+                            <RightOutlined />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+          )}
+        </div>
+      </div>
+    </MobileNavContext.Provider>
+  );
+}

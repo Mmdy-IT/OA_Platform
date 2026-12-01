@@ -18,6 +18,7 @@ import { ContractsPage } from "./pages/ContractsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { EditContractPage } from "./pages/EditContractPage";
 import { LoginPage } from "./pages/LoginPage";
+import { MobilePreviewPage } from "./pages/MobilePreviewPage";
 import { NewContractPage } from "./pages/NewContractPage";
 import { NoAccessPage } from "./pages/NoAccessPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
@@ -27,6 +28,15 @@ import { ProcurementPage } from "./pages/ProcurementPage";
 import { ReviewInboxPage } from "./pages/ReviewInboxPage";
 import { TemplateEditorPage } from "./pages/TemplateEditorPage";
 import { TemplatesPage } from "./pages/TemplatesPage";
+import { MobileContractDetailPage } from "./mobile/MobileContractDetailPage";
+import { MobileContractsPage } from "./mobile/MobileContractsPage";
+import { MobileHomePage } from "./mobile/MobileHomePage";
+import { MobileLayout } from "./mobile/MobileLayout";
+import { MobileMyPage } from "./mobile/MobileMyPage";
+import { MobileProcurementPage } from "./mobile/MobileProcurementPage";
+import { MobileReviewsPage } from "./mobile/MobileReviewsPage";
+import { MobileUnavailablePage } from "./mobile/MobileUnavailablePage";
+import { useIsMobile } from "./mobile/useIsMobile";
 
 const MIN_PAGE_SCALE = 0.7;
 
@@ -76,6 +86,7 @@ function useAdaptivePageScale() {
 
 export default function App() {
   useAdaptivePageScale();
+  const isMobile = useIsMobile();
 
   return (
     <ConfigProvider
@@ -130,6 +141,8 @@ export default function App() {
         <AuthProvider>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/mobile-preview" element={<MobilePreviewPage />} />
+            {!isMobile && (
             <Route element={<RequireAuth />}>
               <Route element={<AppLayout />}>
                 <Route index element={<HomeRedirect />} />
@@ -254,6 +267,50 @@ export default function App() {
                 <Route path="*" element={<NotFoundPage />} />
               </Route>
             </Route>
+            )}
+            {isMobile && (
+              <Route element={<RequireAuth />}>
+                <Route element={<MobileLayout />}>
+                  <Route index element={<HomeRedirect />} />
+                  <Route
+                    path="/dashboard"
+                    element={
+                      <RequirePermission permissions={["dashboard"]}>
+                        <MobileHomePage />
+                      </RequirePermission>
+                    }
+                  />
+                  <Route
+                    path="/contracts"
+                    element={
+                      <RequirePermission permissions={["contracts", "reviews"]}>
+                        <MobileContractsPage />
+                      </RequirePermission>
+                    }
+                  />
+                  <Route
+                    path="/contracts/:id"
+                    element={
+                      <RequirePermission permissions={["contracts", "reviews"]}>
+                        <MobileContractDetailPage />
+                      </RequirePermission>
+                    }
+                  />
+                  <Route
+                    path="/reviews"
+                    element={
+                      <RequirePermission permissions={["reviews"]}>
+                        <MobileReviewsPage />
+                      </RequirePermission>
+                    }
+                  />
+                  <Route path="/procurement" element={<MobileProcurementPage />} />
+                  <Route path="/my" element={<MobileMyPage />} />
+                  <Route path="/no-access" element={<NoAccessPage />} />
+                  <Route path="*" element={<MobileUnavailablePage />} />
+                </Route>
+              </Route>
+            )}
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
         </AuthProvider>
