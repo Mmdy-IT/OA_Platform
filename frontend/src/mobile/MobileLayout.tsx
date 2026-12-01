@@ -76,6 +76,9 @@ export function MobileLayout() {
                 { label: "合同包规则", path: "/bundle-rules", icon: "包", badge: "进入" },
               ]
             : []),
+          ...(allowed("approval_flows") || allowed("templates")
+            ? [{ label: "审批流程", path: "/approval-flows", icon: "流", badge: "桌面端" }]
+            : []),
         ],
       },
       {

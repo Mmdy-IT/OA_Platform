@@ -72,14 +72,24 @@ MODULES: list[dict[str, str]] = [
         "group": "合同管理",
         "description": "新增、编辑、导入、归档和删除合同模板。",
     },
+    {
+        "key": "approval_flows",
+        "label": "审批流程",
+        "group": "合同管理",
+        "description": "配置合同审批节点、审批人和条件分支。",
+    },
 ]
 
 MODULE_KEYS = tuple(item["key"] for item in MODULES)
 MODULE_ORDER = {key: index for index, key in enumerate(MODULE_KEYS)}
 
 ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
-    "admin": ("dashboard", "contracts", "party_a", "parties", "reviews", "templates"),
-    "legal": ("dashboard", "contracts", "party_a", "parties", "reviews", "templates"),
+    "admin": (
+        "dashboard", "contracts", "party_a", "parties", "reviews", "templates", "approval_flows",
+    ),
+    "legal": (
+        "dashboard", "contracts", "party_a", "parties", "reviews", "templates", "approval_flows",
+    ),
     "business": ("dashboard", "contracts"),
 }
 

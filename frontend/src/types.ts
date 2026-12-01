@@ -5,7 +5,8 @@ export type PermissionKey =
   | "party_a"
   | "parties"
   | "reviews"
-  | "templates";
+  | "templates"
+  | "approval_flows";
 
 export interface User {
   id: number;
@@ -117,6 +118,7 @@ export interface Template {
   instructions: string;
   content: string;
   fields: TemplateField[];
+  approval_flow_id: number | null;
   version: string;
   status: "active" | "archived";
   created_by: number;
@@ -174,6 +176,39 @@ export interface ContractAttachment {
   created_at: string;
 }
 
+export interface ContractApprovalTask {
+  id: number;
+  node_key: string;
+  node_name: string;
+  approver_id: number;
+  approver_name: string;
+  status: "pending" | "approved" | "rejected" | "skipped";
+  comment: string;
+  acted_at: string | null;
+}
+
+export interface ContractApproval {
+  id: number;
+  contract_id: number;
+  flow_id: number | null;
+  flow_version_id: number | null;
+  status: "pending" | "approved" | "rejected" | "canceled";
+  current_node_key: string;
+  definition: ApprovalFlowDefinition;
+  condition_trace: {
+    nodes?: Array<{
+      node_key: string;
+      node_name: string;
+      passed: boolean;
+      reason: string;
+    }>;
+    active_node_keys?: string[];
+  };
+  tasks: ContractApprovalTask[];
+  started_at: string;
+  finished_at: string | null;
+}
+
 export interface Contract extends ContractSummary {
   template_id: number;
   template_content: string;
@@ -185,6 +220,7 @@ export interface Contract extends ContractSummary {
   events: ContractEvent[];
   bundle: ContractBundle | null;
   attachments: ContractAttachment[];
+  approval: ContractApproval | null;
 }
 
 export interface ContractBundleMember {
@@ -273,6 +309,85 @@ export interface TemplatePayload {
   instructions: string;
   content: string;
   fields: TemplateField[];
+  approval_flow_id: number | null;
+}
+
+export type ApprovalConditionOperator =
+  | "eq"
+  | "ne"
+  | "gt"
+  | "gte"
+  | "lt"
+  | "lte"
+  | "contains"
+  | "in";
+
+export interface ApprovalCondition {
+  field: string;
+  operator: ApprovalConditionOperator;
+  value: string;
+}
+
+export interface ApprovalNode {
+  key: string;
+  name: string;
+  type: "approval";
+  approver_type: "role" | "user" | "creator";
+  roles: Role[];
+  user_ids: number[];
+  mode: "any" | "all";
+  condition: ApprovalCondition | null;
+}
+
+export interface ApprovalFlowDefinition {
+  nodes: ApprovalNode[];
+}
+
+export interface ApprovalFlowPayload {
+  name: string;
+  code: string;
+  description: string;
+  definition: ApprovalFlowDefinition;
+}
+
+export interface ApprovalFlowVersion {
+  id: number;
+  flow_id: number;
+  version: string;
+  definition: ApprovalFlowDefinition;
+  status: "draft" | "published" | "archived";
+  published_at: string | null;
+  published_by: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApprovalFlowSummary {
+  id: number;
+  name: string;
+  code: string;
+  description: string;
+  status: "draft" | "active" | "disabled";
+  current_version: string;
+  created_at: string;
+  updated_at: string;
+  published_count?: number;
+  draft_count?: number;
+}
+
+export interface ApprovalFlowDetail extends ApprovalFlowSummary {
+  versions: ApprovalFlowVersion[];
+  draft: ApprovalFlowVersion | null;
+  published: ApprovalFlowVersion | null;
+}
+
+export interface ApprovalFlowOption {
+  id: number;
+  name: string;
+  code: string;
+  description: string;
+  version: string;
+  version_id: number;
 }
 
 export interface TemplateImportDraft {

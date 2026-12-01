@@ -1,0 +1,741 @@
+from __future__ import annotations
+
+import json
+import re
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+from .amounts import resolve_payment_base_amount
+from .db import db_cursor, utcnow
+
+
+class ApprovalFlowError(RuntimeError):
+    pass
+
+
+class ApprovalTaskError(ApprovalFlowError):
+    pass
+
+
+def _json(raw: str | None, default: Any) -> Any:
+    if not raw:
+        return default
+    try:
+        return json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return default
+
+
+def _flow_dict(row) -> dict:
+    return {
+        "id": int(row["id"]),
+        "name": str(row["name"]),
+        "code": str(row["code"] or ""),
+        "description": str(row["description"] or ""),
+        "status": str(row["status"]),
+        "current_version": str(row["current_version"] or ""),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _version_dict(row) -> dict:
+    return {
+        "id": int(row["id"]),
+        "flow_id": int(row["flow_id"]),
+        "version": str(row["version"]),
+        "definition": _json(row["definition_json"], {"nodes": []}),
+        "status": str(row["status"]),
+        "published_at": row["published_at"],
+        "published_by": row["published_by"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _next_version(conn, flow_id: int) -> str:
+    rows = conn.execute(
+        "SELECT version FROM approval_flow_versions WHERE flow_id = ?",
+        (flow_id,),
+    ).fetchall()
+    numbers = []
+    for row in rows:
+        match = re.fullmatch(r"V(\d+)", str(row["version"] or ""))
+        if match:
+            numbers.append(int(match.group(1)))
+    return f"V{max(numbers, default=0) + 1}"
+
+
+def _get_flow_row(conn, flow_id: int):
+    return conn.execute(
+        "SELECT * FROM approval_flows WHERE id = ?", (flow_id,)
+    ).fetchone()
+
+
+def _get_draft_version(conn, flow_id: int):
+    return conn.execute(
+        """
+        SELECT * FROM approval_flow_versions
+         WHERE flow_id = ? AND status = 'draft'
+         ORDER BY id DESC
+         LIMIT 1
+        """,
+        (flow_id,),
+    ).fetchone()
+
+
+def _get_published_version(conn, flow_id: int):
+    flow = _get_flow_row(conn, flow_id)
+    if not flow:
+        return None
+    if flow["current_version"]:
+        row = conn.execute(
+            """
+            SELECT * FROM approval_flow_versions
+             WHERE flow_id = ? AND version = ? AND status = 'published'
+             LIMIT 1
+            """,
+            (flow_id, flow["current_version"]),
+        ).fetchone()
+        if row:
+            return row
+    return conn.execute(
+        """
+        SELECT * FROM approval_flow_versions
+         WHERE flow_id = ? AND status = 'published'
+         ORDER BY id DESC
+         LIMIT 1
+        """,
+        (flow_id,),
+    ).fetchone()
+
+
+def list_flows() -> list[dict]:
+    with db_cursor() as conn:
+        rows = conn.execute(
+            """
+            SELECT f.*,
+                   (SELECT COUNT(*) FROM approval_flow_versions v
+                     WHERE v.flow_id = f.id AND v.status = 'published') AS published_count,
+                   (SELECT COUNT(*) FROM approval_flow_versions v
+                     WHERE v.flow_id = f.id AND v.status = 'draft') AS draft_count
+              FROM approval_flows f
+             ORDER BY f.updated_at DESC, f.id DESC
+            """
+        ).fetchall()
+        return [
+            {
+                **_flow_dict(row),
+                "published_count": int(row["published_count"] or 0),
+                "draft_count": int(row["draft_count"] or 0),
+            }
+            for row in rows
+        ]
+
+
+def get_flow(flow_id: int) -> dict:
+    with db_cursor() as conn:
+        flow = _get_flow_row(conn, flow_id)
+        if not flow:
+            raise ApprovalFlowError("审批流程不存在")
+        versions = conn.execute(
+            """
+            SELECT * FROM approval_flow_versions
+             WHERE flow_id = ?
+             ORDER BY id DESC
+            """,
+            (flow_id,),
+        ).fetchall()
+        data = _flow_dict(flow)
+        data["versions"] = [_version_dict(row) for row in versions]
+        data["draft"] = next(
+            (item for item in data["versions"] if item["status"] == "draft"),
+            None,
+        )
+        data["published"] = next(
+            (
+                item
+                for item in data["versions"]
+                if item["status"] == "published"
+                and item["version"] == data["current_version"]
+            ),
+            None,
+        )
+        return data
+
+
+def flow_options() -> list[dict]:
+    with db_cursor() as conn:
+        rows = conn.execute(
+            """
+            SELECT f.id, f.name, f.code, f.description, f.current_version,
+                   v.id AS version_id
+              FROM approval_flows f
+              JOIN approval_flow_versions v
+                ON v.flow_id = f.id
+               AND v.version = f.current_version
+               AND v.status = 'published'
+             WHERE f.status = 'active'
+             ORDER BY f.name ASC
+            """
+        ).fetchall()
+        return [
+            {
+                "id": int(row["id"]),
+                "name": str(row["name"]),
+                "code": str(row["code"] or ""),
+                "description": str(row["description"] or ""),
+                "version": str(row["current_version"]),
+                "version_id": int(row["version_id"]),
+            }
+            for row in rows
+        ]
+
+
+def save_flow(payload: dict, user: dict, flow_id: int | None = None) -> dict:
+    definition_json = json.dumps(payload["definition"], ensure_ascii=False)
+    now = utcnow()
+    with db_cursor(commit=True) as conn:
+        if flow_id is None:
+            cursor = conn.execute(
+                """
+                INSERT INTO approval_flows(
+                    name, code, description, status, current_version,
+                    created_by, created_at, updated_at
+                ) VALUES (?, ?, ?, 'draft', '', ?, ?, ?)
+                """,
+                (
+                    payload["name"],
+                    payload.get("code") or "",
+                    payload.get("description") or "",
+                    user["id"],
+                    now,
+                    now,
+                ),
+            )
+            flow_id = int(cursor.lastrowid)
+            version = "V1"
+            conn.execute(
+                """
+                INSERT INTO approval_flow_versions(
+                    flow_id, version, definition_json, status, created_at, updated_at
+                ) VALUES (?, ?, ?, 'draft', ?, ?)
+                """,
+                (flow_id, version, definition_json, now, now),
+            )
+        else:
+            flow = _get_flow_row(conn, flow_id)
+            if not flow:
+                raise ApprovalFlowError("审批流程不存在")
+            conn.execute(
+                """
+                UPDATE approval_flows
+                   SET name = ?, code = ?, description = ?, updated_at = ?
+                 WHERE id = ?
+                """,
+                (
+                    payload["name"],
+                    payload.get("code") or "",
+                    payload.get("description") or "",
+                    now,
+                    flow_id,
+                ),
+            )
+            draft = _get_draft_version(conn, flow_id)
+            if draft:
+                conn.execute(
+                    """
+                    UPDATE approval_flow_versions
+                       SET definition_json = ?, updated_at = ?
+                     WHERE id = ?
+                    """,
+                    (definition_json, now, draft["id"]),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO approval_flow_versions(
+                        flow_id, version, definition_json, status, created_at, updated_at
+                    ) VALUES (?, ?, ?, 'draft', ?, ?)
+                    """,
+                    (flow_id, _next_version(conn, flow_id), definition_json, now, now),
+                )
+    return get_flow(flow_id)
+
+
+def publish_flow(flow_id: int, user: dict) -> dict:
+    now = utcnow()
+    with db_cursor(commit=True) as conn:
+        flow = _get_flow_row(conn, flow_id)
+        if not flow:
+            raise ApprovalFlowError("审批流程不存在")
+        draft = _get_draft_version(conn, flow_id)
+        if not draft:
+            raise ApprovalFlowError("没有可发布的草稿版本")
+        conn.execute(
+            """
+            UPDATE approval_flow_versions
+               SET status = 'archived'
+             WHERE flow_id = ? AND status = 'published'
+            """,
+            (flow_id,),
+        )
+        conn.execute(
+            """
+            UPDATE approval_flow_versions
+               SET status = 'published', published_at = ?, published_by = ?, updated_at = ?
+             WHERE id = ?
+            """,
+            (now, user["id"], now, draft["id"]),
+        )
+        conn.execute(
+            """
+            UPDATE approval_flows
+               SET status = 'active', current_version = ?, updated_at = ?
+             WHERE id = ?
+            """,
+            (draft["version"], now, flow_id),
+        )
+    return get_flow(flow_id)
+
+
+def disable_flow(flow_id: int) -> dict:
+    with db_cursor(commit=True) as conn:
+        flow = _get_flow_row(conn, flow_id)
+        if not flow:
+            raise ApprovalFlowError("审批流程不存在")
+        conn.execute(
+            "UPDATE approval_flows SET status = 'disabled', updated_at = ? WHERE id = ?",
+            (utcnow(), flow_id),
+        )
+    return get_flow(flow_id)
+
+
+def _contract_values(contract) -> tuple[list[dict], dict[str, str], dict]:
+    fields = _json(contract["fields_schema_json"], [])
+    values = _json(contract["field_values_json"], {})
+    adjustments = _json(contract["table_adjustments_json"], {})
+    return fields, values, adjustments
+
+
+def _contract_amount(contract) -> Decimal | None:
+    fields, values, adjustments = _contract_values(contract)
+    try:
+        return resolve_payment_base_amount(
+            contract["template_content"], adjustments, fields, values
+        )
+    except Exception:
+        return None
+
+
+def _condition_value(contract, field: str) -> str:
+    if field == "contract_amount":
+        amount = _contract_amount(contract)
+        return str(amount) if amount is not None else ""
+    if field == "template_category":
+        return str(contract["template_category"] or "")
+    if field == "template_id":
+        return str(contract["template_id"] or "")
+    if field == "creator_department":
+        with db_cursor() as conn:
+            row = conn.execute(
+                "SELECT department FROM users WHERE id = ?", (contract["creator_id"],)
+            ).fetchone()
+        return str(row["department"] or "") if row else ""
+    if field == "creator_id":
+        return str(contract["creator_id"] or "")
+    if field == "title":
+        return str(contract["title"] or "")
+    if field == "contract_no":
+        return str(contract["contract_no"] or "")
+    return ""
+
+
+def _as_decimal(value: Any) -> Decimal | None:
+    cleaned = re.sub(r"[\s,，¥￥]", "", str(value or ""))
+    cleaned = re.sub(r"元$", "", cleaned)
+    if not re.fullmatch(r"[+-]?\d+(?:\.\d+)?", cleaned):
+        return None
+    try:
+        return Decimal(cleaned)
+    except InvalidOperation:
+        return None
+
+
+def _evaluate_condition(contract, condition: dict | None) -> tuple[bool, str]:
+    if not condition:
+        return True, "无条件"
+    field = str(condition.get("field") or "")
+    operator = str(condition.get("operator") or "eq")
+    expected = str(condition.get("value") or "")
+    actual = _condition_value(contract, field)
+    if operator in {"gt", "gte", "lt", "lte"}:
+        left = _as_decimal(actual)
+        right = _as_decimal(expected)
+        if left is None or right is None:
+            return False, f"{field} 无法比较"
+        passed = {
+            "gt": left > right,
+            "gte": left >= right,
+            "lt": left < right,
+            "lte": left <= right,
+        }[operator]
+    elif operator == "contains":
+        passed = expected in actual
+    elif operator == "in":
+        options = {
+            item.strip()
+            for item in re.split(r"[,，、]", expected)
+            if item.strip()
+        }
+        passed = actual in options
+    elif operator == "ne":
+        passed = actual != expected
+    else:
+        passed = actual == expected
+    return passed, f"{field}={actual} {operator} {expected}"
+
+
+def _resolve_approvers(conn, node: dict, contract) -> list[dict]:
+    approver_type = str(node.get("approver_type") or "role")
+    rows = []
+    if approver_type == "creator":
+        rows = conn.execute(
+            "SELECT id, display_name FROM users WHERE id = ?",
+            (contract["creator_id"],),
+        ).fetchall()
+    elif approver_type == "user":
+        ids = [int(item) for item in node.get("user_ids") or []]
+        if ids:
+            placeholders = ", ".join(["?"] * len(ids))
+            rows = conn.execute(
+                f"SELECT id, display_name FROM users WHERE id IN ({placeholders})",
+                ids,
+            ).fetchall()
+    else:
+        roles = [str(item) for item in node.get("roles") or []]
+        if roles:
+            placeholders = ", ".join(["?"] * len(roles))
+            rows = conn.execute(
+                f"SELECT id, display_name FROM users WHERE role IN ({placeholders})",
+                roles,
+            ).fetchall()
+    return [
+        {"id": int(row["id"]), "name": str(row["display_name"])}
+        for row in rows
+        if int(row["id"]) != int(contract["creator_id"])
+    ]
+
+
+def _create_node_tasks(conn, approval_id: int, contract, node: dict) -> list[dict]:
+    approvers = _resolve_approvers(conn, node, contract)
+    now = utcnow()
+    for approver in approvers:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO contract_approval_tasks(
+                approval_id, contract_id, node_key, node_name,
+                approver_id, approver_name, status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
+            """,
+            (
+                approval_id,
+                contract["id"],
+                node["key"],
+                node["name"],
+                approver["id"],
+                approver["name"],
+                now,
+            ),
+        )
+    return approvers
+
+
+def _approval_dict(conn, row) -> dict:
+    tasks = conn.execute(
+        """
+        SELECT * FROM contract_approval_tasks
+         WHERE approval_id = ?
+         ORDER BY id ASC
+        """,
+        (row["id"],),
+    ).fetchall()
+    return {
+        "id": int(row["id"]),
+        "contract_id": int(row["contract_id"]),
+        "flow_id": row["flow_id"],
+        "flow_version_id": row["flow_version_id"],
+        "status": str(row["status"]),
+        "current_node_key": str(row["current_node_key"] or ""),
+        "definition": _json(row["definition_snapshot_json"], {"nodes": []}),
+        "condition_trace": _json(row["condition_trace_json"], {}),
+        "tasks": [
+            {
+                "id": int(task["id"]),
+                "node_key": str(task["node_key"]),
+                "node_name": str(task["node_name"]),
+                "approver_id": int(task["approver_id"]),
+                "approver_name": str(task["approver_name"]),
+                "status": str(task["status"]),
+                "comment": str(task["comment"] or ""),
+                "acted_at": task["acted_at"],
+            }
+            for task in tasks
+        ],
+        "started_at": row["started_at"],
+        "finished_at": row["finished_at"],
+    }
+
+
+def contract_approval_detail(conn, contract_id: int) -> dict | None:
+    row = conn.execute(
+        """
+        SELECT * FROM contract_approvals
+         WHERE contract_id = ?
+         ORDER BY id DESC
+         LIMIT 1
+        """,
+        (contract_id,),
+    ).fetchone()
+    return _approval_dict(conn, row) if row else None
+
+
+def _active_approval(conn, contract_id: int):
+    return conn.execute(
+        """
+        SELECT * FROM contract_approvals
+         WHERE contract_id = ? AND status = 'pending'
+         ORDER BY id DESC
+         LIMIT 1
+        """,
+        (contract_id,),
+    ).fetchone()
+
+
+def start_contract_approval(conn, contract, user: dict) -> dict | None:
+    if not contract["template_id"]:
+        return None
+    template = conn.execute(
+        "SELECT approval_flow_id FROM templates WHERE id = ?",
+        (contract["template_id"],),
+    ).fetchone()
+    if not template or not template["approval_flow_id"]:
+        return None
+    existing = _active_approval(conn, contract["id"])
+    if existing:
+        return _approval_dict(conn, existing)
+
+    flow = _get_flow_row(conn, int(template["approval_flow_id"]))
+    if not flow or flow["status"] != "active":
+        raise ApprovalFlowError("合同模板绑定的审批流程不可用")
+    version = _get_published_version(conn, int(flow["id"]))
+    if not version:
+        raise ApprovalFlowError("审批流程尚未发布")
+    definition = _json(version["definition_json"], {"nodes": []})
+    nodes = definition.get("nodes") or []
+    trace = []
+    active_nodes = []
+    for node in nodes:
+        passed, reason = _evaluate_condition(contract, node.get("condition"))
+        trace.append(
+            {
+                "node_key": node.get("key"),
+                "node_name": node.get("name"),
+                "passed": passed,
+                "reason": reason,
+            }
+        )
+        if passed:
+            active_nodes.append(node)
+    if not active_nodes:
+        raise ApprovalFlowError("审批流程没有可执行的节点")
+
+    now = utcnow()
+    first = None
+    for candidate in active_nodes:
+        if _resolve_approvers(conn, candidate, contract):
+            first = candidate
+            break
+    if first is None:
+        raise ApprovalFlowError("审批流程没有可用审批人")
+    cursor = conn.execute(
+        """
+        INSERT INTO contract_approvals(
+            contract_id, flow_id, flow_version_id, status, current_node_key,
+            condition_trace_json, definition_snapshot_json,
+            started_at, created_at, updated_at
+        ) VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            contract["id"],
+            flow["id"],
+            version["id"],
+            first["key"],
+            json.dumps({"nodes": trace, "active_node_keys": [n["key"] for n in active_nodes]}, ensure_ascii=False),
+            json.dumps(definition, ensure_ascii=False),
+            now,
+            now,
+            now,
+        ),
+    )
+    approval_id = int(cursor.lastrowid)
+    _create_node_tasks(conn, approval_id, contract, first)
+    row = conn.execute(
+        "SELECT * FROM contract_approvals WHERE id = ?", (approval_id,)
+    ).fetchone()
+    return _approval_dict(conn, row)
+
+
+def _approval_node(definition: dict, node_key: str) -> dict | None:
+    for node in definition.get("nodes") or []:
+        if str(node.get("key")) == node_key:
+            return node
+    return None
+
+
+def _next_active_node(definition: dict, condition_trace: dict, current_key: str) -> dict | None:
+    active_keys = condition_trace.get("active_node_keys") or []
+    nodes = definition.get("nodes") or []
+    started = False
+    for node in nodes:
+        key = str(node.get("key"))
+        if key == current_key:
+            started = True
+            continue
+        if started and key in active_keys:
+            return node
+    return None
+
+
+def act_on_approval(
+    conn,
+    contract_id: int,
+    user: dict,
+    *,
+    decision: str,
+    comment: str,
+) -> dict | None:
+    approval = _active_approval(conn, contract_id)
+    if not approval:
+        return None
+    definition = _json(approval["definition_snapshot_json"], {"nodes": []})
+    current_key = str(approval["current_node_key"])
+    node = _approval_node(definition, current_key)
+    if not node:
+        raise ApprovalFlowError("审批节点配置不存在")
+    task = conn.execute(
+        """
+        SELECT * FROM contract_approval_tasks
+         WHERE approval_id = ? AND node_key = ? AND approver_id = ? AND status = 'pending'
+         LIMIT 1
+        """,
+        (approval["id"], current_key, user["id"]),
+    ).fetchone()
+    if not task:
+        raise ApprovalTaskError("当前没有你的审批任务")
+    now = utcnow()
+    conn.execute(
+        """
+        UPDATE contract_approval_tasks
+           SET status = ?, comment = ?, acted_at = ?
+         WHERE id = ?
+        """,
+        ("approved" if decision == "approve" else "rejected", comment, now, task["id"]),
+    )
+    if decision != "approve":
+        conn.execute(
+            """
+            UPDATE contract_approval_tasks
+               SET status = 'skipped'
+             WHERE approval_id = ? AND status = 'pending'
+            """,
+            (approval["id"],),
+        )
+        conn.execute(
+            """
+            UPDATE contract_approvals
+               SET status = 'rejected', finished_at = ?, updated_at = ?
+             WHERE id = ?
+            """,
+            (now, now, approval["id"]),
+        )
+        return {"status": "rejected", "current_node_key": current_key}
+
+    remaining = conn.execute(
+        """
+        SELECT COUNT(*) AS total FROM contract_approval_tasks
+         WHERE approval_id = ? AND node_key = ? AND status = 'pending'
+        """,
+        (approval["id"], current_key),
+    ).fetchone()
+    node_tasks = conn.execute(
+        """
+        SELECT status FROM contract_approval_tasks
+         WHERE approval_id = ? AND node_key = ?
+        """,
+        (approval["id"], current_key),
+    ).fetchall()
+    mode = str(node.get("mode") or "any")
+    node_complete = (
+        mode == "any"
+        or int(remaining["total"] or 0) == 0
+        or all(str(row["status"]) in {"approved", "skipped"} for row in node_tasks)
+    )
+    if not node_complete:
+        return {
+            "status": "pending",
+            "current_node_key": current_key,
+        }
+    if mode == "any":
+        conn.execute(
+            """
+            UPDATE contract_approval_tasks
+               SET status = 'skipped'
+             WHERE approval_id = ? AND node_key = ? AND status = 'pending'
+            """,
+            (approval["id"], current_key),
+        )
+    next_node = _next_active_node(
+        definition,
+        _json(approval["condition_trace_json"], {}),
+        current_key,
+    )
+    while next_node:
+        approvers = _create_node_tasks(
+            conn,
+            int(approval["id"]),
+            {
+                "id": contract_id,
+                "creator_id": conn.execute(
+                    "SELECT creator_id FROM contracts WHERE id = ?", (contract_id,)
+                ).fetchone()["creator_id"],
+            },
+            next_node,
+        )
+        if approvers:
+            conn.execute(
+                """
+                UPDATE contract_approvals
+                   SET current_node_key = ?, updated_at = ?
+                 WHERE id = ?
+                """,
+                (next_node.get("key"), now, approval["id"]),
+            )
+            return {
+                "status": "pending",
+                "current_node_key": str(next_node.get("key")),
+            }
+        next_node = _next_active_node(
+            definition,
+            _json(approval["condition_trace_json"], {}),
+            str(next_node.get("key")),
+        )
+    conn.execute(
+        """
+        UPDATE contract_approvals
+           SET status = 'approved', current_node_key = '', finished_at = ?, updated_at = ?
+         WHERE id = ?
+        """,
+        (now, now, approval["id"]),
+    )
+    return {"status": "approved", "current_node_key": ""}

@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS templates (
     instructions TEXT NOT NULL DEFAULT '',
     content TEXT NOT NULL,
     fields_json TEXT NOT NULL DEFAULT '[]',
+    approval_flow_id INTEGER REFERENCES approval_flows(id) ON DELETE SET NULL,
     version TEXT NOT NULL DEFAULT 'V1.0',
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
     created_by INTEGER REFERENCES users(id),
@@ -135,6 +136,78 @@ CREATE TABLE IF NOT EXISTS contract_attachments (
 
 CREATE INDEX IF NOT EXISTS idx_contract_attachments_contract
     ON contract_attachments(contract_id, id);
+
+CREATE TABLE IF NOT EXISTS approval_flows (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    code TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'draft'
+        CHECK (status IN ('draft', 'active', 'disabled')),
+    current_version TEXT NOT NULL DEFAULT '',
+    created_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_approval_flows_status ON approval_flows(status);
+
+CREATE TABLE IF NOT EXISTS approval_flow_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    flow_id INTEGER NOT NULL REFERENCES approval_flows(id) ON DELETE CASCADE,
+    version TEXT NOT NULL,
+    definition_json TEXT NOT NULL DEFAULT '{"nodes": []}',
+    status TEXT NOT NULL DEFAULT 'draft'
+        CHECK (status IN ('draft', 'published', 'archived')),
+    published_at TEXT,
+    published_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(flow_id, version)
+);
+
+CREATE INDEX IF NOT EXISTS idx_approval_flow_versions_flow
+    ON approval_flow_versions(flow_id, status);
+
+CREATE TABLE IF NOT EXISTS contract_approvals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL REFERENCES contracts(id) ON DELETE CASCADE,
+    flow_id INTEGER REFERENCES approval_flows(id) ON DELETE SET NULL,
+    flow_version_id INTEGER REFERENCES approval_flow_versions(id) ON DELETE SET NULL,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'rejected', 'canceled')),
+    current_node_key TEXT NOT NULL DEFAULT '',
+    condition_trace_json TEXT NOT NULL DEFAULT '{}',
+    definition_snapshot_json TEXT NOT NULL DEFAULT '{"nodes": []}',
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_contract_approvals_contract
+    ON contract_approvals(contract_id, status);
+
+CREATE TABLE IF NOT EXISTS contract_approval_tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    approval_id INTEGER NOT NULL REFERENCES contract_approvals(id) ON DELETE CASCADE,
+    contract_id INTEGER NOT NULL REFERENCES contracts(id) ON DELETE CASCADE,
+    node_key TEXT NOT NULL,
+    node_name TEXT NOT NULL,
+    approver_id INTEGER NOT NULL REFERENCES users(id),
+    approver_name TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'rejected', 'skipped')),
+    comment TEXT NOT NULL DEFAULT '',
+    acted_at TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE(approval_id, node_key, approver_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_contract_approval_tasks_contract
+    ON contract_approval_tasks(contract_id, status);
+CREATE INDEX IF NOT EXISTS idx_contract_approval_tasks_approver
+    ON contract_approval_tasks(approver_id, status);
 """
 
 
@@ -172,6 +245,10 @@ def init_db() -> None:
         template_columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(templates)").fetchall()
         }
+        if "approval_flow_id" not in template_columns:
+            conn.execute(
+                "ALTER TABLE templates ADD COLUMN approval_flow_id INTEGER REFERENCES approval_flows(id) ON DELETE SET NULL"
+            )
         template_code_added = "contract_code" not in template_columns
         if template_code_added:
             conn.execute(

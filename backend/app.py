@@ -26,7 +26,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import contract_archive, db as db_module, party_db, user_permissions, warehouse_db
+from . import approval_flows, contract_archive, db as db_module, party_db, user_permissions, warehouse_db
 from .amounts import apply_auto_amounts, apply_table_row_auto_values
 from .contract_number import (
     DEFAULT_CONTRACT_CODE,
@@ -55,6 +55,7 @@ from .richtext import (
 from .schemas import (
     ContractCreate,
     ContractUpdate,
+    ApprovalFlowPayload,
     BundleRulePayload,
     LoginRequest,
     PartyCreate,
@@ -638,6 +639,16 @@ def _submit_bundle(conn, row, user: dict) -> dict:
                 member["id"],
             ),
         )
+        updated_row = conn.execute(
+            "SELECT * FROM contracts WHERE id = ?", (member["id"],)
+        ).fetchone()
+        flow_started = False
+        try:
+            flow_started = approval_flows.start_contract_approval(
+                conn, updated_row, user
+            ) is not None
+        except approval_flows.ApprovalFlowError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         _insert_event(
             conn,
             member["id"],
@@ -831,6 +842,7 @@ def _contract_detail(conn, row) -> dict:
     data["events"] = [_event_dict(event) for event in events]
     data["bundle"] = _bundle_dict(conn, row["bundle_id"]) if row["bundle_id"] else None
     data["attachments"] = _contract_attachments(conn, int(row["id"]))
+    data["approval"] = approval_flows.contract_approval_detail(conn, int(row["id"]))
     return data
 
 
@@ -1329,6 +1341,76 @@ def template_categories(
     return {"items": [str(row["value"]).strip() for row in rows if str(row["value"]).strip()]}
 
 
+@app.get("/api/approval-flows")
+def list_approval_flows(
+    _user: dict = Depends(require_permission("approval_flows", "templates")),
+):
+    return {"items": approval_flows.list_flows()}
+
+
+@app.get("/api/approval-flows/options")
+def approval_flow_options(
+    _user: dict = Depends(require_permission("approval_flows", "templates")),
+):
+    return {"items": approval_flows.flow_options()}
+
+
+@app.get("/api/approval-flows/{flow_id}")
+def get_approval_flow(
+    flow_id: int,
+    _user: dict = Depends(require_permission("approval_flows", "templates")),
+):
+    try:
+        return approval_flows.get_flow(flow_id)
+    except approval_flows.ApprovalFlowError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/approval-flows", status_code=status.HTTP_201_CREATED)
+def create_approval_flow(
+    payload: ApprovalFlowPayload,
+    user: dict = Depends(require_permission("approval_flows", "templates")),
+):
+    try:
+        return approval_flows.save_flow(payload.model_dump(), user)
+    except approval_flows.ApprovalFlowError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.put("/api/approval-flows/{flow_id}")
+def update_approval_flow(
+    flow_id: int,
+    payload: ApprovalFlowPayload,
+    user: dict = Depends(require_permission("approval_flows", "templates")),
+):
+    try:
+        return approval_flows.save_flow(payload.model_dump(), user, flow_id)
+    except approval_flows.ApprovalFlowError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/approval-flows/{flow_id}/publish")
+def publish_approval_flow(
+    flow_id: int,
+    user: dict = Depends(require_permission("approval_flows", "templates")),
+):
+    try:
+        return approval_flows.publish_flow(flow_id, user)
+    except approval_flows.ApprovalFlowError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/approval-flows/{flow_id}/disable")
+def disable_approval_flow(
+    flow_id: int,
+    _user: dict = Depends(require_permission("approval_flows", "templates")),
+):
+    try:
+        return approval_flows.disable_flow(flow_id)
+    except approval_flows.ApprovalFlowError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @app.post("/api/templates/import")
 async def import_template(
     file: UploadFile = File(...),
@@ -1391,8 +1473,8 @@ def create_template(
             """
             INSERT INTO templates(
                 name, contract_code, category, description, instructions, content, fields_json,
-                version, status, created_by, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
+                approval_flow_id, version, status, created_by, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
             """,
             (
                 data["name"],
@@ -1402,6 +1484,7 @@ def create_template(
                 data["instructions"].strip(),
                 content,
                 json.dumps(data["fields"], ensure_ascii=False),
+                data.get("approval_flow_id"),
                 "V1.0",
                 user["id"],
                 now,
@@ -1434,7 +1517,7 @@ def update_template(
             """
             UPDATE templates
                SET name = ?, contract_code = ?, category = ?, description = ?, instructions = ?,
-                   content = ?, fields_json = ?, version = ?, updated_at = ?
+                   content = ?, fields_json = ?, approval_flow_id = ?, version = ?, updated_at = ?
              WHERE id = ?
             """,
             (
@@ -1445,6 +1528,7 @@ def update_template(
                 data["instructions"].strip(),
                 content,
                 fields_json,
+                data.get("approval_flow_id"),
                 version,
                 utcnow(),
                 template_id,
@@ -1505,6 +1589,27 @@ def list_contracts(
     if contract_status in {"draft", "pending", "approved", "rejected"}:
         clauses.append("status = ?")
         params.append(contract_status)
+    if scope == "all" and contract_status == "pending":
+        clauses.append(
+            """
+            (
+              NOT EXISTS (
+                SELECT 1 FROM contract_approvals ca
+                 WHERE ca.contract_id = contracts.id AND ca.status = 'pending'
+              )
+              OR EXISTS (
+                SELECT 1
+                  FROM contract_approvals ca
+                  JOIN contract_approval_tasks t ON t.approval_id = ca.id
+                 WHERE ca.contract_id = contracts.id
+                   AND ca.status = 'pending'
+                   AND t.approver_id = ?
+                   AND t.status = 'pending'
+              )
+            )
+            """
+        )
+        params.append(user["id"])
     if template_id:
         clauses.append("template_id = ?")
         params.append(template_id)
@@ -2081,9 +2186,20 @@ def submit_contract(
         _ensure_bundle_companion(conn, row)
         if row["bundle_id"]:
             result = _submit_bundle(conn, row, user)
-            background_tasks.add_task(
-                feishu_notify.notify_legal_contract_pending, contract_id
-            )
+            has_flow = conn.execute(
+                """
+                SELECT 1
+                  FROM contract_approvals ca
+                  JOIN contracts c ON c.id = ca.contract_id
+                 WHERE c.bundle_id = ? AND ca.status = 'pending'
+                 LIMIT 1
+                """,
+                (row["bundle_id"],),
+            ).fetchone()
+            if not has_flow:
+                background_tasks.add_task(
+                    feishu_notify.notify_legal_contract_pending, contract_id
+                )
             return result
         fields = _fields_used_in_content(
             row["template_content"],
@@ -2129,6 +2245,16 @@ def submit_contract(
                 contract_id,
             ),
         )
+        updated_row = conn.execute(
+            "SELECT * FROM contracts WHERE id = ?", (contract_id,)
+        ).fetchone()
+        flow_started = False
+        try:
+            flow_started = approval_flows.start_contract_approval(
+                conn, updated_row, user
+            ) is not None
+        except approval_flows.ApprovalFlowError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         _insert_event(
             conn,
             contract_id,
@@ -2136,7 +2262,7 @@ def submit_contract(
             user,
             row["status"],
             "pending",
-            "提交法务审核" if action == "submitted" else "根据审核意见修改后重新提交",
+            "提交审批流程" if action == "submitted" else "修改后重新提交审批",
         )
         _sync_contract_archive(
             oa_contract_id=contract_id,
@@ -2149,9 +2275,10 @@ def submit_contract(
             template_version=row["template_version"],
             contract_category=row["template_category"],
         )
-        background_tasks.add_task(
-            feishu_notify.notify_legal_contract_pending, contract_id
-        )
+        if not flow_started:
+            background_tasks.add_task(
+                feishu_notify.notify_legal_contract_pending, contract_id
+            )
         return _fetch_contract(conn, contract_id, user)
 
 
@@ -2171,6 +2298,22 @@ def withdraw_contract(
         conn.execute(
             "UPDATE contracts SET status = 'draft', submitted_at = NULL, updated_at = ? WHERE id = ?",
             (utcnow(), contract_id),
+        )
+        conn.execute(
+            """
+            UPDATE contract_approvals
+               SET status = 'canceled', finished_at = ?, updated_at = ?
+             WHERE contract_id = ? AND status = 'pending'
+            """,
+            (utcnow(), utcnow(), contract_id),
+        )
+        conn.execute(
+            """
+            UPDATE contract_approval_tasks
+               SET status = 'skipped'
+             WHERE contract_id = ? AND status = 'pending'
+            """,
+            (contract_id,),
         )
         _insert_event(conn, contract_id, "withdrawn", user, "pending", "draft", "撤回审核")
         _sync_contract_archive(
@@ -2202,8 +2345,40 @@ def review_contract(
             raise HTTPException(status_code=409, detail="仅待审核合同可以执行审核")
         if row["creator_id"] == user["id"]:
             raise HTTPException(status_code=409, detail="不能审核本人发起的合同")
-        new_status = "approved" if payload.decision == "approve" else "rejected"
         now = utcnow()
+        try:
+            flow_result = approval_flows.act_on_approval(
+                conn,
+                contract_id,
+                user,
+                decision=payload.decision,
+                comment=payload.comment,
+            )
+        except approval_flows.ApprovalTaskError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except approval_flows.ApprovalFlowError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if flow_result is not None:
+            if flow_result.get("status") == "pending":
+                conn.execute(
+                    "UPDATE contracts SET updated_at = ? WHERE id = ?",
+                    (now, contract_id),
+                )
+                _insert_event(
+                    conn,
+                    contract_id,
+                    "approval_node_approved",
+                    user,
+                    "pending",
+                    "pending",
+                    payload.comment or "审批节点通过，进入下一节点",
+                )
+                return _fetch_contract(conn, contract_id, user)
+            new_status = (
+                "approved" if flow_result.get("status") == "approved" else "rejected"
+            )
+        else:
+            new_status = "approved" if payload.decision == "approve" else "rejected"
         conn.execute(
             """
             UPDATE contracts

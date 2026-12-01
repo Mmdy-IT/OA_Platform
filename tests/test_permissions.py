@@ -112,6 +112,7 @@ def test_login_returns_module_permissions(client, login_as):
         "parties",
         "reviews",
         "templates",
+        "approval_flows",
     ]
 
 
@@ -381,6 +382,7 @@ def test_permission_management_endpoints(client, login_as, monkeypatch):
         "parties",
         "reviews",
         "templates",
+        "approval_flows",
     ]
 
     captured: dict = {}

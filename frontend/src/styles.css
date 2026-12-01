@@ -7561,6 +7561,261 @@ button.template-card:hover {
   font-size: 10px;
 }
 
+/* Approval flow configuration */
+.approval-flow-panel {
+  padding: 0 20px 8px;
+  overflow: hidden;
+}
+
+.approval-flow-name strong,
+.approval-flow-name span {
+  display: block;
+}
+
+.approval-flow-name strong {
+  color: var(--palette-sage);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.approval-flow-name span {
+  margin-top: 3px;
+  color: var(--palette-sage-soft);
+  font-size: 9px;
+}
+
+.approval-flow-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.approval-flow-editor {
+  display: grid;
+  gap: 20px;
+}
+
+.approval-flow-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 13px;
+}
+
+.approval-flow-meta label {
+  display: flex;
+  color: var(--palette-sage-soft);
+  flex-direction: column;
+  gap: 6px;
+  font-size: 10px;
+}
+
+.approval-flow-meta label em {
+  color: #b35345;
+  font-style: normal;
+}
+
+.approval-flow-meta .approval-flow-description {
+  grid-column: 1 / -1;
+}
+
+.approval-flow-section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.approval-flow-section-head h3 {
+  margin-top: 4px;
+  color: var(--palette-sage);
+  font-size: 17px;
+}
+
+.approval-node-list {
+  display: grid;
+  gap: 12px;
+}
+
+.approval-node-card {
+  padding: 16px;
+  border: 1px solid var(--palette-moss);
+  border-radius: 14px;
+  background: rgba(252, 252, 251, 0.72);
+}
+
+.approval-node-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.approval-node-head > div:first-child {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  grid-template-columns: 54px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.approval-node-index {
+  display: grid;
+  height: 26px;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--palette-paper);
+  background: var(--palette-sage);
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.approval-node-order {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.approval-node-grid {
+  display: grid;
+  margin-top: 13px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.approval-node-grid label {
+  display: flex;
+  color: var(--palette-sage-soft);
+  flex-direction: column;
+  gap: 5px;
+  font-size: 9.5px;
+}
+
+.approval-condition-row {
+  display: flex;
+  margin-top: 13px;
+  padding-top: 12px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px dashed var(--palette-moss);
+}
+
+.approval-condition-row strong,
+.approval-condition-row span {
+  display: block;
+}
+
+.approval-condition-row strong {
+  color: var(--palette-sage);
+  font-size: 10.5px;
+}
+
+.approval-condition-row span {
+  margin-top: 2px;
+  color: var(--palette-sage-soft);
+  font-size: 9px;
+}
+
+.approval-condition-grid {
+  display: grid;
+  margin-top: 10px;
+  grid-template-columns: 1.2fr 1fr 1.4fr;
+  gap: 8px;
+}
+
+.approval-node-foot {
+  display: flex;
+  margin-top: 10px;
+  justify-content: space-between;
+  color: var(--palette-sage-soft);
+  font-size: 8.5px;
+}
+
+.approval-flow-editor-actions {
+  display: flex;
+  padding-top: 16px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid var(--palette-moss);
+}
+
+.approval-progress-panel {
+  padding: 18px;
+}
+
+.approval-progress-list {
+  display: grid;
+  margin-top: 12px;
+  gap: 7px;
+}
+
+.approval-progress-item {
+  display: grid;
+  padding: 9px;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  border: 1px solid rgba(213, 218, 206, 0.75);
+  border-radius: 9px;
+  background: rgba(252, 252, 251, 0.75);
+}
+
+.approval-progress-index {
+  display: grid;
+  height: 24px;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--palette-sage);
+  background: var(--palette-moss);
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.approval-progress-item strong,
+.approval-progress-item small {
+  display: block;
+}
+
+.approval-progress-item strong {
+  color: var(--palette-sage);
+  font-size: 10.5px;
+}
+
+.approval-progress-item small {
+  margin-top: 3px;
+  color: var(--palette-sage-soft);
+  font-size: 8.5px;
+}
+
+.approval-progress-item.current {
+  border-color: rgba(197, 138, 36, 0.5);
+  background: #fffaf0;
+}
+
+.approval-progress-item.approved .approval-progress-index {
+  color: #fff;
+  background: #4f8064;
+}
+
+.approval-progress-item.rejected .approval-progress-index {
+  color: #fff;
+  background: #a05a4c;
+}
+
+.approval-progress-item.skipped {
+  opacity: 0.55;
+}
+
+@media (max-width: 760px) {
+  .approval-flow-meta,
+  .approval-node-grid,
+  .approval-condition-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Dropdown labels stay on one line, even when the configured option is long */
 .ant-select-dropdown .ant-select-item-option {
   overflow: hidden;

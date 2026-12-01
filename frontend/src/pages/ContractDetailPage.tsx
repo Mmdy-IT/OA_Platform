@@ -73,11 +73,18 @@ export function ContractDetailPage() {
   const isReviewer = hasPermission(user, "reviews");
   const canEdit = hasPermission(user, "contracts");
   const fallbackPath = homePathForUser(user);
+  const myPendingApprovalTask = contract?.approval?.tasks.find(
+    (task) =>
+      task.approver_id === user?.id &&
+      task.status === "pending" &&
+      task.node_key === contract.approval?.current_node_key,
+  );
   const canReview =
     !!contract &&
     isReviewer &&
     contract.status === "pending" &&
-    contract.creator_id !== user?.id;
+    contract.creator_id !== user?.id &&
+    (!contract.approval || !!myPendingApprovalTask);
   const isOwnPendingReview =
     !!contract &&
     isReviewer &&
@@ -359,6 +366,42 @@ export function ContractDetailPage() {
         </div>
 
         <aside className="detail-sidebar">
+          {contract.approval && (
+            <div className="panel approval-progress-panel">
+              <div className="panel-head">
+                <div>
+                  <span className="panel-eyebrow">APPROVAL FLOW</span>
+                  <h3>审批进度</h3>
+                </div>
+                <Tag color={contract.approval.status === "approved" ? "success" : contract.approval.status === "rejected" ? "error" : "processing"} bordered={false}>
+                  {contract.approval.status === "approved" ? "已通过" : contract.approval.status === "rejected" ? "已驳回" : contract.approval.status === "canceled" ? "已取消" : "审批中"}
+                </Tag>
+              </div>
+              <div className="approval-progress-list">
+                {contract.approval.definition.nodes.map((node, index) => {
+                  const tasks = contract.approval?.tasks.filter((task) => task.node_key === node.key) || [];
+                  const active = contract.approval?.condition_trace.active_node_keys?.includes(node.key) ?? true;
+                  const rejected = tasks.some((task) => task.status === "rejected");
+                  const approved = tasks.length > 0 && tasks.every((task) => task.status === "approved" || task.status === "skipped");
+                  const current = contract.approval?.status === "pending" && contract.approval.current_node_key === node.key;
+                  const tone = rejected ? "rejected" : approved ? "approved" : current ? "current" : active ? "waiting" : "skipped";
+                  return (
+                    <div className={`approval-progress-item ${tone}`} key={node.key}>
+                      <span className="approval-progress-index">{String(index + 1).padStart(2, "0")}</span>
+                      <div>
+                        <strong>{node.name}</strong>
+                        <small>
+                          {tone === "rejected" ? "已驳回" : tone === "approved" ? "已通过" : tone === "current" ? "审批中" : tone === "skipped" ? "条件未命中，已跳过" : "等待中"}
+                          {tasks.length ? ` · ${tasks.map((task) => task.approver_name).join("、")}` : ""}
+                        </small>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {contract.bundle && (
             <div className="panel bundle-panel">
               <div className="bundle-panel-head">

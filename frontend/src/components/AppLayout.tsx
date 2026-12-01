@@ -1,5 +1,6 @@
 import {
   AuditOutlined,
+  ApartmentOutlined,
   BellOutlined,
   DashboardOutlined,
   FileProtectOutlined,
@@ -36,6 +37,7 @@ const PAGE_NAMES: Record<string, string> = {
   "/parties": "合同管理 / 乙方主体信息",
   "/reviews": "合同管理 / 审核工作台",
   "/templates": "合同管理 / 合同模板",
+  "/approval-flows": "合同管理 / 审批流程",
   "/bundle-rules": "合同管理 / 合同包规则",
   "/procurement": "采购管理",
   "/permission-requests": "系统管理 / 权限申请",
@@ -46,6 +48,7 @@ function modulePathFor(pathname: string): string {
   if (pathname.startsWith("/admin/permissions")) return "/admin/permissions";
   if (pathname.startsWith("/reviews")) return "/reviews";
   if (pathname.startsWith("/templates")) return "/templates";
+  if (pathname.startsWith("/approval-flows")) return "/approval-flows";
   if (pathname.startsWith("/bundle-rules")) return "/bundle-rules";
   if (pathname.startsWith("/procurement")) return "/procurement";
   if (pathname.startsWith("/permission-requests")) return "/permission-requests";
@@ -153,6 +156,13 @@ export function AppLayout() {
         key: "/bundle-rules",
         icon: <LinkOutlined />,
         label: "合同包规则",
+      });
+    }
+    if (granted.has("approval_flows") || granted.has("templates")) {
+      contractChildren.push({
+        key: "/approval-flows",
+        icon: <ApartmentOutlined />,
+        label: "审批流程",
       });
     }
     if (contractChildren.length) {

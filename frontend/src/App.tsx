@@ -11,6 +11,7 @@ import {
 } from "./auth";
 import { AppLayout } from "./components/AppLayout";
 import { AdminPermissionsPage } from "./pages/AdminPermissionsPage";
+import { ApprovalFlowsPage } from "./pages/ApprovalFlowsPage";
 import { BundleRulesPage } from "./pages/BundleRulesPage";
 import { ContractDetailPage } from "./pages/ContractDetailPage";
 import { ContractOverviewPage } from "./pages/ContractOverviewPage";
@@ -227,6 +228,14 @@ export default function App() {
                   element={
                     <RequirePermission permissions={["templates"]}>
                       <TemplatesPage />
+                    </RequirePermission>
+                  }
+                />
+                <Route
+                  path="/approval-flows"
+                  element={
+                    <RequirePermission permissions={["approval_flows", "templates"]}>
+                      <ApprovalFlowsPage />
                     </RequirePermission>
                   }
                 />

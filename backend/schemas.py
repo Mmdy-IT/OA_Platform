@@ -103,6 +103,7 @@ class TemplatePayload(BaseModel):
     instructions: str = Field(default="", max_length=5000)
     content: str = Field(min_length=1, max_length=100_000)
     fields: list[TemplateField] = Field(default_factory=list)
+    approval_flow_id: int | None = None
 
     @model_validator(mode="after")
     def validate_template(self):
@@ -154,6 +155,62 @@ class BundleRulePayload(BaseModel):
     trigger_template_id: int
     required_template_id: int
     enabled: bool = True
+
+
+class ApprovalCondition(BaseModel):
+    field: str = Field(min_length=1, max_length=60)
+    operator: Literal["eq", "ne", "gt", "gte", "lt", "lte", "contains", "in"] = "eq"
+    value: str = Field(default="", max_length=200)
+
+
+class ApprovalNode(BaseModel):
+    key: str = Field(min_length=1, max_length=60)
+    name: str = Field(min_length=1, max_length=100)
+    type: Literal["approval"] = "approval"
+    approver_type: Literal["role", "user", "creator"] = "role"
+    roles: list[str] = Field(default_factory=list)
+    user_ids: list[int] = Field(default_factory=list)
+    mode: Literal["any", "all"] = "any"
+    condition: ApprovalCondition | None = None
+
+    @model_validator(mode="after")
+    def validate_approver(self):
+        self.key = self.key.strip()
+        self.name = self.name.strip()
+        self.roles = [role for role in self.roles if role in {"admin", "legal", "business"}]
+        self.user_ids = [int(user_id) for user_id in self.user_ids if int(user_id) > 0]
+        if self.approver_type == "role" and not self.roles:
+            raise ValueError("请选择审批角色")
+        if self.approver_type == "user" and not self.user_ids:
+            raise ValueError("请选择审批人员")
+        return self
+
+
+class ApprovalFlowDefinition(BaseModel):
+    nodes: list[ApprovalNode] = Field(default_factory=list, max_length=30)
+
+    @model_validator(mode="after")
+    def validate_nodes(self):
+        if not self.nodes:
+            raise ValueError("审批流程至少需要一个节点")
+        keys = [node.key for node in self.nodes]
+        if len(keys) != len(set(keys)):
+            raise ValueError("审批节点标识不能重复")
+        return self
+
+
+class ApprovalFlowPayload(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    code: str = Field(default="", max_length=60)
+    description: str = Field(default="", max_length=1000)
+    definition: ApprovalFlowDefinition
+
+    @model_validator(mode="after")
+    def strip_fields(self):
+        self.name = self.name.strip()
+        self.code = self.code.strip()
+        self.description = self.description.strip()
+        return self
 
 
 class ContractUpdate(BaseModel):

@@ -55,6 +55,7 @@ import {
   isSystemAmountField,
 } from "../money";
 import type {
+  ApprovalFlowOption,
   TemplateField,
   TemplateFieldType,
   TemplateImportDraft,
@@ -151,6 +152,8 @@ export function TemplateEditorPage() {
   const [category, setCategory] = useState("");
   const [storedCategories, setStoredCategories] = useState<string[]>([]);
   const [version, setVersion] = useState("V1.0");
+  const [approvalFlowId, setApprovalFlowId] = useState<number | null>(null);
+  const [approvalFlowOptions, setApprovalFlowOptions] = useState<ApprovalFlowOption[]>([]);
   const [description, setDescription] = useState("");
   const [instructions, setInstructions] = useState("");
   const [content, setContent] = useState("");
@@ -168,6 +171,21 @@ export function TemplateEditorPage() {
       })
       .catch(() => {
         if (active) setStoredCategories([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .approvalFlowOptions()
+      .then((result) => {
+        if (active) setApprovalFlowOptions(result.items);
+      })
+      .catch(() => {
+        if (active) setApprovalFlowOptions([]);
       });
     return () => {
       active = false;
@@ -208,6 +226,7 @@ export function TemplateEditorPage() {
         setContent(template.content);
         setFields(ensureTemplateSystemFields(template.fields));
         setTemplateStatus(template.status);
+        setApprovalFlowId(template.approval_flow_id ?? null);
       })
       .catch((caught) => {
         if (active) setError(caught instanceof ApiError ? caught.message : "模板加载失败");
@@ -373,6 +392,7 @@ export function TemplateEditorPage() {
             : [],
         auto_fill: normalizeAutoFill(field),
       })),
+      approval_flow_id: approvalFlowId,
     };
   };
 
@@ -485,6 +505,21 @@ export function TemplateEditorPage() {
               <Tag color="blue" bordered={false}>{isEdit ? version : "V1.0"}</Tag>
               {!isEdit && <span>新建模板自动从 V1.0 开始</span>}
             </div>
+          </div>
+          <div className="composer-field">
+            <label htmlFor="template-approval-flow">审批流程</label>
+            <Select
+              id="template-approval-flow"
+              size="large"
+              allowClear
+              value={approvalFlowId ?? undefined}
+              placeholder="未绑定，提交后使用法务单节点审核"
+              onChange={(value) => setApprovalFlowId(value ?? null)}
+              options={approvalFlowOptions.map((flow) => ({
+                value: flow.id,
+                label: `${flow.name} · ${flow.version}`,
+              }))}
+            />
           </div>
           <div className="composer-field editor-description-field">
             <label htmlFor="template-description">合同说明</label>

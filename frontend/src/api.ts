@@ -1,4 +1,8 @@
 import type {
+  ApprovalFlowDetail,
+  ApprovalFlowOption,
+  ApprovalFlowPayload,
+  ApprovalFlowSummary,
   Contract,
   ContractAttachment,
   BundleRule,
@@ -145,6 +149,30 @@ export const api = {
     return request<ListResponse<Template>>(`/templates${query ? `?${query}` : ""}`);
   },
   templateCategories: () => request<{ items: string[] }>("/template-categories"),
+  approvalFlows: () =>
+    request<{ items: ApprovalFlowSummary[] }>("/approval-flows"),
+  approvalFlowOptions: () =>
+    request<{ items: ApprovalFlowOption[] }>("/approval-flows/options"),
+  approvalFlow: (id: number | string) =>
+    request<ApprovalFlowDetail>(`/approval-flows/${id}`),
+  createApprovalFlow: (payload: ApprovalFlowPayload) =>
+    request<ApprovalFlowDetail>("/approval-flows", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateApprovalFlow: (id: number | string, payload: ApprovalFlowPayload) =>
+    request<ApprovalFlowDetail>(`/approval-flows/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  publishApprovalFlow: (id: number | string) =>
+    request<ApprovalFlowDetail>(`/approval-flows/${id}/publish`, {
+      method: "POST",
+    }),
+  disableApprovalFlow: (id: number | string) =>
+    request<ApprovalFlowDetail>(`/approval-flows/${id}/disable`, {
+      method: "POST",
+    }),
   template: (id: number | string) => request<Template>(`/templates/${id}`),
   createTemplate: (payload: TemplatePayload) =>
     request<Template>("/templates", { method: "POST", body: JSON.stringify(payload) }),
