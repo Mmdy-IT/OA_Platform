@@ -20,6 +20,7 @@ import { useMemo } from "react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import brandLogo from "../assets/brand-logo-transparent.png";
 
 type Screen = "home" | "contracts" | "detail" | "procurement" | "my";
 type NavKey = "module" | "home" | "my";
@@ -160,7 +161,7 @@ function BrandHeader({
             <ArrowLeftOutlined />
           </button>
         ) : (
-          <span className="mobile-brand-mark">绵</span>
+          <img src={brandLogo} alt="绵绵聚道" className="mobile-brand-logo" />
         )}
         <div>
           <strong>{title}</strong>

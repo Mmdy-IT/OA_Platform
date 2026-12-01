@@ -5425,6 +5425,14 @@ button.template-card:hover {
   font-weight: 750;
 }
 
+.mobile-brand-logo {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  object-fit: contain;
+  border-radius: 9px;
+}
+
 .mobile-brand strong,
 .mobile-brand small {
   display: block;

@@ -10,6 +10,7 @@ import { message } from "antd";
 import { createContext, useContext, useMemo, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { hasPermission, useAuth } from "../auth";
+import brandLogo from "../assets/brand-logo-transparent.png";
 import type { PermissionKey } from "../types";
 
 interface MobileNavContextValue {
@@ -126,7 +127,7 @@ export function MobileLayout() {
                   <RightOutlined style={{ transform: "rotate(180deg)" }} />
                 </button>
               ) : (
-                <span className="mobile-brand-mark">绵</span>
+                <img src={brandLogo} alt="绵绵聚道" className="mobile-brand-logo" />
               )}
               <div>
                 <strong>{title}</strong>
