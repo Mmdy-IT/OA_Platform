@@ -23,6 +23,7 @@ import { NoAccessPage } from "./pages/NoAccessPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { PartyDirectoryPage } from "./pages/PartyDirectoryPage";
 import { PermissionRequestPage } from "./pages/PermissionRequestPage";
+import { ProcurementPage } from "./pages/ProcurementPage";
 import { ReviewInboxPage } from "./pages/ReviewInboxPage";
 import { TemplateEditorPage } from "./pages/TemplateEditorPage";
 import { TemplatesPage } from "./pages/TemplatesPage";
@@ -236,6 +237,7 @@ export default function App() {
                     </RequirePermission>
                   }
                 />
+                <Route path="/procurement" element={<ProcurementPage />} />
                 <Route
                   path="/permission-requests"
                   element={<PermissionRequestPage />}

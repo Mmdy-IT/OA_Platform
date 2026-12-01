@@ -145,7 +145,7 @@ export function AdminPermissionsPage() {
     {
       title: "人员",
       key: "person",
-      width: 200,
+      width: 170,
       render: (_, record) => (
         <div className="permission-person">
           <Avatar
@@ -157,7 +157,6 @@ export function AdminPermissionsPage() {
           </Avatar>
           <div>
             <strong>{record.display_name || record.username}</strong>
-            <span>{record.username}</span>
           </div>
         </div>
       ),

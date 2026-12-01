@@ -11,6 +11,7 @@ import {
   MenuUnfoldOutlined,
   SafetyCertificateOutlined,
   SettingOutlined,
+  ShoppingCartOutlined,
   TeamOutlined,
   UnorderedListOutlined,
 } from "@ant-design/icons";
@@ -36,6 +37,7 @@ const PAGE_NAMES: Record<string, string> = {
   "/reviews": "合同管理 / 审核工作台",
   "/templates": "合同管理 / 合同模板",
   "/bundle-rules": "合同管理 / 合同包规则",
+  "/procurement": "采购管理",
   "/permission-requests": "系统管理 / 权限申请",
   "/admin/permissions": "系统管理 / 权限管理",
 };
@@ -45,6 +47,7 @@ function modulePathFor(pathname: string): string {
   if (pathname.startsWith("/reviews")) return "/reviews";
   if (pathname.startsWith("/templates")) return "/templates";
   if (pathname.startsWith("/bundle-rules")) return "/bundle-rules";
+  if (pathname.startsWith("/procurement")) return "/procurement";
   if (pathname.startsWith("/permission-requests")) return "/permission-requests";
   if (pathname.startsWith("/contract-overview")) return "/contract-overview";
   if (pathname.startsWith("/party-a")) return "/party-a";
@@ -160,6 +163,12 @@ export function AppLayout() {
         children: contractChildren,
       });
     }
+
+    items.push({
+      key: "/procurement",
+      icon: <ShoppingCartOutlined />,
+      label: "采购管理",
+    });
 
     const systemChildren: NonNullable<MenuProps["items"]> = [
       {
