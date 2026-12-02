@@ -1,13 +1,39 @@
 from __future__ import annotations
 
 
-def create_flow(client) -> dict:
+def create_plain_template(client, name: str = "审批流程测试模板") -> dict:
+    response = client.post(
+        "/api/templates",
+        json={
+            "name": name,
+            "contract_code": "HT",
+            "category": "测试类",
+            "description": "",
+            "instructions": "",
+            "content": "<p>合同金额：{{金额}}</p>",
+            "fields": [
+                {
+                    "key": "金额",
+                    "label": "合同金额",
+                    "type": "currency",
+                    "required": True,
+                }
+            ],
+            "approval_flow_id": None,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def create_flow(client, applicable_template_ids: list[int]) -> dict:
     response = client.post(
         "/api/approval-flows",
         json={
             "name": "测试合同审批流程",
             "code": "TEST_APPROVAL",
             "description": "测试流程",
+            "applicable_template_ids": applicable_template_ids,
             "definition": {
                 "nodes": [
                     {
@@ -39,31 +65,6 @@ def create_flow(client) -> dict:
     return published.json()
 
 
-def create_template_with_flow(client, flow_id: int) -> dict:
-    response = client.post(
-        "/api/templates",
-        json={
-            "name": "审批流程测试模板",
-            "contract_code": "HT",
-            "category": "测试类",
-            "description": "",
-            "instructions": "",
-            "content": "<p>合同金额：{{金额}}</p>",
-            "fields": [
-                {
-                    "key": "金额",
-                    "label": "合同金额",
-                    "type": "currency",
-                    "required": True,
-                }
-            ],
-            "approval_flow_id": flow_id,
-        },
-    )
-    assert response.status_code == 201, response.text
-    return response.json()
-
-
 def create_contract(client, template_id: int, title: str) -> dict:
     response = client.post(
         "/api/contracts",
@@ -79,7 +80,8 @@ def create_contract(client, template_id: int, title: str) -> dict:
 
 def test_approval_flow_publish_and_template_binding(client, login_as):
     login_as(client, "legal", "Legal@123")
-    flow = create_flow(client)
+    template = create_plain_template(client)
+    flow = create_flow(client, [template["id"]])
     assert flow["status"] == "active"
     assert flow["current_version"] == "V1"
 
@@ -87,8 +89,7 @@ def test_approval_flow_publish_and_template_binding(client, login_as):
     assert options.status_code == 200
     assert any(item["id"] == flow["id"] for item in options.json()["items"])
 
-    template = create_template_with_flow(client, flow["id"])
-    assert template["approval_flow_id"] == flow["id"]
+    assert client.get(f"/api/templates/{template['id']}").json()["approval_flow_id"] == flow["id"]
 
 
 def test_flow_applicable_templates_bind_on_publish(client, login_as):
@@ -139,8 +140,8 @@ def test_flow_applicable_templates_bind_on_publish(client, login_as):
 
 def test_flow_creates_tasks_and_advances_by_node(client, login_as):
     login_as(client, "legal", "Legal@123")
-    flow = create_flow(client)
-    template = create_template_with_flow(client, flow["id"])
+    template = create_plain_template(client)
+    create_flow(client, [template["id"]])
 
     login_as(client, "business", "Business@123")
     contract = create_contract(client, template["id"], "审批流程合同")
@@ -173,11 +174,13 @@ def test_flow_creates_tasks_and_advances_by_node(client, login_as):
 
 def test_flow_condition_skips_node_when_amount_is_below_threshold(client, login_as):
     login_as(client, "legal", "Legal@123")
+    template = create_plain_template(client, "条件审批测试模板")
     response = client.post(
         "/api/approval-flows",
         json={
             "name": "条件审批流程",
             "code": "CONDITION_APPROVAL",
+            "applicable_template_ids": [template["id"]],
             "definition": {
                 "nodes": [
                     {
@@ -209,7 +212,6 @@ def test_flow_condition_skips_node_when_amount_is_below_threshold(client, login_
     assert response.status_code == 201, response.text
     flow = response.json()
     assert client.post(f"/api/approval-flows/{flow['id']}/publish").status_code == 200
-    template = create_template_with_flow(client, flow["id"])
 
     login_as(client, "business", "Business@123")
     contract = create_contract(client, template["id"], "小额条件合同")

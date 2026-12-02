@@ -185,6 +185,10 @@ export function ApprovalFlowsPage() {
       message.error("请填写流程名称");
       return null;
     }
+    if (!draft.applicable_template_ids.length) {
+      message.error("请选择适用合同");
+      return null;
+    }
     if (!draft.definition.nodes.length) {
       message.error("请至少添加一个审批节点");
       return null;
@@ -426,19 +430,7 @@ export function ApprovalFlowsPage() {
         <div className="approval-flow-editor">
           <div className="approval-flow-meta">
             <label>
-              <span className="approval-flow-label"><em>*</em> 流程名称</span>
-              <Input
-                value={draft.name}
-                onChange={(event) => {
-                  setNameEdited(true);
-                  setDraft((current) => ({ ...current, name: event.target.value }));
-                }}
-                placeholder="例如：采购合同审批流程"
-                maxLength={120}
-              />
-            </label>
-            <label>
-              适用合同
+              <span className="approval-flow-label"><em>*</em> 适用合同</span>
               <Select
                 mode="multiple"
                 showSearch
@@ -450,6 +442,18 @@ export function ApprovalFlowsPage() {
                   label: `${template.name} · ${template.version}`,
                 }))}
                 placeholder="可选择所有合同模板"
+              />
+            </label>
+            <label>
+              <span className="approval-flow-label"><em>*</em> 流程名称</span>
+              <Input
+                value={draft.name}
+                onChange={(event) => {
+                  setNameEdited(true);
+                  setDraft((current) => ({ ...current, name: event.target.value }));
+                }}
+                placeholder="例如：采购合同审批流程"
+                maxLength={120}
               />
             </label>
             <label>

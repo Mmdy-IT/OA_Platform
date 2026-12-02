@@ -203,7 +203,7 @@ class ApprovalFlowPayload(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     code: str = Field(default="", max_length=60)
     description: str = Field(default="", max_length=1000)
-    applicable_template_ids: list[int] = Field(default_factory=list, max_length=100)
+    applicable_template_ids: list[int] = Field(min_length=1, max_length=100)
     definition: ApprovalFlowDefinition
 
     @model_validator(mode="after")
