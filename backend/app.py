@@ -1355,6 +1355,32 @@ def approval_flow_options(
     return {"items": approval_flows.flow_options()}
 
 
+@app.get("/api/approval-flows/users")
+def approval_flow_users(
+    _user: dict = Depends(require_permission("approval_flows", "templates")),
+):
+    with db_cursor() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, display_name, username, role, department
+              FROM users
+             ORDER BY display_name ASC, id ASC
+            """
+        ).fetchall()
+    return {
+        "items": [
+            {
+                "id": int(row["id"]),
+                "display_name": str(row["display_name"] or row["username"]),
+                "username": str(row["username"]),
+                "role": str(row["role"]),
+                "department": str(row["department"] or ""),
+            }
+            for row in rows
+        ]
+    }
+
+
 @app.get("/api/approval-flows/{flow_id}")
 def get_approval_flow(
     flow_id: int,

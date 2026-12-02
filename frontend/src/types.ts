@@ -392,6 +392,14 @@ export interface ApprovalFlowOption {
   version_id: number;
 }
 
+export interface ApprovalFlowUser {
+  id: number;
+  display_name: string;
+  username: string;
+  role: Role;
+  department: string;
+}
+
 export interface TemplateImportDraft {
   name: string;
   contract_code: string;

@@ -7694,6 +7694,20 @@ button.template-card:hover {
   gap: 10px;
 }
 
+.approval-node-grid-two {
+  grid-template-columns: minmax(0, 1.6fr) minmax(180px, 0.7fr);
+}
+
+.approval-node-legacy {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px solid #efd8cf;
+  border-radius: 8px;
+  color: #9a4e3f;
+  background: #fbf1ed;
+  font-size: 9.5px;
+}
+
 .approval-node-grid label {
   display: flex;
   color: var(--palette-sage-soft);
@@ -7822,6 +7836,7 @@ button.template-card:hover {
 @media (max-width: 760px) {
   .approval-flow-meta,
   .approval-node-grid,
+  .approval-node-grid-two,
   .approval-condition-grid {
     grid-template-columns: 1fr;
   }

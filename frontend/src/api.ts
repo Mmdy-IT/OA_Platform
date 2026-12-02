@@ -3,6 +3,7 @@ import type {
   ApprovalFlowOption,
   ApprovalFlowPayload,
   ApprovalFlowSummary,
+  ApprovalFlowUser,
   Contract,
   ContractAttachment,
   BundleRule,
@@ -153,6 +154,8 @@ export const api = {
     request<{ items: ApprovalFlowSummary[] }>("/approval-flows"),
   approvalFlowOptions: () =>
     request<{ items: ApprovalFlowOption[] }>("/approval-flows/options"),
+  approvalFlowUsers: () =>
+    request<{ items: ApprovalFlowUser[] }>("/approval-flows/users"),
   approvalFlow: (id: number | string) =>
     request<ApprovalFlowDetail>(`/approval-flows/${id}`),
   createApprovalFlow: (payload: ApprovalFlowPayload) =>

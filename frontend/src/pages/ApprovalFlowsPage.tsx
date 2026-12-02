@@ -25,16 +25,11 @@ import type {
   ApprovalFlowDetail,
   ApprovalFlowPayload,
   ApprovalFlowSummary,
+  ApprovalFlowUser,
   ApprovalNode,
   Role,
   Template,
 } from "../types";
-
-const ROLE_OPTIONS = [
-  { label: "管理员", value: "admin" },
-  { label: "法务", value: "legal" },
-  { label: "业务人员", value: "business" },
-];
 
 const CONDITION_FIELDS = [
   { label: "合同金额", value: "contract_amount" },
@@ -55,13 +50,19 @@ const OPERATORS = [
   { label: "属于（逗号分隔）", value: "in" },
 ];
 
+const ROLE_NAME: Record<Role, string> = {
+  admin: "管理员",
+  legal: "法务",
+  business: "业务人员",
+};
+
 function newNode(index: number): ApprovalNode {
   return {
     key: `node_${Date.now().toString(36)}_${index}`,
     name: index === 0 ? "法务审批" : `审批节点 ${index + 1}`,
     type: "approval",
-    approver_type: "role",
-    roles: ["legal"],
+    approver_type: "user",
+    roles: [],
     user_ids: [],
     mode: "any",
     condition: null,
@@ -99,6 +100,7 @@ function detailToDraft(detail: ApprovalFlowDetail): ApprovalFlowPayload {
 export function ApprovalFlowsPage() {
   const [flows, setFlows] = useState<ApprovalFlowSummary[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
+  const [users, setUsers] = useState<ApprovalFlowUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<ApprovalFlowDetail | null>(null);
@@ -122,6 +124,21 @@ export function ApprovalFlowsPage() {
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .approvalFlowUsers()
+      .then((result) => {
+        if (active) setUsers(result.items);
+      })
+      .catch(() => {
+        if (active) setUsers([]);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -181,8 +198,8 @@ export function ApprovalFlowsPage() {
       message.error("请填写所有节点名称");
       return null;
     }
-    if (nodes.some((node) => node.approver_type === "role" && !node.roles.length)) {
-      message.error("角色审批节点必须选择至少一个审批角色");
+    if (nodes.some((node) => !node.user_ids.length)) {
+      message.error("每个审批节点都必须选择至少一名审批人");
       return null;
     }
     const payload: ApprovalFlowPayload = {
@@ -506,30 +523,33 @@ export function ApprovalFlowsPage() {
                   </div>
                 </div>
 
-                <div className="approval-node-grid">
+                {(node.approver_type !== "user" || node.roles.length > 0) && (
+                  <div className="approval-node-legacy">
+                    该节点原使用角色审批，请重新选择具体审批人。
+                  </div>
+                )}
+                <div className="approval-node-grid approval-node-grid-two">
                   <label>
-                    审批人类型
+                    审批人
                     <Select
-                      value={node.approver_type}
-                      onChange={(value) => updateNode(index, { approver_type: value })}
-                      options={[
-                        { label: "按角色", value: "role" },
-                        { label: "发起人", value: "creator" },
-                      ]}
+                      mode="multiple"
+                      showSearch
+                      optionFilterProp="label"
+                      value={node.user_ids}
+                      onChange={(value: number[]) =>
+                        updateNode(index, {
+                          approver_type: "user",
+                          user_ids: value,
+                          roles: [],
+                        })
+                      }
+                      options={users.map((item) => ({
+                        value: item.id,
+                        label: `${item.display_name} · ${ROLE_NAME[item.role]}${item.department ? ` · ${item.department}` : ""}`,
+                      }))}
+                      placeholder="请选择审批人"
                     />
                   </label>
-                  {node.approver_type === "role" && (
-                    <label>
-                      审批角色
-                      <Select
-                        mode="multiple"
-                        value={node.roles}
-                        onChange={(value) => updateNode(index, { roles: value })}
-                        options={ROLE_OPTIONS}
-                        placeholder="请选择审批角色"
-                      />
-                    </label>
-                  )}
                   <label>
                     审批方式
                     <Select
@@ -592,7 +612,7 @@ export function ApprovalFlowsPage() {
                 )}
                 <div className="approval-node-foot">
                   <span>条件命中后进入本节点</span>
-                  <span>{node.mode === "any" ? "或签" : "会签"}</span>
+                  <span>{node.user_ids.length} 人 · {node.mode === "any" ? "或签" : "会签"}</span>
                 </div>
               </div>
             ))}
