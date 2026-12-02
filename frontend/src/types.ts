@@ -398,6 +398,8 @@ export interface ApprovalFlowUser {
   username: string;
   role: Role;
   department: string;
+  job_title: string;
+  avatar_url: string;
 }
 
 export interface TemplateImportDraft {

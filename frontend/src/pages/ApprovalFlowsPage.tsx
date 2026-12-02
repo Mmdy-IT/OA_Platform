@@ -545,7 +545,7 @@ export function ApprovalFlowsPage() {
                       }
                       options={users.map((item) => ({
                         value: item.id,
-                        label: `${item.display_name} · ${ROLE_NAME[item.role]}${item.department ? ` · ${item.department}` : ""}`,
+                        label: `${item.display_name} · ${item.job_title || ROLE_NAME[item.role]}${item.department ? ` · ${item.department}` : ""}`,
                       }))}
                       placeholder="请选择审批人"
                     />

@@ -1359,26 +1359,10 @@ def approval_flow_options(
 def approval_flow_users(
     _user: dict = Depends(require_permission("approval_flows", "templates")),
 ):
-    with db_cursor() as conn:
-        rows = conn.execute(
-            """
-            SELECT id, display_name, username, role, department
-              FROM users
-             ORDER BY display_name ASC, id ASC
-            """
-        ).fetchall()
-    return {
-        "items": [
-            {
-                "id": int(row["id"]),
-                "display_name": str(row["display_name"] or row["username"]),
-                "username": str(row["username"]),
-                "role": str(row["role"]),
-                "department": str(row["department"] or ""),
-            }
-            for row in rows
-        ]
-    }
+    try:
+        return {"items": user_permissions.list_approval_flow_users()}
+    except user_permissions.UserPermissionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.get("/api/approval-flows/{flow_id}")

@@ -573,6 +573,44 @@ def list_user_permissions() -> list[dict]:
     return [_row_to_record(row) for row in rows]
 
 
+def list_approval_flow_users() -> list[dict]:
+    table = _full_table()
+    connection = None
+    try:
+        connection = _connect()
+        with connection.cursor() as cursor:
+            _ensure_table(cursor)
+            cursor.execute(
+                f"""
+                SELECT `oa_user_id`, `union_id`, `username`, `display_name`,
+                       `role`, `department`, `job_title`, `avatar_url`
+                  FROM {table}
+                 WHERE `oa_user_id` IS NOT NULL
+                   AND `display_name` <> ''
+                 ORDER BY FIELD(`role`, 'admin', 'legal', 'business'),
+                          `display_name` ASC, `id` ASC
+                """
+            )
+            rows = cursor.fetchall()
+    except pymysql.MySQLError as exc:
+        raise UserPermissionError("人员权限表连接失败，请稍后重试") from exc
+    finally:
+        if connection is not None:
+            connection.close()
+    return [
+        {
+            "id": int(row["oa_user_id"]),
+            "display_name": str(row.get("display_name") or row.get("username") or ""),
+            "username": str(row.get("username") or ""),
+            "role": str(row.get("role") or "business"),
+            "department": str(row.get("department") or ""),
+            "job_title": str(row.get("job_title") or ""),
+            "avatar_url": str(row.get("avatar_url") or ""),
+        }
+        for row in rows
+    ]
+
+
 def list_feishu_recipients(role: str) -> list[dict]:
     table = _full_table()
     connection = None
