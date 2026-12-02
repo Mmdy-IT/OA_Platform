@@ -7614,6 +7614,17 @@ button.template-card:hover {
   font-style: normal;
 }
 
+.approval-flow-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.approval-flow-applicable {
+  color: var(--palette-sage-soft);
+  font-size: 10px;
+}
+
 .approval-flow-meta .approval-flow-description {
   grid-column: 1 / -1;
 }

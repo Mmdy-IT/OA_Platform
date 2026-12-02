@@ -91,6 +91,52 @@ def test_approval_flow_publish_and_template_binding(client, login_as):
     assert template["approval_flow_id"] == flow["id"]
 
 
+def test_flow_applicable_templates_bind_on_publish(client, login_as):
+    login_as(client, "legal", "Legal@123")
+    template_response = client.post(
+        "/api/templates",
+        json={
+            "name": "适用合同绑定模板",
+            "contract_code": "HT",
+            "category": "测试类",
+            "description": "",
+            "instructions": "",
+            "content": "<p>适用合同测试</p>",
+            "fields": [],
+            "approval_flow_id": None,
+        },
+    )
+    assert template_response.status_code == 201, template_response.text
+    template = template_response.json()
+
+    flow_response = client.post(
+        "/api/approval-flows",
+        json={
+            "name": "适用合同绑定流程",
+            "code": "APPLICABLE_TEST",
+            "description": "",
+            "applicable_template_ids": [template["id"]],
+            "definition": {
+                "nodes": [
+                    {
+                        "key": "legal",
+                        "name": "法务审批",
+                        "type": "approval",
+                        "approver_type": "role",
+                        "roles": ["legal"],
+                        "mode": "any",
+                        "condition": None,
+                    }
+                ]
+            },
+        },
+    )
+    assert flow_response.status_code == 201, flow_response.text
+    flow = flow_response.json()
+    assert client.post(f"/api/approval-flows/{flow['id']}/publish").status_code == 200
+    assert client.get(f"/api/templates/{template['id']}").json()["approval_flow_id"] == flow["id"]
+
+
 def test_flow_creates_tasks_and_advances_by_node(client, login_as):
     login_as(client, "legal", "Legal@123")
     flow = create_flow(client)

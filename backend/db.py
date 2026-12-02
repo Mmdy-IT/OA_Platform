@@ -142,6 +142,7 @@ CREATE TABLE IF NOT EXISTS approval_flows (
     name TEXT NOT NULL,
     code TEXT NOT NULL DEFAULT '',
     description TEXT NOT NULL DEFAULT '',
+    applicable_template_ids_json TEXT NOT NULL DEFAULT '[]',
     status TEXT NOT NULL DEFAULT 'draft'
         CHECK (status IN ('draft', 'active', 'disabled')),
     current_version TEXT NOT NULL DEFAULT '',
@@ -248,6 +249,13 @@ def init_db() -> None:
         if "approval_flow_id" not in template_columns:
             conn.execute(
                 "ALTER TABLE templates ADD COLUMN approval_flow_id INTEGER REFERENCES approval_flows(id) ON DELETE SET NULL"
+            )
+        flow_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(approval_flows)").fetchall()
+        }
+        if "applicable_template_ids_json" not in flow_columns:
+            conn.execute(
+                "ALTER TABLE approval_flows ADD COLUMN applicable_template_ids_json TEXT NOT NULL DEFAULT '[]'"
             )
         template_code_added = "contract_code" not in template_columns
         if template_code_added:

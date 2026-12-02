@@ -32,6 +32,7 @@ def _flow_dict(row) -> dict:
         "name": str(row["name"]),
         "code": str(row["code"] or ""),
         "description": str(row["description"] or ""),
+        "applicable_template_ids": _json(row["applicable_template_ids_json"], []),
         "status": str(row["status"]),
         "current_version": str(row["current_version"] or ""),
         "created_at": row["created_at"],
@@ -200,14 +201,15 @@ def save_flow(payload: dict, user: dict, flow_id: int | None = None) -> dict:
             cursor = conn.execute(
                 """
                 INSERT INTO approval_flows(
-                    name, code, description, status, current_version,
+                    name, code, description, applicable_template_ids_json, status, current_version,
                     created_by, created_at, updated_at
-                ) VALUES (?, ?, ?, 'draft', '', ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, 'draft', '', ?, ?, ?)
                 """,
                 (
                     payload["name"],
                     payload.get("code") or "",
                     payload.get("description") or "",
+                    json.dumps(payload.get("applicable_template_ids") or [], ensure_ascii=False),
                     user["id"],
                     now,
                     now,
@@ -230,13 +232,15 @@ def save_flow(payload: dict, user: dict, flow_id: int | None = None) -> dict:
             conn.execute(
                 """
                 UPDATE approval_flows
-                   SET name = ?, code = ?, description = ?, updated_at = ?
+                   SET name = ?, code = ?, description = ?,
+                       applicable_template_ids_json = ?, updated_at = ?
                  WHERE id = ?
                 """,
                 (
                     payload["name"],
                     payload.get("code") or "",
                     payload.get("description") or "",
+                    json.dumps(payload.get("applicable_template_ids") or [], ensure_ascii=False),
                     now,
                     flow_id,
                 ),
@@ -296,6 +300,21 @@ def publish_flow(flow_id: int, user: dict) -> dict:
             """,
             (draft["version"], now, flow_id),
         )
+        applicable_ids = _json(flow["applicable_template_ids_json"], [])
+        if applicable_ids:
+            placeholders = ", ".join(["?"] * len(applicable_ids))
+            conn.execute(
+                f"UPDATE templates SET approval_flow_id = ? WHERE id IN ({placeholders})",
+                [flow_id, *applicable_ids],
+            )
+            conn.execute(
+                f"""
+                UPDATE templates
+                   SET approval_flow_id = NULL
+                 WHERE approval_flow_id = ? AND id NOT IN ({placeholders})
+                """,
+                [flow_id, *applicable_ids],
+            )
     return get_flow(flow_id)
 
 

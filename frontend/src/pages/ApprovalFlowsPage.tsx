@@ -27,6 +27,7 @@ import type {
   ApprovalFlowSummary,
   ApprovalNode,
   Role,
+  Template,
 } from "../types";
 
 const ROLE_OPTIONS = [
@@ -67,11 +68,19 @@ function newNode(index: number): ApprovalNode {
   };
 }
 
+function generateFlowCode(): string {
+  const now = new Date();
+  const date = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
+  const random = Math.random().toString(36).slice(2, 6).toUpperCase();
+  return `FLOW-${date}-${random}`;
+}
+
 function emptyDraft(): ApprovalFlowPayload {
   return {
     name: "",
-    code: "",
+    code: generateFlowCode(),
     description: "",
+    applicable_template_ids: [],
     definition: { nodes: [newNode(0)] },
   };
 }
@@ -80,20 +89,23 @@ function detailToDraft(detail: ApprovalFlowDetail): ApprovalFlowPayload {
   const version = detail.draft || detail.published || detail.versions[0];
   return {
     name: detail.name,
-    code: detail.code,
+    code: detail.code || generateFlowCode(),
     description: detail.description,
+    applicable_template_ids: detail.applicable_template_ids || [],
     definition: version?.definition || { nodes: [newNode(0)] },
   };
 }
 
 export function ApprovalFlowsPage() {
   const [flows, setFlows] = useState<ApprovalFlowSummary[]>([]);
+  const [templates, setTemplates] = useState<Template[]>([]);
   const [loading, setLoading] = useState(true);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<ApprovalFlowDetail | null>(null);
   const [draft, setDraft] = useState<ApprovalFlowPayload>(emptyDraft);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [nameEdited, setNameEdited] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -112,8 +124,29 @@ export function ApprovalFlowsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    api
+      .templates()
+      .then((result) => {
+        if (active) setTemplates(result.items);
+      })
+      .catch(() => {
+        if (active) setTemplates([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const templateById = useMemo(
+    () => new Map(templates.map((template) => [template.id, template])),
+    [templates],
+  );
+
   const openCreate = () => {
     setEditing(null);
+    setNameEdited(false);
     setDraft(emptyDraft());
     setEditorOpen(true);
   };
@@ -122,6 +155,7 @@ export function ApprovalFlowsPage() {
     try {
       const detail = await api.approvalFlow(flow.id);
       setEditing(detail);
+      setNameEdited(true);
       setDraft(detailToDraft(detail));
       setEditorOpen(true);
     } catch (caught) {
@@ -252,6 +286,17 @@ export function ApprovalFlowsPage() {
     }));
   };
 
+  const updateApplicableTemplates = (ids: number[]) => {
+    setDraft((current) => {
+      const first = ids.length ? templateById.get(ids[0]) : undefined;
+      return {
+        ...current,
+        applicable_template_ids: ids,
+        name: nameEdited ? current.name : first ? `${first.name}审批流程` : "",
+      };
+    });
+  };
+
   const columns: ColumnsType<ApprovalFlowSummary> = [
     {
       title: "流程名称",
@@ -262,6 +307,23 @@ export function ApprovalFlowsPage() {
           <span>{record.code || "未设置编码"}</span>
         </div>
       ),
+    },
+    {
+      title: "适用合同",
+      key: "applicable",
+      width: 190,
+      render: (_, record) => {
+        const names = (record.applicable_template_ids || [])
+          .map((id) => templateById.get(id)?.name)
+          .filter(Boolean) as string[];
+        if (!names.length) return <span className="muted-text">未绑定</span>;
+        return (
+          <span className="approval-flow-applicable">
+            {names.slice(0, 2).join("、")}
+            {names.length > 2 ? ` 等 ${names.length} 个` : ""}
+          </span>
+        );
+      },
     },
     {
       title: "状态",
@@ -347,12 +409,30 @@ export function ApprovalFlowsPage() {
         <div className="approval-flow-editor">
           <div className="approval-flow-meta">
             <label>
-              流程名称 <em>*</em>
+              <span className="approval-flow-label"><em>*</em> 流程名称</span>
               <Input
                 value={draft.name}
-                onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}
+                onChange={(event) => {
+                  setNameEdited(true);
+                  setDraft((current) => ({ ...current, name: event.target.value }));
+                }}
                 placeholder="例如：采购合同审批流程"
                 maxLength={120}
+              />
+            </label>
+            <label>
+              适用合同
+              <Select
+                mode="multiple"
+                showSearch
+                optionFilterProp="label"
+                value={draft.applicable_template_ids}
+                onChange={updateApplicableTemplates}
+                options={templates.map((template) => ({
+                  value: template.id,
+                  label: `${template.name} · ${template.version}`,
+                }))}
+                placeholder="可选择所有合同模板"
               />
             </label>
             <label>

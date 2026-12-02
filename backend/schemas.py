@@ -203,6 +203,7 @@ class ApprovalFlowPayload(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     code: str = Field(default="", max_length=60)
     description: str = Field(default="", max_length=1000)
+    applicable_template_ids: list[int] = Field(default_factory=list, max_length=100)
     definition: ApprovalFlowDefinition
 
     @model_validator(mode="after")
@@ -210,6 +211,9 @@ class ApprovalFlowPayload(BaseModel):
         self.name = self.name.strip()
         self.code = self.code.strip()
         self.description = self.description.strip()
+        self.applicable_template_ids = sorted(
+            {int(template_id) for template_id in self.applicable_template_ids if int(template_id) > 0}
+        )
         return self
 
 
