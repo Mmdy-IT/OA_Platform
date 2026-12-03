@@ -89,6 +89,21 @@ FEISHU_STATE_COOKIE = "oa_feishu_state"
 FEISHU_NEXT_COOKIE = "oa_feishu_next"
 logger = logging.getLogger(__name__)
 
+
+def require_approval_flow_access(
+    user: dict = Depends(get_current_user),
+) -> dict:
+    if user.get("role") == "admin":
+        return user
+    granted = set(user.get("permissions") or [])
+    if granted.intersection({"approval_flows", "templates"}):
+        return user
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="没有权限访问审批流程",
+    )
+
+
 ATTACHMENT_EXTENSIONS = {
     ".xlsx",
     ".xls",
@@ -1360,21 +1375,21 @@ def template_categories(
 
 @app.get("/api/approval-flows")
 def list_approval_flows(
-    _user: dict = Depends(require_permission("approval_flows", "templates")),
+    _user: dict = Depends(require_approval_flow_access),
 ):
     return {"items": approval_flows.list_flows()}
 
 
 @app.get("/api/approval-flows/options")
 def approval_flow_options(
-    _user: dict = Depends(require_permission("approval_flows", "templates")),
+    _user: dict = Depends(require_approval_flow_access),
 ):
     return {"items": approval_flows.flow_options()}
 
 
 @app.get("/api/approval-flows/users")
 def approval_flow_users(
-    _user: dict = Depends(require_permission("approval_flows", "templates")),
+    _user: dict = Depends(require_approval_flow_access),
 ):
     try:
         return {"items": user_permissions.list_approval_flow_users()}
@@ -1385,7 +1400,7 @@ def approval_flow_users(
 @app.get("/api/approval-flows/{flow_id}")
 def get_approval_flow(
     flow_id: int,
-    _user: dict = Depends(require_permission("approval_flows", "templates")),
+    _user: dict = Depends(require_approval_flow_access),
 ):
     try:
         return approval_flows.get_flow(flow_id)
@@ -1396,7 +1411,7 @@ def get_approval_flow(
 @app.post("/api/approval-flows", status_code=status.HTTP_201_CREATED)
 def create_approval_flow(
     payload: ApprovalFlowPayload,
-    user: dict = Depends(require_permission("approval_flows", "templates")),
+    user: dict = Depends(require_approval_flow_access),
 ):
     try:
         return approval_flows.save_flow(payload.model_dump(), user)
@@ -1408,7 +1423,7 @@ def create_approval_flow(
 def update_approval_flow(
     flow_id: int,
     payload: ApprovalFlowPayload,
-    user: dict = Depends(require_permission("approval_flows", "templates")),
+    user: dict = Depends(require_approval_flow_access),
 ):
     try:
         return approval_flows.save_flow(payload.model_dump(), user, flow_id)
@@ -1419,7 +1434,7 @@ def update_approval_flow(
 @app.post("/api/approval-flows/{flow_id}/publish")
 def publish_approval_flow(
     flow_id: int,
-    user: dict = Depends(require_permission("approval_flows", "templates")),
+    user: dict = Depends(require_approval_flow_access),
 ):
     try:
         return approval_flows.publish_flow(flow_id, user)
@@ -1430,7 +1445,7 @@ def publish_approval_flow(
 @app.post("/api/approval-flows/{flow_id}/disable")
 def disable_approval_flow(
     flow_id: int,
-    _user: dict = Depends(require_permission("approval_flows", "templates")),
+    _user: dict = Depends(require_approval_flow_access),
 ):
     try:
         return approval_flows.disable_flow(flow_id)
@@ -1526,7 +1541,15 @@ def _approval_access_map(conn) -> dict[int, dict]:
     return records
 
 
-def _approval_access_for_user(conn, oa_user_id: int) -> dict:
+def _approval_access_for_user(
+    conn, oa_user_id: int, role: str = ""
+) -> dict:
+    if role == "admin":
+        return {
+            "approval_enabled": True,
+            "approval_scope": "all",
+            "approval_items": [],
+        }
     return _approval_access_map(conn).get(
         int(oa_user_id),
         {"approval_enabled": True, "approval_scope": "all", "approval_items": []},
@@ -1616,6 +1639,63 @@ def list_approval_catalog(
     return {
         "categories": list(APPROVAL_CATEGORIES),
         "items": [_approval_catalog_dict(row) for row in rows],
+    }
+
+
+@app.get("/api/approval-launch-data")
+def approval_launch_data(user: dict = Depends(get_current_user)):
+    with db_cursor() as conn:
+        access = _approval_access_for_user(
+            conn, user["id"], user.get("role", "")
+        )
+        allowed = (
+            set(access["approval_items"])
+            if access["approval_scope"] == "custom"
+            else None
+        )
+        catalog_rows = conn.execute(
+            """
+            SELECT id, name, category
+              FROM oa_approval_catalog
+             WHERE status = 'active'
+             ORDER BY sort_order ASC, id ASC
+            """
+        ).fetchall()
+        template_rows = conn.execute(
+            """
+            SELECT id, name, category
+              FROM templates
+             WHERE status = 'active' AND category <> '通用类'
+             ORDER BY id ASC
+            """
+        ).fetchall()
+    catalog = [
+        {
+            "id": int(row["id"]),
+            "name": str(row["name"]),
+            "category": str(row["category"]),
+        }
+        for row in catalog_rows
+        if not allowed or f"catalog:{int(row['id'])}" in allowed
+    ]
+    templates = [
+        {
+            "id": int(row["id"]),
+            "name": str(row["name"]),
+            "category": str(row["category"]),
+        }
+        for row in template_rows
+        if not allowed or f"template:{int(row['id'])}" in allowed
+    ]
+    return {
+        "categories": list(APPROVAL_CATEGORIES),
+        "catalog": catalog,
+        "templates": templates,
+        "access": {
+            "can_use": bool(access["approval_enabled"]),
+            "item_scope": access["approval_scope"],
+            "items": access["approval_items"],
+        },
     }
 
 
@@ -1757,7 +1837,7 @@ def update_approval_access(
 @app.get("/api/approval-access/me")
 def my_approval_access(user: dict = Depends(get_current_user)):
     with db_cursor() as conn:
-        access = _approval_access_for_user(conn, user["id"])
+        access = _approval_access_for_user(conn, user["id"], user.get("role", ""))
     return {
         "can_use": bool(access["approval_enabled"]),
         "item_scope": access["approval_scope"],
@@ -1767,7 +1847,7 @@ def my_approval_access(user: dict = Depends(get_current_user)):
 
 def _require_approval_access(user: dict, item_key: str | None = None) -> None:
     with db_cursor() as conn:
-        access = _approval_access_for_user(conn, user["id"])
+        access = _approval_access_for_user(conn, user["id"], user.get("role", ""))
     if not bool(access["approval_enabled"]):
         raise HTTPException(
             status_code=403,
@@ -2966,7 +3046,7 @@ def list_permission_requests(user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     with db_cursor() as conn:
         approval_groups = _approval_item_groups(conn)
-        access = _approval_access_for_user(conn, user["id"])
+        access = _approval_access_for_user(conn, user["id"], user.get("role", ""))
     return {
         "items": items,
         "modules": user_permissions.CONFIGURABLE_MODULES,
@@ -2987,7 +3067,9 @@ def create_permission_request(
 ):
     with db_cursor() as conn:
         if payload.request_type == "approval":
-            access = _approval_access_for_user(conn, user["id"])
+            access = _approval_access_for_user(
+                conn, user["id"], user.get("role", "")
+            )
             if access["approval_scope"] == "all":
                 granted_approval_items = {
                     item["key"]

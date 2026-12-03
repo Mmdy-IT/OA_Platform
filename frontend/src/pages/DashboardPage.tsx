@@ -1,5 +1,6 @@
 import {
   ArrowRightOutlined,
+  AuditOutlined,
   BankOutlined,
   BookOutlined,
   CalendarOutlined,
@@ -8,6 +9,7 @@ import {
   FileTextOutlined,
   IdcardOutlined,
   ShopOutlined,
+  SettingOutlined,
   TeamOutlined,
   UserOutlined,
 } from "@ant-design/icons";
@@ -29,10 +31,38 @@ function greeting(): string {
 
 const OA_MODULES = [
   {
+    key: "approval",
+    name: "审批管理",
+    description: "发起审批、审批中心与审批流程",
+    icon: <AuditOutlined />,
+    status: "已上线",
+    live: true,
+    path: "/approvals/launch",
+  },
+  {
     key: "contract",
     name: "合同管理",
-    description: "起草、审批、用印归档与合同台账",
+    description: "合同模板、主体、合同包与合同起草",
     icon: <FileTextOutlined />,
+    status: "已上线",
+    live: true,
+    path: "/contract-overview",
+    requiresContracts: true,
+  },
+  {
+    key: "procurement",
+    name: "采购管理",
+    description: "采购申请、询比价与供应商协同",
+    icon: <ShopOutlined />,
+    status: "已上线",
+    live: true,
+    path: "/procurement",
+  },
+  {
+    key: "system",
+    name: "系统管理",
+    description: "功能权限、审批权限与权限申请",
+    icon: <SettingOutlined />,
     status: "已上线",
     live: true,
   },
@@ -49,14 +79,6 @@ const OA_MODULES = [
     name: "财务协同",
     description: "费用报销、付款申请与预算协同",
     icon: <BankOutlined />,
-    status: "规划中",
-    live: false,
-  },
-  {
-    key: "procurement",
-    name: "采购管理",
-    description: "采购申请、询比价与供应商协同",
-    icon: <ShopOutlined />,
     status: "规划中",
     live: false,
   },
@@ -112,7 +134,7 @@ export function DashboardPage() {
   const canCreate = hasPermission(user, "contracts");
   const canReview = hasPermission(user, "reviews");
   const pendingCount = contractData?.pending_contracts.length || 0;
-  const contractPath = canCreate ? "/contracts" : "/reviews";
+  const contractPath = canCreate ? "/approvals/launch" : "/approvals/center";
 
   return (
     <div className="page-stack oa-home-page">
@@ -160,14 +182,28 @@ export function DashboardPage() {
           <span>统一入口逐步接入企业全线业务</span>
         </div>
         <div className="oa-module-grid">
-          {OA_MODULES.map((module) => (
-            <button
-              type="button"
-              key={module.key}
-              className={`oa-module-card ${module.live && canUseContracts ? "is-live" : "is-planned"}`}
-              disabled={!module.live || !canUseContracts}
-              onClick={() => module.live && navigate("/contract-overview")}
-            >
+          {OA_MODULES.map((module) => {
+            const moduleAllowed =
+              module.live &&
+              (!("requiresContracts" in module) ||
+                !module.requiresContracts ||
+                canUseContracts);
+            const modulePath =
+              module.key === "system"
+                ? user?.role === "admin"
+                  ? "/admin/permissions"
+                  : "/permission-requests"
+                : "path" in module
+                  ? module.path
+                  : "";
+            return (
+              <button
+                type="button"
+                key={module.key}
+                className={`oa-module-card ${moduleAllowed ? "is-live" : "is-planned"}`}
+                disabled={!moduleAllowed || !modulePath}
+                onClick={() => moduleAllowed && modulePath && navigate(modulePath)}
+              >
               <span className="oa-module-icon">{module.icon}</span>
               <span className="oa-module-copy">
                 <strong>{module.name}</strong>
@@ -176,8 +212,9 @@ export function DashboardPage() {
               <Tag bordered={false} className={module.live ? "oa-live-tag" : "oa-planned-tag"}>
                 {module.status}
               </Tag>
-            </button>
-          ))}
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -212,7 +249,7 @@ export function DashboardPage() {
               <span>当前合同流程均已处理完成</span>
             </div>
           )}
-          <Button block onClick={() => navigate(canReview ? "/reviews" : contractPath)}>
+          <Button block onClick={() => navigate(canReview ? "/approvals/center" : contractPath)}>
             查看全部待办
           </Button>
         </div>
@@ -222,7 +259,7 @@ export function DashboardPage() {
             <h3>平台动态</h3>
           </div>
           <div className="oa-notice-list">
-            <div><Tag className="oa-live-tag">已上线</Tag><span>合同管理模块正式运行，支持模板、合同包、法务审核和 PDF 归档。</span></div>
+            <div><Tag className="oa-live-tag">已上线</Tag><span>审批管理与合同管理正式运行，支持模板、合同包、审批中心和 PDF 归档。</span></div>
             <div><Tag className="oa-planned-tag">规划中</Tag><span>人事、财务、采购、行政和知识中心将按业务优先级逐步接入。</span></div>
             <div><Tag className="oa-planned-tag">统一身份</Tag><span>飞书免登已启用，人员岗位、部门和权限由组织信息统一维护。</span></div>
           </div>

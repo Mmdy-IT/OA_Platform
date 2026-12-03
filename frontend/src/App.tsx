@@ -183,9 +183,9 @@ export default function App() {
                 <Route
                   path="/approvals/flows"
                   element={
-                    <RequirePermission permissions={["approval_flows", "templates"]}>
+                    <RequireRole roles={["admin"]}>
                       <ApprovalFlowsPage />
-                    </RequirePermission>
+                    </RequireRole>
                   }
                 />
                 <Route path="/approvals/data" element={<ApprovalDataPage />} />

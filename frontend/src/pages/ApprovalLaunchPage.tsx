@@ -3,8 +3,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { PageHeader } from "../components/PageHeader";
-import type { ApprovalCatalogItem, Template } from "../types";
-import { isUniversalCategory } from "../utils";
 
 interface LaunchEntry {
   key: string;
@@ -28,8 +26,12 @@ export function ApprovalLaunchPage() {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const [categories, setCategories] = useState<string[]>(CATEGORY_ORDER);
-  const [catalog, setCatalog] = useState<ApprovalCatalogItem[]>([]);
-  const [templates, setTemplates] = useState<Template[]>([]);
+  const [catalog, setCatalog] = useState<
+    { id: number; name: string; category: string }[]
+  >([]);
+  const [templates, setTemplates] = useState<
+    { id: number; name: string; category: string }[]
+  >([]);
   const [access, setAccess] = useState<{
     can_use: boolean;
     item_scope: "all" | "custom";
@@ -40,25 +42,16 @@ export function ApprovalLaunchPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      api.myApprovalAccess(),
-      api.approvalCatalog("active"),
-      api.templates({ status: "active" }),
-    ])
-      .then(([accessResult, catalogResult, templateResult]) => {
+    api
+      .approvalLaunchData()
+      .then((result) => {
         if (!active) return;
-        setAccess(accessResult);
+        setAccess(result.access);
         setCategories(
-          catalogResult.categories.length
-            ? catalogResult.categories
-            : CATEGORY_ORDER,
+          result.categories.length ? result.categories : CATEGORY_ORDER,
         );
-        setCatalog(catalogResult.items);
-        setTemplates(
-          templateResult.items.filter(
-            (item) => !isUniversalCategory(item.category),
-          ),
-        );
+        setCatalog(result.catalog);
+        setTemplates(result.templates);
       })
       .catch((caught) => {
         if (active) {

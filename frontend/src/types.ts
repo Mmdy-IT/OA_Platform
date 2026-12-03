@@ -356,6 +356,7 @@ export interface ApprovalFlowPayload {
   name: string;
   code: string;
   description: string;
+  catalog_id: number | null;
   applicable_template_ids: number[];
   definition: ApprovalFlowDefinition;
 }
@@ -377,6 +378,7 @@ export interface ApprovalFlowSummary {
   name: string;
   code: string;
   description: string;
+  catalog_id: number | null;
   applicable_template_ids: number[];
   status: "draft" | "active" | "disabled";
   current_version: string;

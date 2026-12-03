@@ -142,6 +142,7 @@ CREATE TABLE IF NOT EXISTS approval_flows (
     name TEXT NOT NULL,
     code TEXT NOT NULL DEFAULT '',
     description TEXT NOT NULL DEFAULT '',
+    catalog_id INTEGER,
     applicable_template_ids_json TEXT NOT NULL DEFAULT '[]',
     status TEXT NOT NULL DEFAULT 'draft'
         CHECK (status IN ('draft', 'active', 'disabled')),
@@ -300,6 +301,16 @@ def init_db() -> None:
             conn.execute(
                 "ALTER TABLE approval_flows ADD COLUMN applicable_template_ids_json TEXT NOT NULL DEFAULT '[]'"
             )
+        if "catalog_id" not in flow_columns:
+            conn.execute(
+                "ALTER TABLE approval_flows ADD COLUMN catalog_id INTEGER"
+            )
+        conn.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_approval_flows_catalog
+                ON approval_flows(catalog_id) WHERE catalog_id IS NOT NULL
+            """
+        )
         template_code_added = "contract_code" not in template_columns
         if template_code_added:
             conn.execute(

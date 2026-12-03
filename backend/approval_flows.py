@@ -32,6 +32,7 @@ def _flow_dict(row) -> dict:
         "name": str(row["name"]),
         "code": str(row["code"] or ""),
         "description": str(row["description"] or ""),
+        "catalog_id": int(row["catalog_id"]) if row["catalog_id"] is not None else None,
         "applicable_template_ids": _json(row["applicable_template_ids_json"], []),
         "status": str(row["status"]),
         "current_version": str(row["current_version"] or ""),
@@ -201,14 +202,15 @@ def save_flow(payload: dict, user: dict, flow_id: int | None = None) -> dict:
             cursor = conn.execute(
                 """
                 INSERT INTO approval_flows(
-                    name, code, description, applicable_template_ids_json, status, current_version,
+                    name, code, description, catalog_id, applicable_template_ids_json, status, current_version,
                     created_by, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, 'draft', '', ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, 'draft', '', ?, ?, ?)
                 """,
                 (
                     payload["name"],
                     payload.get("code") or "",
                     payload.get("description") or "",
+                    payload.get("catalog_id"),
                     json.dumps(payload.get("applicable_template_ids") or [], ensure_ascii=False),
                     user["id"],
                     now,
@@ -232,7 +234,7 @@ def save_flow(payload: dict, user: dict, flow_id: int | None = None) -> dict:
             conn.execute(
                 """
                 UPDATE approval_flows
-                   SET name = ?, code = ?, description = ?,
+                   SET name = ?, code = ?, description = ?, catalog_id = ?,
                        applicable_template_ids_json = ?, updated_at = ?
                  WHERE id = ?
                 """,
@@ -240,6 +242,7 @@ def save_flow(payload: dict, user: dict, flow_id: int | None = None) -> dict:
                     payload["name"],
                     payload.get("code") or "",
                     payload.get("description") or "",
+                    payload.get("catalog_id"),
                     json.dumps(payload.get("applicable_template_ids") or [], ensure_ascii=False),
                     now,
                     flow_id,

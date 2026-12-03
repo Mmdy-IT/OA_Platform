@@ -213,7 +213,8 @@ class ApprovalFlowPayload(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     code: str = Field(default="", max_length=60)
     description: str = Field(default="", max_length=1000)
-    applicable_template_ids: list[int] = Field(min_length=1, max_length=100)
+    catalog_id: int | None = None
+    applicable_template_ids: list[int] = Field(default_factory=list, max_length=100)
     definition: ApprovalFlowDefinition
 
     @model_validator(mode="after")
@@ -224,6 +225,10 @@ class ApprovalFlowPayload(BaseModel):
         self.applicable_template_ids = sorted(
             {int(template_id) for template_id in self.applicable_template_ids if int(template_id) > 0}
         )
+        if self.catalog_id is not None and self.catalog_id <= 0:
+            raise ValueError("关联审批项不正确")
+        if not self.catalog_id and not self.applicable_template_ids:
+            raise ValueError("请选择适用合同或关联审批项")
         return self
 
 

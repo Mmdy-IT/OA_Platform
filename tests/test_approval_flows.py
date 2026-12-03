@@ -78,6 +78,41 @@ def create_contract(client, template_id: int, title: str) -> dict:
     return response.json()
 
 
+def test_flow_can_bind_catalog_approval(client, login_as):
+    login_as(client, "admin", "Admin@123")
+    catalog = client.get("/api/approval-catalog?scope=active").json()["items"]
+    assert catalog
+    response = client.post(
+        "/api/approval-flows",
+        json={
+            "name": "采购申请审批流程",
+            "code": "CATALOG_TEST",
+            "description": "",
+            "catalog_id": catalog[0]["id"],
+            "applicable_template_ids": [],
+            "definition": {
+                "nodes": [
+                    {
+                        "key": "legal",
+                        "name": "法务审批",
+                        "type": "approval",
+                        "approver_type": "role",
+                        "roles": ["legal"],
+                        "mode": "any",
+                        "condition": None,
+                    }
+                ]
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    flow = response.json()
+    assert flow["catalog_id"] == catalog[0]["id"]
+    published = client.post(f"/api/approval-flows/{flow['id']}/publish")
+    assert published.status_code == 200, published.text
+    assert published.json()["status"] == "active"
+
+
 def test_approval_flow_publish_and_template_binding(client, login_as):
     login_as(client, "legal", "Legal@123")
     template = create_plain_template(client)

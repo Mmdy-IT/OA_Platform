@@ -190,6 +190,17 @@ export const api = {
     request<{ categories: string[]; items: ApprovalCatalogItem[] }>(
       `/approval-catalog?scope=${scope}`,
     ),
+  approvalLaunchData: () =>
+    request<{
+      categories: string[];
+      catalog: { id: number; name: string; category: string }[];
+      templates: { id: number; name: string; category: string }[];
+      access: {
+        can_use: boolean;
+        item_scope: "all" | "custom";
+        items: string[];
+      };
+    }>("/approval-launch-data"),
   createApprovalCatalog: (payload: ApprovalCatalogPayload) =>
     request<ApprovalCatalogItem>("/approval-catalog", {
       method: "POST",

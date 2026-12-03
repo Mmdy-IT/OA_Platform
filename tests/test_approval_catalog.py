@@ -71,27 +71,32 @@ def test_business_can_only_read_active_catalog(client, login_as):
 
 
 def test_admin_can_toggle_approval_access(client, login_as):
+    login_as(client, "business", "Business@123")
+    business_id = client.get("/api/auth/me").json()["user"]["id"]
     login_as(client, "admin", "Admin@123")
-
-    me = client.get("/api/auth/me").json()["user"]
     assert client.get("/api/approval-access/me").json()["can_use"] is True
 
     disabled = client.put(
-        f"/api/approval-access/{me['id']}", json={"can_use": False}
+        f"/api/approval-access/{business_id}", json={"can_use": False}
     )
     assert disabled.status_code == 200, disabled.text
+    login_as(client, "business", "Business@123")
     assert client.get("/api/approval-access/me").json()["can_use"] is False
 
+    login_as(client, "admin", "Admin@123")
     enabled = client.put(
-        f"/api/approval-access/{me['id']}", json={"can_use": True}
+        f"/api/approval-access/{business_id}", json={"can_use": True}
     )
     assert enabled.status_code == 200, enabled.text
+    login_as(client, "business", "Business@123")
     assert client.get("/api/approval-access/me").json()["can_use"] is True
 
 
 def test_admin_can_restrict_approval_items(client, login_as):
     login_as(client, "admin", "Admin@123")
-    me = client.get("/api/auth/me").json()["user"]
+    login_as(client, "business", "Business@123")
+    business_id = client.get("/api/auth/me").json()["user"]["id"]
+    login_as(client, "admin", "Admin@123")
     catalog = client.get("/api/approval-catalog?scope=active").json()["items"]
     templates = client.get("/api/templates", params={"status": "active"}).json()[
         "items"
@@ -100,7 +105,7 @@ def test_admin_can_restrict_approval_items(client, login_as):
     allowed_key = f"catalog:{catalog[0]['id']}"
 
     updated = client.put(
-        f"/api/approval-access/{me['id']}",
+        f"/api/approval-access/{business_id}",
         json={
             "can_use": True,
             "item_scope": "custom",
@@ -109,6 +114,7 @@ def test_admin_can_restrict_approval_items(client, login_as):
     )
     assert updated.status_code == 200, updated.text
 
+    login_as(client, "business", "Business@123")
     access = client.get("/api/approval-access/me").json()
     assert access["item_scope"] == "custom"
     assert access["items"] == [allowed_key]
@@ -124,8 +130,9 @@ def test_admin_can_restrict_approval_items(client, login_as):
     )
     assert blocked.status_code == 403
 
+    login_as(client, "admin", "Admin@123")
     restored = client.put(
-        f"/api/approval-access/{me['id']}",
+        f"/api/approval-access/{business_id}",
         json={"can_use": True, "item_scope": "all", "approval_items": []},
     )
     assert restored.status_code == 200, restored.text

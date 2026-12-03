@@ -8,6 +8,7 @@ import {
 } from "@ant-design/icons";
 import {
   Button,
+  Descriptions,
   Drawer,
   Input,
   Modal,
@@ -18,7 +19,8 @@ import {
   message,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { PageHeader } from "../components/PageHeader";
 import type {
@@ -26,6 +28,7 @@ import type {
   ApprovalFlowPayload,
   ApprovalFlowSummary,
   ApprovalFlowUser,
+  ApprovalCatalogItem,
   ApprovalNode,
   Role,
   Template,
@@ -76,11 +79,15 @@ function generateFlowCode(): string {
   return `FLOW-${date}-${random}`;
 }
 
-function emptyDraft(): ApprovalFlowPayload {
+function emptyDraft(
+  catalogId: number | null = null,
+  catalogName = "",
+): ApprovalFlowPayload {
   return {
-    name: "",
+    name: catalogName ? `${catalogName}审批流程` : "",
     code: generateFlowCode(),
     description: "",
+    catalog_id: catalogId,
     applicable_template_ids: [],
     definition: { nodes: [newNode(0)] },
   };
@@ -92,22 +99,30 @@ function detailToDraft(detail: ApprovalFlowDetail): ApprovalFlowPayload {
     name: detail.name,
     code: detail.code || generateFlowCode(),
     description: detail.description,
+    catalog_id: detail.catalog_id,
     applicable_template_ids: detail.applicable_template_ids || [],
     definition: version?.definition || { nodes: [newNode(0)] },
   };
 }
 
 export function ApprovalFlowsPage() {
+  const [searchParams] = useSearchParams();
+  const catalogId = Number(searchParams.get("catalog_id")) || 0;
+  const queryMode = searchParams.get("mode") || "edit";
   const [flows, setFlows] = useState<ApprovalFlowSummary[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
+  const [catalogItems, setCatalogItems] = useState<ApprovalCatalogItem[]>([]);
   const [users, setUsers] = useState<ApprovalFlowUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const [catalogLoading, setCatalogLoading] = useState(true);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<ApprovalFlowDetail | null>(null);
   const [draft, setDraft] = useState<ApprovalFlowPayload>(emptyDraft);
+  const [viewing, setViewing] = useState<ApprovalFlowDetail | null>(null);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [nameEdited, setNameEdited] = useState(false);
+  const handledQuery = useRef("");
 
   const load = async () => {
     setLoading(true);
@@ -144,6 +159,24 @@ export function ApprovalFlowsPage() {
   useEffect(() => {
     let active = true;
     api
+      .approvalCatalog("active")
+      .then((result) => {
+        if (active) setCatalogItems(result.items);
+      })
+      .catch(() => {
+        if (active) setCatalogItems([]);
+      })
+      .finally(() => {
+        if (active) setCatalogLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    api
       .templates()
       .then((result) => {
         if (active) setTemplates(result.items);
@@ -160,11 +193,22 @@ export function ApprovalFlowsPage() {
     () => new Map(templates.map((template) => [template.id, template])),
     [templates],
   );
+  const catalogById = useMemo(
+    () => new Map(catalogItems.map((item) => [item.id, item])),
+    [catalogItems],
+  );
+  const userById = useMemo(
+    () => new Map(users.map((item) => [item.id, item])),
+    [users],
+  );
 
-  const openCreate = () => {
+  const openCreate = (linkedCatalogId: number | null = null) => {
+    const catalogName = linkedCatalogId
+      ? catalogById.get(linkedCatalogId)?.name || ""
+      : "";
     setEditing(null);
     setNameEdited(false);
-    setDraft(emptyDraft());
+    setDraft(emptyDraft(linkedCatalogId, catalogName));
     setEditorOpen(true);
   };
 
@@ -180,12 +224,41 @@ export function ApprovalFlowsPage() {
     }
   };
 
+  const openView = async (flow: ApprovalFlowSummary) => {
+    try {
+      setViewing(await api.approvalFlow(flow.id));
+    } catch (caught) {
+      message.error(
+        caught instanceof ApiError ? caught.message : "审批流程加载失败",
+      );
+    }
+  };
+
+  useEffect(() => {
+    if (!catalogId || loading || catalogLoading) return;
+    const queryKey = `${catalogId}:${queryMode}`;
+    if (handledQuery.current === queryKey) return;
+    const flow = flows.find((item) => item.catalog_id === catalogId);
+    handledQuery.current = queryKey;
+    if (flow) {
+      if (queryMode === "view") void openView(flow);
+      else void openEdit(flow);
+      return;
+    }
+    if (queryMode === "view") {
+      message.info("该审批尚未配置流程");
+      return;
+    }
+    openCreate(catalogId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalogId, catalogLoading, flows, loading, queryMode]);
+
   const persist = async (): Promise<ApprovalFlowDetail | null> => {
     if (!draft.name.trim()) {
       message.error("请填写流程名称");
       return null;
     }
-    if (!draft.applicable_template_ids.length) {
+    if (!draft.catalog_id && !draft.applicable_template_ids.length) {
       message.error("请选择适用合同");
       return null;
     }
@@ -330,6 +403,17 @@ export function ApprovalFlowsPage() {
       ),
     },
     {
+      title: "关联审批",
+      key: "catalog",
+      width: 160,
+      render: (_, record) =>
+        record.catalog_id ? (
+          <span>{catalogById.get(record.catalog_id)?.name || `审批 #${record.catalog_id}`}</span>
+        ) : (
+          <span className="muted-text">合同模板流程</span>
+        ),
+    },
+    {
       title: "适用合同",
       key: "applicable",
       width: 190,
@@ -403,7 +487,7 @@ export function ApprovalFlowsPage() {
         title="审批流程"
         description="配置合同审批节点、审批人和条件分支。合同模板绑定流程后，合同提交时自动生成审批任务。"
         actions={
-          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate()}>
             新建流程
           </Button>
         }
@@ -429,21 +513,34 @@ export function ApprovalFlowsPage() {
       >
         <div className="approval-flow-editor">
           <div className="approval-flow-meta">
-            <label>
-              <span className="approval-flow-label"><em>*</em> 适用合同</span>
-              <Select
-                mode="multiple"
-                showSearch
-                optionFilterProp="label"
-                value={draft.applicable_template_ids}
-                onChange={updateApplicableTemplates}
-                options={templates.map((template) => ({
-                  value: template.id,
-                  label: `${template.name} · ${template.version}`,
-                }))}
-                placeholder="可选择所有合同模板"
-              />
-            </label>
+            {draft.catalog_id ? (
+              <label>
+                <span className="approval-flow-label">关联审批</span>
+                <Input
+                  value={
+                    catalogById.get(draft.catalog_id)?.name ||
+                    `审批 #${draft.catalog_id}`
+                  }
+                  disabled
+                />
+              </label>
+            ) : (
+              <label>
+                <span className="approval-flow-label"><em>*</em> 适用合同</span>
+                <Select
+                  mode="multiple"
+                  showSearch
+                  optionFilterProp="label"
+                  value={draft.applicable_template_ids}
+                  onChange={updateApplicableTemplates}
+                  options={templates.map((template) => ({
+                    value: template.id,
+                    label: `${template.name} · ${template.version}`,
+                  }))}
+                  placeholder="可选择所有合同模板"
+                />
+              </label>
+            )}
             <label>
               <span className="approval-flow-label"><em>*</em> 流程名称</span>
               <Input
@@ -632,6 +729,72 @@ export function ApprovalFlowsPage() {
             </Button>
           </div>
         </div>
+      </Drawer>
+      <Drawer
+        open={!!viewing}
+        onClose={() => setViewing(null)}
+        width={640}
+        title={viewing ? `查看审批流程 · ${viewing.name}` : "查看审批流程"}
+      >
+        {viewing && (
+          <div className="approval-flow-view">
+            <Descriptions column={1} size="small" bordered>
+              <Descriptions.Item label="关联审批">
+                {viewing.catalog_id
+                  ? catalogById.get(viewing.catalog_id)?.name ||
+                    `审批 #${viewing.catalog_id}`
+                  : "合同模板流程"}
+              </Descriptions.Item>
+              <Descriptions.Item label="流程编码">
+                {viewing.code || "—"}
+              </Descriptions.Item>
+              <Descriptions.Item label="当前版本">
+                {viewing.current_version || "未发布"}
+              </Descriptions.Item>
+              <Descriptions.Item label="状态">
+                {viewing.status === "active"
+                  ? "已发布"
+                  : viewing.status === "disabled"
+                    ? "已停用"
+                    : "草稿"}
+              </Descriptions.Item>
+            </Descriptions>
+            <div className="approval-flow-section-head">
+              <h3>审批节点</h3>
+            </div>
+            <div className="approval-node-list">
+              {(
+                viewing.published?.definition.nodes ||
+                viewing.draft?.definition.nodes ||
+                viewing.versions[0]?.definition.nodes ||
+                []
+              ).map((node, index) => (
+                <div className="approval-node-card" key={node.key || index}>
+                  <div className="approval-node-head">
+                    <div>
+                      <span className="approval-node-index">
+                        节点 {index + 1}
+                      </span>
+                      <strong>{node.name}</strong>
+                    </div>
+                  </div>
+                  <div className="approval-node-foot">
+                    <span>
+                      {node.user_ids
+                        .map(
+                          (userId) =>
+                            userById.get(userId)?.display_name ||
+                            `用户 #${userId}`,
+                        )
+                        .join("、") || "未设置审批人"}
+                    </span>
+                    <span>{node.mode === "all" ? "会签" : "或签"}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </Drawer>
     </div>
   );

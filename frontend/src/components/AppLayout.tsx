@@ -1,7 +1,6 @@
 import {
   AppstoreOutlined,
   AuditOutlined,
-  ApartmentOutlined,
   BellOutlined,
   CheckSquareOutlined,
   DatabaseOutlined,
@@ -49,12 +48,12 @@ const PAGE_NAMES: Record<string, string> = {
 };
 
 function pageNameFor(pathname: string): string {
-  if (pathname === "/contracts") return "合同管理 / 合同列表";
-  if (pathname === "/contracts/new") return "合同管理 / 新建合同";
+  if (pathname === "/contracts") return "发起审批";
+  if (pathname === "/contracts/new") return "起草合同";
   if (pathname.startsWith("/contracts/") && pathname.endsWith("/edit")) {
-    return "合同管理 / 编辑合同";
+    return "编辑合同";
   }
-  if (pathname.startsWith("/contracts/")) return "合同管理 / 合同详情";
+  if (pathname.startsWith("/contracts/")) return "合同详情";
   if (pathname === "/templates/new") return "合同管理 / 新建合同模板";
   if (pathname.startsWith("/templates/") && pathname.endsWith("/edit")) {
     return "合同管理 / 编辑合同模板";
@@ -251,13 +250,6 @@ export function AppLayout() {
         label: "审批中心",
       },
     ];
-    if (granted.has("approval_flows") || granted.has("templates")) {
-      approvalChildren.push({
-        key: "/approvals/flows",
-        icon: <ApartmentOutlined />,
-        label: "审批流程",
-      });
-    }
     approvalChildren.push({
       key: "/approvals/data",
       icon: <DatabaseOutlined />,

@@ -1,10 +1,21 @@
-import { DeleteOutlined, EditOutlined, PlusOutlined } from "@ant-design/icons";
+import {
+  ApartmentOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  EyeOutlined,
+  PlusOutlined,
+} from "@ant-design/icons";
 import { Button, Input, InputNumber, Modal, Select, Switch, Table, Tag, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { PageHeader } from "../components/PageHeader";
-import type { ApprovalCatalogItem, ApprovalCatalogPayload } from "../types";
+import type {
+  ApprovalCatalogItem,
+  ApprovalCatalogPayload,
+  ApprovalFlowSummary,
+} from "../types";
 
 const EMPTY_FORM: ApprovalCatalogPayload = {
   name: "",
@@ -15,7 +26,9 @@ const EMPTY_FORM: ApprovalCatalogPayload = {
 };
 
 export function ApprovalCatalogPage() {
+  const navigate = useNavigate();
   const [items, setItems] = useState<ApprovalCatalogItem[]>([]);
+  const [flows, setFlows] = useState<ApprovalFlowSummary[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
@@ -31,6 +44,12 @@ export function ApprovalCatalogPage() {
       const result = await api.approvalCatalog("all");
       setItems(result.items);
       setCategories(result.categories);
+      try {
+        const flowResult = await api.approvalFlows();
+        setFlows(flowResult.items);
+      } catch {
+        setFlows([]);
+      }
     } catch (caught) {
       message.error(caught instanceof ApiError ? caught.message : "审批目录加载失败");
     } finally {
@@ -109,6 +128,12 @@ export function ApprovalCatalogPage() {
     return !keyword || `${item.name} ${item.category} ${item.description}`.toLowerCase().includes(keyword);
   });
 
+  const flowByCatalog = new Map(
+    flows
+      .filter((flow) => flow.catalog_id)
+      .map((flow) => [flow.catalog_id as number, flow]),
+  );
+
   const columns: ColumnsType<ApprovalCatalogItem> = [
     {
       title: "审批名称",
@@ -134,12 +159,47 @@ export function ApprovalCatalogPage() {
     },
     { title: "排序", dataIndex: "sort_order", key: "sort_order", width: 80 },
     {
+      title: "审批流程",
+      key: "flow",
+      width: 150,
+      render: (_, item) => {
+        const flow = flowByCatalog.get(item.id);
+        if (!flow) return <span className="muted-text">未配置</span>;
+        return (
+          <Tag color={flow.status === "active" ? "success" : "default"} bordered={false}>
+            {flow.status === "active" ? "已发布" : "草稿"}
+            {flow.current_version ? ` · ${flow.current_version}` : ""}
+          </Tag>
+        );
+      },
+    },
+    {
       title: "操作",
       key: "action",
-      width: 150,
+      width: 280,
       render: (_, item) => (
         <div className="approval-flow-actions">
           <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(item)}>编辑</Button>
+          <Button
+            type="link"
+            size="small"
+            icon={<EyeOutlined />}
+            onClick={() =>
+              navigate(`/approvals/flows?catalog_id=${item.id}&mode=view`)
+            }
+          >
+            查看流程
+          </Button>
+          <Button
+            type="link"
+            size="small"
+            icon={<ApartmentOutlined />}
+            onClick={() =>
+              navigate(`/approvals/flows?catalog_id=${item.id}&mode=edit`)
+            }
+          >
+            编辑流程
+          </Button>
           <Button type="link" size="small" danger icon={<DeleteOutlined />} onClick={() => remove(item)}>删除</Button>
         </div>
       ),
