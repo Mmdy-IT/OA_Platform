@@ -39,6 +39,7 @@ const PAGE_NAMES: Record<string, string> = {
   "/bundle-rules": "合同管理 / 合同包规则",
   "/procurement": "采购管理",
   "/approvals/launch": "审批管理 / 发起审批",
+  "/approvals": "审批管理 / 审批概览",
   "/approvals/center": "审批管理 / 审批中心",
   "/approvals/flows": "审批管理 / 审批流程",
   "/approvals/data": "审批管理 / 数据管理",
@@ -48,6 +49,7 @@ const PAGE_NAMES: Record<string, string> = {
 };
 
 function pageNameFor(pathname: string): string {
+  if (pathname === "/approvals") return "审批管理 / 审批概览";
   if (pathname === "/contracts") return "发起审批";
   if (pathname === "/contracts/new") return "起草合同";
   if (pathname.startsWith("/contracts/") && pathname.endsWith("/edit")) {
@@ -81,6 +83,7 @@ function modulePathFor(pathname: string): string {
   if (pathname.startsWith("/approvals/data")) return "/approvals/data";
   if (pathname.startsWith("/approvals/catalog")) return "/approvals/catalog";
   if (pathname.startsWith("/approvals/access")) return "/admin/permissions";
+  if (pathname === "/approvals") return "/approvals";
   if (pathname.startsWith("/approvals")) return "/approvals/launch";
   if (pathname.startsWith("/reviews")) return "/approvals/center";
   if (pathname.startsWith("/approval-flows")) return "/approvals/flows";
@@ -265,7 +268,7 @@ export function AppLayout() {
     items.push({
       key: "approval-management",
       icon: <AppstoreOutlined />,
-      label: <Link to="/approvals/launch">审批管理</Link>,
+      label: <Link to="/approvals">审批管理</Link>,
       children: approvalChildren,
     });
 

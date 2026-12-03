@@ -16,6 +16,7 @@ import { ApprovalCenterPage } from "./pages/ApprovalCenterPage";
 import { ApprovalDataPage } from "./pages/ApprovalDataPage";
 import { ApprovalFlowsPage } from "./pages/ApprovalFlowsPage";
 import { ApprovalLaunchPage } from "./pages/ApprovalLaunchPage";
+import { ApprovalOverviewPage } from "./pages/ApprovalOverviewPage";
 import { BundleRulesPage } from "./pages/BundleRulesPage";
 import { ContractDetailPage } from "./pages/ContractDetailPage";
 import { ContractOverviewPage } from "./pages/ContractOverviewPage";
@@ -176,7 +177,7 @@ export default function App() {
                 />
                 <Route
                   path="/approvals"
-                  element={<Navigate to="/approvals/launch" replace />}
+                  element={<ApprovalOverviewPage />}
                 />
                 <Route path="/approvals/launch" element={<ApprovalLaunchPage />} />
                 <Route path="/approvals/center" element={<ApprovalCenterPage />} />

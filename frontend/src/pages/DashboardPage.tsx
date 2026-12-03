@@ -37,7 +37,7 @@ const OA_MODULES = [
     icon: <AuditOutlined />,
     status: "已上线",
     live: true,
-    path: "/approvals/launch",
+    path: "/approvals",
   },
   {
     key: "contract",
