@@ -32,14 +32,12 @@ const { Header, Sider, Content } = Layout;
 
 const PAGE_NAMES: Record<string, string> = {
   "/dashboard": "工作台",
-  "/contract-overview": "合同管理 / 合同概览",
   "/party-a": "合同管理 / 甲方主体信息",
   "/parties": "合同管理 / 乙方主体信息",
   "/templates": "合同管理 / 合同模板",
   "/bundle-rules": "合同管理 / 合同包规则",
   "/procurement": "采购管理",
   "/approvals/launch": "审批管理 / 发起审批",
-  "/approvals": "审批管理 / 审批概览",
   "/approvals/center": "审批管理 / 审批中心",
   "/approvals/flows": "审批管理 / 审批流程",
   "/approvals/data": "审批管理 / 数据管理",
@@ -49,7 +47,6 @@ const PAGE_NAMES: Record<string, string> = {
 };
 
 function pageNameFor(pathname: string): string {
-  if (pathname === "/approvals") return "审批管理 / 审批概览";
   if (pathname === "/contracts") return "发起审批";
   if (pathname === "/contracts/new") return "起草合同";
   if (pathname.startsWith("/contracts/") && pathname.endsWith("/edit")) {
@@ -83,7 +80,6 @@ function modulePathFor(pathname: string): string {
   if (pathname.startsWith("/approvals/data")) return "/approvals/data";
   if (pathname.startsWith("/approvals/catalog")) return "/approvals/catalog";
   if (pathname.startsWith("/approvals/access")) return "/admin/permissions";
-  if (pathname === "/approvals") return "/approvals";
   if (pathname.startsWith("/approvals")) return "/approvals/launch";
   if (pathname.startsWith("/reviews")) return "/approvals/center";
   if (pathname.startsWith("/approval-flows")) return "/approvals/flows";
@@ -92,7 +88,6 @@ function modulePathFor(pathname: string): string {
   if (pathname.startsWith("/procurement")) return "/procurement";
   if (pathname.startsWith("/permission-requests")) return "/permission-requests";
   if (pathname.startsWith("/admin/permissions")) return "/admin/permissions";
-  if (pathname.startsWith("/contract-overview")) return "/contract-overview";
   if (pathname.startsWith("/party-a")) return "/party-a";
   if (pathname.startsWith("/parties")) return "/parties";
   if (pathname.startsWith("/contracts")) return "/contracts";
@@ -107,7 +102,7 @@ export function AppLayout() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [openKeys, setOpenKeys] = useState<string[]>([
-    "contract-overview",
+    "contract-management",
     "approval-management",
     "system-management",
   ]);
@@ -192,9 +187,9 @@ export function AppLayout() {
     }
     if (contractChildren.length) {
       items.push({
-        key: "/contract-overview",
+        key: "contract-management",
         icon: <FileTextOutlined />,
-        label: <Link to="/contract-overview">合同管理</Link>,
+        label: "合同管理",
         children: contractChildren,
       });
     }
@@ -268,7 +263,7 @@ export function AppLayout() {
     items.push({
       key: "approval-management",
       icon: <AppstoreOutlined />,
-      label: <Link to="/approvals">审批管理</Link>,
+      label: "审批管理",
       children: approvalChildren,
     });
 

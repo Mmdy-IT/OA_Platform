@@ -37,7 +37,7 @@ const OA_MODULES = [
     icon: <AuditOutlined />,
     status: "已上线",
     live: true,
-    path: "/approvals",
+    path: "/approvals/launch",
   },
   {
     key: "contract",
@@ -46,7 +46,7 @@ const OA_MODULES = [
     icon: <FileTextOutlined />,
     status: "已上线",
     live: true,
-    path: "/contract-overview",
+    path: "/approvals/launch",
     requiresContracts: true,
   },
   {
@@ -193,6 +193,14 @@ export function DashboardPage() {
                 ? user?.role === "admin"
                   ? "/admin/permissions"
                   : "/permission-requests"
+                : module.key === "contract"
+                  ? hasPermission(user, "templates")
+                    ? "/templates"
+                    : hasPermission(user, "party_a")
+                      ? "/party-a"
+                      : hasPermission(user, "parties")
+                        ? "/parties"
+                        : "/approvals/launch"
                 : "path" in module
                   ? module.path
                   : "";
