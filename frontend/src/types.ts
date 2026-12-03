@@ -37,6 +37,9 @@ export interface UserPermissionRecord {
   job_title: string;
   avatar_url: string;
   permissions: PermissionKey[];
+  approval_enabled: boolean;
+  approval_scope: "all" | "custom";
+  approval_items: string[];
   updated_at: string;
 }
 
@@ -45,7 +48,9 @@ export interface PermissionRequestRecord {
   oa_user_id: number;
   username: string;
   display_name: string;
+  request_type: "function" | "approval";
   permissions: PermissionKey[];
+  approval_items: string[];
   reason: string;
   status: "pending" | "approved" | "rejected";
   reviewer_id: number | null;
@@ -150,6 +155,10 @@ export interface ContractSummary {
   status: ContractStatus;
   creator_id: number;
   creator_name: string;
+  creator_department?: string;
+  reviewer_id?: number | null;
+  reviewer_name?: string | null;
+  current_handler?: string;
   created_at: string;
   updated_at: string;
   submitted_at: string | null;
@@ -400,6 +409,44 @@ export interface ApprovalFlowUser {
   department: string;
   job_title: string;
   avatar_url: string;
+}
+
+export interface ApprovalCatalogItem {
+  id: number;
+  name: string;
+  category: string;
+  description: string;
+  status: "active" | "disabled";
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApprovalCatalogPayload {
+  name: string;
+  category: string;
+  description: string;
+  status: "active" | "disabled";
+  sort_order: number;
+}
+
+export interface ApprovalItemOption {
+  key: string;
+  name: string;
+  item_type: "catalog" | "template";
+  item_id: number;
+}
+
+export interface ApprovalItemGroup {
+  category: string;
+  items: ApprovalItemOption[];
+}
+
+export interface ApprovalAccessUser extends ApprovalFlowUser {
+  can_use: boolean;
+  approval_enabled: boolean;
+  approval_scope: "all" | "custom";
+  approval_items: string[];
 }
 
 export interface TemplateImportDraft {

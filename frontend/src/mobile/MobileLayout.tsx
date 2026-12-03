@@ -25,6 +25,7 @@ export function useMobileNav(): MobileNavContextValue {
 
 const PAGE_TITLES: Record<string, string> = {
   "/dashboard": "工作台",
+  "/approvals": "审批管理",
   "/contracts": "合同列表",
   "/party-a": "甲方主体信息",
   "/parties": "乙方主体信息",
@@ -67,14 +68,20 @@ export function MobileLayout() {
           ...(allowed("parties")
             ? [{ label: "乙方主体信息", path: "/parties", icon: "乙", badge: "进入" }]
             : []),
-          ...(allowed("reviews")
-            ? [{ label: "审核工作台", path: "/reviews", icon: "审", badge: "待办" }]
-            : []),
           ...(allowed("templates")
             ? [
                 { label: "合同模板", path: "/templates", icon: "模", badge: "桌面端" },
                 { label: "合同包规则", path: "/bundle-rules", icon: "包", badge: "进入" },
               ]
+            : []),
+        ],
+      },
+      {
+        name: "审批管理",
+        items: [
+          { label: "审批概览", path: "/approvals", icon: "批", badge: "进入" },
+          ...(allowed("reviews")
+            ? [{ label: "审核工作台", path: "/reviews", icon: "审", badge: "待办" }]
             : []),
           ...(allowed("approval_flows") || allowed("templates")
             ? [{ label: "审批流程", path: "/approval-flows", icon: "流", badge: "桌面端" }]
@@ -100,6 +107,7 @@ export function MobileLayout() {
   const openModule = (path: string) => {
     const mobilePaths = new Set([
       "/contracts",
+      "/approvals",
       "/party-a",
       "/parties",
       "/reviews",

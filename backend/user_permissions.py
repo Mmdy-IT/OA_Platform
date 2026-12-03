@@ -82,6 +82,7 @@ MODULES: list[dict[str, str]] = [
 
 MODULE_KEYS = tuple(item["key"] for item in MODULES)
 MODULE_ORDER = {key: index for index, key in enumerate(MODULE_KEYS)}
+CONFIGURABLE_MODULES = [item for item in MODULES if item["key"] != "dashboard"]
 
 ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "admin": (
@@ -199,7 +200,9 @@ def _ensure_request_table(cursor) -> None:
           `oa_user_id` BIGINT NOT NULL COMMENT '申请人 OA 用户 ID',
           `username` VARCHAR(64) NOT NULL DEFAULT '' COMMENT '申请人账号',
           `display_name` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '申请人姓名',
-          `permissions_json` TEXT NOT NULL COMMENT '申请开通的模块权限 JSON 数组',
+          `request_type` VARCHAR(20) NOT NULL DEFAULT 'function' COMMENT 'function/approval',
+          `permissions_json` TEXT NOT NULL COMMENT '申请开通的功能权限 JSON 数组',
+          `approval_items_json` TEXT NULL COMMENT '申请开通的审批项 JSON 数组',
           `reason` VARCHAR(1000) NOT NULL COMMENT '开通事由',
           `status` VARCHAR(20) NOT NULL DEFAULT 'pending' COMMENT 'pending/approved/rejected',
           `reviewer_id` BIGINT NULL COMMENT '审批管理员 OA 用户 ID',
@@ -214,6 +217,20 @@ def _ensure_request_table(cursor) -> None:
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='OA 权限申请表'
         """
     )
+    cursor.execute(f"SHOW COLUMNS FROM {table}")
+    columns = {str(row.get("Field") or "") for row in cursor.fetchall()}
+    if "request_type" not in columns:
+        cursor.execute(
+            f"ALTER TABLE {table} "
+            "ADD COLUMN `request_type` VARCHAR(20) NOT NULL DEFAULT 'function' "
+            "COMMENT 'function/approval' AFTER `display_name`"
+        )
+    if "approval_items_json" not in columns:
+        cursor.execute(
+            f"ALTER TABLE {table} "
+            "ADD COLUMN `approval_items_json` TEXT NULL "
+            "COMMENT '申请开通的审批项 JSON 数组' AFTER `permissions_json`"
+        )
     _REQUEST_TABLE_READY = True
 
 
@@ -266,6 +283,18 @@ def _parse_permission_keys(raw: Any) -> tuple[str, ...] | None:
     return tuple(sorted((key for key in keys if key in MODULE_ORDER), key=MODULE_ORDER.get))
 
 
+def _parse_json_list(raw: Any) -> list[str]:
+    if raw is None or str(raw).strip() == "":
+        return []
+    try:
+        values = json.loads(str(raw))
+    except (json.JSONDecodeError, TypeError):
+        return []
+    if not isinstance(values, list):
+        return []
+    return [str(value).strip() for value in values if str(value).strip()]
+
+
 def _load_permissions_json(raw: Any, role: str = "business") -> tuple[str, ...]:
     parsed = _parse_permission_keys(raw)
     if parsed is None:
@@ -296,7 +325,11 @@ def _row_to_record(row: dict) -> dict:
         "department": str(row.get("department") or ""),
         "job_title": str(row.get("job_title") or ""),
         "avatar_url": str(row.get("avatar_url") or ""),
-        "permissions": list(_load_permissions_json(row.get("permissions_json"), role)),
+        "permissions": [
+            key
+            for key in _load_permissions_json(row.get("permissions_json"), role)
+            if key != "dashboard"
+        ],
         "updated_at": updated_at or "",
     }
 
@@ -677,7 +710,12 @@ def update_user_permission(
     permissions: list[str],
     union_id: str = "",
 ) -> dict:
-    normalized = _normalize_permission_keys(permissions)
+    normalized = tuple(
+        sorted(
+            set(_normalize_permission_keys(permissions)) | {"dashboard"},
+            key=MODULE_ORDER.get,
+        )
+    )
     union_value = (union_id or "").strip()
     if len(union_value) > 64:
         raise UserPermissionValidationError("飞书 union_id 不能超过 64 个字符")
@@ -723,7 +761,8 @@ def _select_permission_request(cursor, request_id: int) -> dict | None:
     table = _request_table()
     cursor.execute(
         f"""
-        SELECT `id`, `oa_user_id`, `username`, `display_name`, `permissions_json`,
+        SELECT `id`, `oa_user_id`, `username`, `display_name`, `request_type`,
+               `permissions_json`, `approval_items_json`,
                `reason`, `status`, `reviewer_id`, `reviewer_name`, `review_comment`,
                `reviewed_at`, `created_at`, `updated_at`
           FROM {table}
@@ -747,7 +786,13 @@ def _permission_request_record(row: dict) -> dict:
         "oa_user_id": int(row["oa_user_id"]),
         "username": str(row.get("username") or ""),
         "display_name": str(row.get("display_name") or ""),
-        "permissions": list(_parse_permission_keys(row.get("permissions_json")) or ()),
+        "request_type": str(row.get("request_type") or "function"),
+        "permissions": [
+            key
+            for key in (_parse_permission_keys(row.get("permissions_json")) or ())
+            if key != "dashboard"
+        ],
+        "approval_items": _parse_json_list(row.get("approval_items_json")),
         "reason": str(row.get("reason") or ""),
         "status": str(row.get("status") or "pending"),
         "reviewer_id": int(row["reviewer_id"]) if row.get("reviewer_id") is not None else None,
@@ -762,18 +807,34 @@ def _permission_request_record(row: dict) -> dict:
 def create_permission_request(
     user: dict,
     *,
-    permissions: list[str],
+    permissions: list[str] | None = None,
+    approval_items: list[str] | None = None,
+    request_type: str = "function",
+    granted_approval_items: set[str] | None = None,
     reason: str,
 ) -> dict:
-    normalized = _normalize_permission_keys(permissions)
-    if not normalized:
-        raise UserPermissionValidationError("请至少选择一个申请开通的权限")
+    request_type = request_type if request_type in {"function", "approval"} else "function"
+    normalized: tuple[str, ...] = ()
+    normalized_approvals: list[str] = []
+    if request_type == "function":
+        normalized = _normalize_permission_keys(permissions or [])
+        if not normalized:
+            raise UserPermissionValidationError("请至少选择一个功能权限")
+        granted = set(user.get("permissions") or [])
+        if all(key in granted for key in normalized):
+            raise UserPermissionValidationError("所选功能权限均已开通，无需重复申请")
+    else:
+        normalized_approvals = sorted(
+            {str(key).strip() for key in (approval_items or []) if str(key).strip()}
+        )
+        if not normalized_approvals:
+            raise UserPermissionValidationError("请至少选择一个审批权限")
+        granted_approval_items = granted_approval_items or set()
+        if all(key in granted_approval_items for key in normalized_approvals):
+            raise UserPermissionValidationError("所选审批权限均已开通，无需重复申请")
     reason_value = (reason or "").strip()
     if not reason_value:
         raise UserPermissionValidationError("请填写开通事由")
-    granted = set(user.get("permissions") or [])
-    if all(key in granted for key in normalized):
-        raise UserPermissionValidationError("所选权限均已开通，无需重复申请")
 
     table = _request_table()
     connection = None
@@ -783,7 +844,7 @@ def create_permission_request(
             _ensure_request_table(cursor)
             cursor.execute(
                 f"""
-                SELECT `permissions_json`
+                SELECT `request_type`, `permissions_json`, `approval_items_json`
                   FROM {table}
                  WHERE `oa_user_id` = %s AND `status` = 'pending'
                 """,
@@ -791,24 +852,34 @@ def create_permission_request(
             )
             pending_keys: set[str] = set()
             for row in cursor.fetchall():
-                pending_keys.update(
-                    _parse_permission_keys(row.get("permissions_json")) or ()
-                )
-            duplicate = pending_keys.intersection(normalized)
+                row_type = str(row.get("request_type") or "function")
+                if row_type != request_type:
+                    continue
+                if request_type == "function":
+                    pending_keys.update(
+                        _parse_permission_keys(row.get("permissions_json")) or ()
+                    )
+                else:
+                    pending_keys.update(_parse_json_list(row.get("approval_items_json")))
+            requested_keys = set(normalized if request_type == "function" else normalized_approvals)
+            duplicate = pending_keys.intersection(requested_keys)
             if duplicate:
                 raise UserPermissionConflict("所选权限已有待审批申请，请勿重复提交")
             cursor.execute(
                 f"""
                 INSERT INTO {table} (
                     `oa_user_id`, `username`, `display_name`,
-                    `permissions_json`, `reason`, `status`
-                ) VALUES (%s, %s, %s, %s, %s, 'pending')
+                    `request_type`, `permissions_json`, `approval_items_json`,
+                    `reason`, `status`
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'pending')
                 """,
                 (
                     user["id"],
                     str(user.get("username") or ""),
                     str(user.get("display_name") or ""),
+                    request_type,
                     json.dumps(normalized, ensure_ascii=False),
+                    json.dumps(normalized_approvals, ensure_ascii=False),
                     reason_value,
                 ),
             )
@@ -837,7 +908,8 @@ def list_permission_requests(user: dict) -> list[dict]:
                 params = (user["id"],)
             cursor.execute(
                 f"""
-                SELECT `id`, `oa_user_id`, `username`, `display_name`, `permissions_json`,
+                SELECT `id`, `oa_user_id`, `username`, `display_name`, `request_type`,
+                       `permissions_json`, `approval_items_json`,
                        `reason`, `status`, `reviewer_id`, `reviewer_name`, `review_comment`,
                        `reviewed_at`, `created_at`, `updated_at`
                   FROM {table}
@@ -880,7 +952,8 @@ def review_permission_request(
                 raise UserPermissionConflict("该权限申请已处理")
             if int(request_row["oa_user_id"]) == int(reviewer["id"]):
                 raise UserPermissionConflict("不能审批本人提交的权限申请")
-            if decision == "approve":
+            request_type = str(request_row.get("request_type") or "function")
+            if decision == "approve" and request_type != "approval":
                 cursor.execute(
                     f"""
                     SELECT `id`, `role`, `permissions_json`
@@ -1030,6 +1103,8 @@ def resolve_access_profile(user: dict) -> dict[str, Any]:
         profile = _fetch_access_profile_for_user(user)
     except UserPermissionError:
         profile = _fallback_access_profile(user, default_permissions=False)
+    if "dashboard" not in profile["permissions"]:
+        profile["permissions"] = ["dashboard", *profile["permissions"]]
     if _CACHE_SECONDS > 0:
         with _CACHE_LOCK:
             _CACHE[cache_key] = (now + _CACHE_SECONDS, dict(profile))

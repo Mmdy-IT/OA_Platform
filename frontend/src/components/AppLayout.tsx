@@ -1,7 +1,10 @@
 import {
+  AppstoreOutlined,
   AuditOutlined,
   ApartmentOutlined,
   BellOutlined,
+  CheckSquareOutlined,
+  DatabaseOutlined,
   DashboardOutlined,
   FileProtectOutlined,
   FormOutlined,
@@ -14,7 +17,6 @@ import {
   SettingOutlined,
   ShoppingCartOutlined,
   TeamOutlined,
-  UnorderedListOutlined,
 } from "@ant-design/icons";
 import { Avatar, Badge, Button, Dropdown, Layout, Menu, Popover, Tag } from "antd";
 import type { MenuProps } from "antd";
@@ -32,26 +34,62 @@ const { Header, Sider, Content } = Layout;
 const PAGE_NAMES: Record<string, string> = {
   "/dashboard": "工作台",
   "/contract-overview": "合同管理 / 合同概览",
-  "/contracts": "合同管理 / 合同列表",
   "/party-a": "合同管理 / 甲方主体信息",
   "/parties": "合同管理 / 乙方主体信息",
-  "/reviews": "合同管理 / 审核工作台",
   "/templates": "合同管理 / 合同模板",
-  "/approval-flows": "合同管理 / 审批流程",
   "/bundle-rules": "合同管理 / 合同包规则",
   "/procurement": "采购管理",
+  "/approvals/launch": "审批管理 / 发起审批",
+  "/approvals/center": "审批管理 / 审批中心",
+  "/approvals/flows": "审批管理 / 审批流程",
+  "/approvals/data": "审批管理 / 数据管理",
+  "/approvals/catalog": "审批管理 / 审批管理",
   "/permission-requests": "系统管理 / 权限申请",
   "/admin/permissions": "系统管理 / 权限管理",
 };
 
+function pageNameFor(pathname: string): string {
+  if (pathname === "/contracts") return "合同管理 / 合同列表";
+  if (pathname === "/contracts/new") return "合同管理 / 新建合同";
+  if (pathname.startsWith("/contracts/") && pathname.endsWith("/edit")) {
+    return "合同管理 / 编辑合同";
+  }
+  if (pathname.startsWith("/contracts/")) return "合同管理 / 合同详情";
+  if (pathname === "/templates/new") return "合同管理 / 新建合同模板";
+  if (pathname.startsWith("/templates/") && pathname.endsWith("/edit")) {
+    return "合同管理 / 编辑合同模板";
+  }
+  const found = Object.keys(PAGE_NAMES).find((path) =>
+    pathname.startsWith(path),
+  );
+  return found ? PAGE_NAMES[found] : "绵绵聚道";
+}
+
+const APPROVAL_CATEGORIES = [
+  "采购与供应链",
+  "财务与资金",
+  "合同及用章",
+  "产品信息与设计",
+  "账号与权限",
+  "人事与绩效",
+  "行政与资产",
+];
+
 function modulePathFor(pathname: string): string {
-  if (pathname.startsWith("/admin/permissions")) return "/admin/permissions";
-  if (pathname.startsWith("/reviews")) return "/reviews";
+  if (pathname.startsWith("/approvals/launch")) return "/approvals/launch";
+  if (pathname.startsWith("/approvals/center")) return "/approvals/center";
+  if (pathname.startsWith("/approvals/flows")) return "/approvals/flows";
+  if (pathname.startsWith("/approvals/data")) return "/approvals/data";
+  if (pathname.startsWith("/approvals/catalog")) return "/approvals/catalog";
+  if (pathname.startsWith("/approvals/access")) return "/admin/permissions";
+  if (pathname.startsWith("/approvals")) return "/approvals/launch";
+  if (pathname.startsWith("/reviews")) return "/approvals/center";
+  if (pathname.startsWith("/approval-flows")) return "/approvals/flows";
   if (pathname.startsWith("/templates")) return "/templates";
-  if (pathname.startsWith("/approval-flows")) return "/approval-flows";
   if (pathname.startsWith("/bundle-rules")) return "/bundle-rules";
   if (pathname.startsWith("/procurement")) return "/procurement";
   if (pathname.startsWith("/permission-requests")) return "/permission-requests";
+  if (pathname.startsWith("/admin/permissions")) return "/admin/permissions";
   if (pathname.startsWith("/contract-overview")) return "/contract-overview";
   if (pathname.startsWith("/party-a")) return "/party-a";
   if (pathname.startsWith("/parties")) return "/parties";
@@ -66,6 +104,11 @@ export function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notificationOpen, setNotificationOpen] = useState(false);
+  const [openKeys, setOpenKeys] = useState<string[]>([
+    "contract-overview",
+    "approval-management",
+    "system-management",
+  ]);
   const displayNameParts = (user?.display_name || "")
     .split("·")
     .map((part) => part.trim())
@@ -98,8 +141,7 @@ export function AppLayout() {
   }, []);
 
   const currentPage = useMemo(() => {
-    const found = Object.keys(PAGE_NAMES).find((path) => location.pathname.startsWith(path));
-    return found ? PAGE_NAMES[found] : "绵绵聚道";
+    return pageNameFor(location.pathname);
   }, [location.pathname]);
   const currentPath = useMemo(
     () => modulePathFor(location.pathname),
@@ -108,6 +150,8 @@ export function AppLayout() {
 
   const menuItems = useMemo<MenuProps["items"]>(() => {
     const granted = new Set(user?.permissions || []);
+    const activeCategory =
+      new URLSearchParams(location.search).get("category") || "";
     const items: NonNullable<MenuProps["items"]> = [];
     if (granted.has("dashboard")) {
       items.push({
@@ -118,13 +162,6 @@ export function AppLayout() {
     }
 
     const contractChildren: NonNullable<MenuProps["items"]> = [];
-    if (granted.has("contracts")) {
-      contractChildren.push({
-        key: "/contracts",
-        icon: <UnorderedListOutlined />,
-        label: "合同列表",
-      });
-    }
     if (granted.has("party_a")) {
       contractChildren.push({
         key: "/party-a",
@@ -139,13 +176,6 @@ export function AppLayout() {
         label: "乙方主体信息",
       });
     }
-    if (granted.has("reviews")) {
-      contractChildren.push({
-        key: "/reviews",
-        icon: <AuditOutlined />,
-        label: "审核工作台",
-      });
-    }
     if (granted.has("templates")) {
       contractChildren.push({
         key: "/templates",
@@ -158,13 +188,6 @@ export function AppLayout() {
         label: "合同包规则",
       });
     }
-    if (granted.has("approval_flows") || granted.has("templates")) {
-      contractChildren.push({
-        key: "/approval-flows",
-        icon: <ApartmentOutlined />,
-        label: "审批流程",
-      });
-    }
     if (contractChildren.length) {
       items.push({
         key: "/contract-overview",
@@ -173,6 +196,82 @@ export function AppLayout() {
         children: contractChildren,
       });
     }
+
+    const approvalChildren: NonNullable<MenuProps["items"]> = [
+      {
+        key: "/approvals/launch",
+        icon: <FormOutlined />,
+        label: (
+          <Popover
+            trigger="hover"
+            placement="rightTop"
+            mouseEnterDelay={0.15}
+            classNames={{ root: "approval-category-popover" }}
+            content={
+              <div className="approval-category-menu">
+                <div className="approval-category-menu-head">
+                  <strong>审批分类</strong>
+                  <span>选择分类筛选审批</span>
+                </div>
+                <button
+                  type="button"
+                  className={activeCategory ? "" : "active"}
+                  onClick={() => navigate("/approvals/launch")}
+                >
+                  全部审批
+                </button>
+                {APPROVAL_CATEGORIES.map((category) => (
+                  <button
+                    type="button"
+                    key={category}
+                    className={activeCategory === category ? "active" : ""}
+                    onClick={() =>
+                      navigate(
+                        `/approvals/launch?category=${encodeURIComponent(category)}`,
+                      )
+                    }
+                  >
+                    {category}
+                  </button>
+                ))}
+              </div>
+            }
+          >
+            <span className="approval-launch-menu-label">发起审批</span>
+          </Popover>
+        ),
+      },
+      {
+        key: "/approvals/center",
+        icon: <AuditOutlined />,
+        label: "审批中心",
+      },
+    ];
+    if (granted.has("approval_flows") || granted.has("templates")) {
+      approvalChildren.push({
+        key: "/approvals/flows",
+        icon: <ApartmentOutlined />,
+        label: "审批流程",
+      });
+    }
+    approvalChildren.push({
+      key: "/approvals/data",
+      icon: <DatabaseOutlined />,
+      label: "数据管理",
+    });
+    if (user?.role === "admin") {
+      approvalChildren.push({
+        key: "/approvals/catalog",
+        icon: <CheckSquareOutlined />,
+        label: "审批管理",
+      });
+    }
+    items.push({
+      key: "approval-management",
+      icon: <AppstoreOutlined />,
+      label: <Link to="/approvals/launch">审批管理</Link>,
+      children: approvalChildren,
+    });
 
     items.push({
       key: "/procurement",
@@ -188,22 +287,21 @@ export function AppLayout() {
       },
     ];
     if (user?.role === "admin") {
-      systemChildren.push({
+      systemChildren.unshift({
         key: "/admin/permissions",
         icon: <SafetyCertificateOutlined />,
         label: "权限管理",
       });
     }
-    if (systemChildren.length) {
-      items.push({
-        key: "system-management",
-        icon: <SettingOutlined />,
-        label: "系统管理",
-        children: systemChildren,
-      });
-    }
+    items.push({
+      key: "system-management",
+      icon: <SettingOutlined />,
+      label: "系统管理",
+      children: systemChildren,
+    });
+
     return items;
-  }, [user?.permissions, user?.role]);
+  }, [user?.permissions, user?.role, user?.id, location.search, navigate]);
 
   const selectedKey = useMemo(
     () => modulePathFor(location.pathname),
@@ -281,7 +379,8 @@ export function AppLayout() {
             theme="light"
             mode="inline"
             selectedKeys={[selectedKey]}
-            defaultOpenKeys={["/contract-overview", "system-management"]}
+            openKeys={openKeys}
+            onOpenChange={(keys) => setOpenKeys(keys)}
             items={menuItems}
             className="app-menu"
             onClick={({ key }) => {

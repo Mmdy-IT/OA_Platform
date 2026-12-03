@@ -209,6 +209,40 @@ CREATE INDEX IF NOT EXISTS idx_contract_approval_tasks_contract
     ON contract_approval_tasks(contract_id, status);
 CREATE INDEX IF NOT EXISTS idx_contract_approval_tasks_approver
     ON contract_approval_tasks(approver_id, status);
+
+CREATE TABLE IF NOT EXISTS oa_approval_catalog (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (status IN ('active', 'disabled')),
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_oa_approval_catalog_category
+    ON oa_approval_catalog(category, status, sort_order);
+
+CREATE TABLE IF NOT EXISTS oa_approval_access (
+    oa_user_id INTEGER PRIMARY KEY,
+    can_use INTEGER NOT NULL DEFAULT 1,
+    item_scope TEXT NOT NULL DEFAULT 'all'
+        CHECK (item_scope IN ('all', 'custom')),
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS oa_approval_item_access (
+    oa_user_id INTEGER NOT NULL,
+    item_type TEXT NOT NULL CHECK (item_type IN ('catalog', 'template')),
+    item_id INTEGER NOT NULL,
+    PRIMARY KEY (oa_user_id, item_type, item_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_oa_approval_item_access_user
+    ON oa_approval_item_access(oa_user_id);
 """
 
 
@@ -243,6 +277,15 @@ def init_db() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with db_cursor(commit=True) as conn:
         conn.executescript(SCHEMA)
+        access_columns = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(oa_approval_access)").fetchall()
+        }
+        if "item_scope" not in access_columns:
+            conn.execute(
+                "ALTER TABLE oa_approval_access "
+                "ADD COLUMN item_scope TEXT NOT NULL DEFAULT 'all'"
+            )
         template_columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(templates)").fetchall()
         }
@@ -358,3 +401,39 @@ def init_db() -> None:
     from .seed import seed_database
 
     seed_database()
+    _seed_approval_catalog()
+
+
+APPROVAL_CATALOG_SEEDS = [
+    ("采购申请", "采购与供应链", "采购需求申请与比价审批", 10),
+    ("供应商准入", "采购与供应链", "新增供应商准入审批", 20),
+    ("付款申请", "财务与资金", "合同付款、预付款和尾款申请", 10),
+    ("费用报销", "财务与资金", "日常费用报销审批", 20),
+    ("用章申请", "合同及用章", "合同章、公章等用章申请", 10),
+    ("产品立项", "产品信息与设计", "新产品或改版项目立项", 10),
+    ("包装设计确认", "产品信息与设计", "包装、视觉和打样确认", 20),
+    ("账号开通", "账号与权限", "系统账号和工具账号开通", 10),
+    ("权限变更", "账号与权限", "业务系统权限变更申请", 20),
+    ("入职申请", "人事与绩效", "人员入职审批", 10),
+    ("转正申请", "人事与绩效", "试用期转正审批", 20),
+    ("资产领用", "行政与资产", "办公资产和用品领用", 10),
+    ("证照借用", "行政与资产", "公司证照和资质借用", 20),
+]
+
+
+def _seed_approval_catalog() -> None:
+    with db_cursor(commit=True) as conn:
+        count = conn.execute("SELECT COUNT(*) AS total FROM oa_approval_catalog").fetchone()["total"]
+        if count:
+            return
+        now = utcnow()
+        for name, category, description, sort_order in APPROVAL_CATALOG_SEEDS:
+            conn.execute(
+                """
+                INSERT INTO oa_approval_catalog(
+                    name, category, description, status, sort_order,
+                    created_by, created_at, updated_at
+                ) VALUES (?, ?, ?, 'active', ?, NULL, ?, ?)
+                """,
+                (name, category, description, sort_order, now, now),
+            )

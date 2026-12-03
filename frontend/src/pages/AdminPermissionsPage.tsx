@@ -6,12 +6,13 @@ import {
   TeamOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { Alert, Avatar, Button, Checkbox, Drawer, Input, Table, Tag, message } from "antd";
+import { Alert, Avatar, Button, Checkbox, Drawer, Input, Switch, Table, Tag, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api";
 import { PageHeader } from "../components/PageHeader";
 import type {
+  ApprovalItemGroup,
   PermissionKey,
   PermissionModule,
   Role,
@@ -31,12 +32,16 @@ const ROLE_FILTERS: { key: RoleFilter; label: string }[] = [
 export function AdminPermissionsPage() {
   const [items, setItems] = useState<UserPermissionRecord[]>([]);
   const [modules, setModules] = useState<PermissionModule[]>([]);
+  const [approvalGroups, setApprovalGroups] = useState<ApprovalItemGroup[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
   const [editing, setEditing] = useState<UserPermissionRecord | null>(null);
   const [draftPermissions, setDraftPermissions] = useState<PermissionKey[]>([]);
+  const [draftApprovalEnabled, setDraftApprovalEnabled] = useState(true);
+  const [draftApprovalScope, setDraftApprovalScope] = useState<"all" | "custom">("all");
+  const [draftApprovalItems, setDraftApprovalItems] = useState<string[]>([]);
   const [draftUnionId, setDraftUnionId] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -47,6 +52,7 @@ export function AdminPermissionsPage() {
       const result = await api.adminPermissions();
       setItems(result.items);
       setModules(result.modules);
+      setApprovalGroups(result.approval_groups);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "人员权限加载失败");
     } finally {
@@ -64,6 +70,11 @@ export function AdminPermissionsPage() {
       PermissionModule
     >;
   }, [modules]);
+
+  const configurableKeys = useMemo(
+    () => new Set(modules.map((item) => item.key)),
+    [modules],
+  );
 
   const groups = useMemo(() => {
     const result: { name: string; modules: PermissionModule[] }[] = [];
@@ -95,7 +106,12 @@ export function AdminPermissionsPage() {
 
   const openEditor = (record: UserPermissionRecord) => {
     setEditing(record);
-    setDraftPermissions(record.permissions);
+    setDraftPermissions(
+      record.permissions.filter((key) => configurableKeys.has(key)),
+    );
+    setDraftApprovalEnabled(record.approval_enabled ?? true);
+    setDraftApprovalScope(record.approval_scope ?? "all");
+    setDraftApprovalItems(record.approval_items ?? []);
     setDraftUnionId(record.union_id);
   };
 
@@ -118,6 +134,22 @@ export function AdminPermissionsPage() {
     });
   };
 
+  const toggleApprovalItem = (key: string) => {
+    setDraftApprovalItems((current) =>
+      current.includes(key)
+        ? current.filter((item) => item !== key)
+        : [...current, key],
+    );
+  };
+
+  const toggleApprovalGroup = (group: ApprovalItemGroup, checked: boolean) => {
+    const keys = group.items.map((item) => item.key);
+    setDraftApprovalItems((current) => {
+      const rest = current.filter((key) => !keys.includes(key));
+      return checked ? [...rest, ...keys] : rest;
+    });
+  };
+
   const save = async () => {
     if (!editing) return;
     setSaving(true);
@@ -125,10 +157,17 @@ export function AdminPermissionsPage() {
       const updated = await api.updateUserPermission(editing.id, {
         permissions: draftPermissions,
         union_id: draftUnionId.trim(),
+        approval_enabled: draftApprovalEnabled,
+        approval_scope: draftApprovalScope,
+        approval_items:
+          draftApprovalScope === "all" ? [] : draftApprovalItems,
       });
       setItems((current) => current.map((item) => (item.id === updated.id ? updated : item)));
       setEditing(updated);
       setDraftPermissions(updated.permissions);
+      setDraftApprovalEnabled(updated.approval_enabled ?? true);
+      setDraftApprovalScope(updated.approval_scope ?? "all");
+      setDraftApprovalItems(updated.approval_items ?? []);
       setDraftUnionId(updated.union_id);
       message.success("权限已保存，用户刷新页面或重新登录后生效");
     } catch (caught) {
@@ -184,7 +223,7 @@ export function AdminPermissionsPage() {
       ),
     },
     {
-      title: "已开通子模块",
+      title: "已开通功能",
       key: "permissions",
       render: (_, record) =>
         record.permissions.length ? (
@@ -198,6 +237,23 @@ export function AdminPermissionsPage() {
         ) : (
           <Tag color="default" bordered={false}>未开通</Tag>
         ),
+    },
+    {
+      title: "审批权限",
+      key: "approval",
+      width: 150,
+      render: (_, record) => {
+        if (!record.approval_enabled) {
+          return <Tag color="default" bordered={false}>未开通</Tag>;
+        }
+        return record.approval_scope === "all" ? (
+          <Tag color="green" bordered={false}>全部审批</Tag>
+        ) : (
+          <Tag color="blue" bordered={false}>
+            {record.approval_items.length} 项
+          </Tag>
+        );
+      },
     },
     {
       title: "最近更新",
@@ -223,7 +279,7 @@ export function AdminPermissionsPage() {
       <PageHeader
         eyebrow="ACCESS CONTROL"
         title="人员权限管理"
-        description="按人员配置可访问的子模块。权限保存在公司 mmdy_db 的 oa_user_permission 表中，后续接入飞书鉴权时通过 union_id 匹配人员。"
+        description="按人员配置功能权限和审批权限。功能权限保存在 mmdy_db 的 oa_user_permission 表，审批权限按审批项单独配置。"
         actions={
           <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
             刷新
@@ -296,7 +352,7 @@ export function AdminPermissionsPage() {
       <Drawer
         open={!!editing}
         onClose={closeEditor}
-        width={560}
+        width={660}
         title="配置人员权限"
         className="permission-drawer"
       >
@@ -336,7 +392,7 @@ export function AdminPermissionsPage() {
 
             <div className="permission-editor-section">
               <div className="permission-section-head">
-                <strong>子模块权限</strong>
+                <strong>功能权限</strong>
                 <span>已勾选 {draftPermissions.length} / {modules.length} 项</span>
               </div>
               {groups.map((group) => {
@@ -381,6 +437,98 @@ export function AdminPermissionsPage() {
                   </div>
                 );
               })}
+            </div>
+
+            <div className="permission-editor-section">
+              <div className="permission-section-head">
+                <strong>审批权限</strong>
+                <span>控制员工可发起的审批项</span>
+              </div>
+              <div className="permission-approval-toggle">
+                <div>
+                  <strong>启用审批</strong>
+                  <span>关闭后不能发起任何审批</span>
+                </div>
+                <Switch
+                  checked={draftApprovalEnabled}
+                  onChange={setDraftApprovalEnabled}
+                />
+              </div>
+              {draftApprovalEnabled && (
+                <>
+                  <label className="permission-approval-all">
+                    <Checkbox
+                      checked={draftApprovalScope === "all"}
+                      onChange={(event) =>
+                        setDraftApprovalScope(
+                          event.target.checked ? "all" : "custom",
+                        )
+                      }
+                    >
+                      全部审批可用
+                    </Checkbox>
+                    <span>开启后自动包含后续新增的审批项</span>
+                  </label>
+                  {draftApprovalScope === "custom" &&
+                    approvalGroups.map((group) => {
+                      const keys = group.items.map((item) => item.key);
+                      const selectedCount = keys.filter((key) =>
+                        draftApprovalItems.includes(key),
+                      ).length;
+                      const allSelected =
+                        keys.length > 0 && selectedCount === keys.length;
+                      const partiallySelected =
+                        selectedCount > 0 && !allSelected;
+                      return (
+                        <div className="permission-module-group" key={group.category}>
+                          <div className="permission-group-head">
+                            <div className="permission-group-title">
+                              <span className="permission-group-name">
+                                {group.category}
+                              </span>
+                              <span className="permission-group-count">
+                                已选 {selectedCount}/{keys.length}
+                              </span>
+                            </div>
+                            <Checkbox
+                              checked={allSelected}
+                              indeterminate={partiallySelected}
+                              disabled={!keys.length}
+                              onChange={(event) =>
+                                toggleApprovalGroup(group, event.target.checked)
+                              }
+                            >
+                              全选
+                            </Checkbox>
+                          </div>
+                          {group.items.length ? (
+                            group.items.map((item) => {
+                              const checked = draftApprovalItems.includes(
+                                item.key,
+                              );
+                              return (
+                                <label
+                                  key={item.key}
+                                  className={`permission-option ${checked ? "checked" : ""}`}
+                                >
+                                  <Checkbox
+                                    checked={checked}
+                                    onChange={() => toggleApprovalItem(item.key)}
+                                  />
+                                  <div>
+                                    <strong>{item.name}</strong>
+                                  </div>
+                                </label>
+                              );
+                            })
+                          ) : (
+                            <p className="muted-text">该分类暂无审批项</p>
+                          )}
+                        </div>
+                      );
+                    })}
+                </>
+              )}
             </div>
 
             <Alert

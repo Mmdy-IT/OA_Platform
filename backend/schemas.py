@@ -13,6 +13,16 @@ from .richtext import (
     extract_placeholders,
 )
 
+APPROVAL_CATEGORIES = (
+    "采购与供应链",
+    "财务与资金",
+    "合同及用章",
+    "产品信息与设计",
+    "账号与权限",
+    "人事与绩效",
+    "行政与资产",
+)
+
 
 class NewTableRow(BaseModel):
     id: str = Field(min_length=1, max_length=80)
@@ -217,6 +227,29 @@ class ApprovalFlowPayload(BaseModel):
         return self
 
 
+class ApprovalCatalogPayload(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    category: str = Field(min_length=1, max_length=40)
+    description: str = Field(default="", max_length=500)
+    status: Literal["active", "disabled"] = "active"
+    sort_order: int = Field(default=0, ge=0, le=100000)
+
+    @model_validator(mode="after")
+    def validate_category(self):
+        self.name = self.name.strip()
+        self.category = self.category.strip()
+        self.description = self.description.strip()
+        if self.category not in APPROVAL_CATEGORIES:
+            raise ValueError("审批分类不正确")
+        return self
+
+
+class ApprovalAccessPayload(BaseModel):
+    can_use: bool = True
+    item_scope: Literal["all", "custom"] | None = None
+    approval_items: list[str] | None = Field(default=None, max_length=500)
+
+
 class ContractUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     field_values: dict[str, Any] | None = None
@@ -243,6 +276,9 @@ class ReviewRequest(BaseModel):
 class PermissionUpdate(BaseModel):
     permissions: list[str] = Field(default_factory=list, max_length=20)
     union_id: str = Field(default="", max_length=64)
+    approval_enabled: bool | None = None
+    approval_scope: Literal["all", "custom"] | None = None
+    approval_items: list[str] | None = Field(default=None, max_length=500)
 
     @field_validator("union_id")
     @classmethod
@@ -251,8 +287,18 @@ class PermissionUpdate(BaseModel):
 
 
 class PermissionRequestCreate(BaseModel):
-    permissions: list[str] = Field(min_length=1, max_length=20)
+    request_type: Literal["function", "approval"] = "function"
+    permissions: list[str] = Field(default_factory=list, max_length=20)
+    approval_items: list[str] = Field(default_factory=list, max_length=500)
     reason: str = Field(min_length=1, max_length=1000)
+
+    @model_validator(mode="after")
+    def validate_items(self):
+        if self.request_type == "function" and not self.permissions:
+            raise ValueError("请至少选择一个功能权限")
+        if self.request_type == "approval" and not self.approval_items:
+            raise ValueError("请至少选择一个审批权限")
+        return self
 
     @field_validator("reason")
     @classmethod

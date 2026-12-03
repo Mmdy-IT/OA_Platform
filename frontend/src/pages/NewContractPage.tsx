@@ -13,6 +13,7 @@ import { api, ApiError } from "../api";
 import { ContractComposer } from "../components/ContractComposer";
 import { PageHeader } from "../components/PageHeader";
 import type { BundleRequirement, ContractTableAdjustments, Template } from "../types";
+import { isUniversalCategory } from "../utils";
 
 const CATEGORY_TONES: Record<string, string> = {
   采购类: "teal",
@@ -42,7 +43,7 @@ export function NewContractPage() {
       .then((result) => {
         if (!active) return;
         const selectableTemplates = result.items.filter(
-          (item) => item.category !== "通用类",
+          (item) => !isUniversalCategory(item.category),
         );
         setTemplates(selectableTemplates);
         const requested = Number(searchParams.get("template"));

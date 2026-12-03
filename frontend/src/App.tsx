@@ -11,7 +11,11 @@ import {
 } from "./auth";
 import { AppLayout } from "./components/AppLayout";
 import { AdminPermissionsPage } from "./pages/AdminPermissionsPage";
+import { ApprovalCatalogPage } from "./pages/ApprovalCatalogPage";
+import { ApprovalCenterPage } from "./pages/ApprovalCenterPage";
+import { ApprovalDataPage } from "./pages/ApprovalDataPage";
 import { ApprovalFlowsPage } from "./pages/ApprovalFlowsPage";
+import { ApprovalLaunchPage } from "./pages/ApprovalLaunchPage";
 import { BundleRulesPage } from "./pages/BundleRulesPage";
 import { ContractDetailPage } from "./pages/ContractDetailPage";
 import { ContractOverviewPage } from "./pages/ContractOverviewPage";
@@ -26,7 +30,6 @@ import { NotFoundPage } from "./pages/NotFoundPage";
 import { PartyDirectoryPage } from "./pages/PartyDirectoryPage";
 import { PermissionRequestPage } from "./pages/PermissionRequestPage";
 import { ProcurementPage } from "./pages/ProcurementPage";
-import { ReviewInboxPage } from "./pages/ReviewInboxPage";
 import { TemplateEditorPage } from "./pages/TemplateEditorPage";
 import { TemplatesPage } from "./pages/TemplatesPage";
 import { MobileContractDetailPage } from "./mobile/MobileContractDetailPage";
@@ -36,6 +39,7 @@ import { MobileHomePage } from "./mobile/MobileHomePage";
 import { MobileLayout } from "./mobile/MobileLayout";
 import { MobileMyPage } from "./mobile/MobileMyPage";
 import { MobileAdminPermissionsPage } from "./mobile/MobileAdminPermissionsPage";
+import { MobileApprovalsPage } from "./mobile/MobileApprovalsPage";
 import { MobilePartyPage } from "./mobile/MobilePartyPage";
 import { MobilePermissionRequestPage } from "./mobile/MobilePermissionRequestPage";
 import { MobileProcurementPage } from "./mobile/MobileProcurementPage";
@@ -176,6 +180,33 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="/approvals"
+                  element={<Navigate to="/approvals/launch" replace />}
+                />
+                <Route path="/approvals/launch" element={<ApprovalLaunchPage />} />
+                <Route path="/approvals/center" element={<ApprovalCenterPage />} />
+                <Route
+                  path="/approvals/flows"
+                  element={
+                    <RequirePermission permissions={["approval_flows", "templates"]}>
+                      <ApprovalFlowsPage />
+                    </RequirePermission>
+                  }
+                />
+                <Route path="/approvals/data" element={<ApprovalDataPage />} />
+                <Route
+                  path="/approvals/catalog"
+                  element={
+                    <RequireRole roles={["admin"]}>
+                      <ApprovalCatalogPage />
+                    </RequireRole>
+                  }
+                />
+                <Route
+                  path="/approvals/access"
+                  element={<Navigate to="/admin/permissions" replace />}
+                />
+                <Route
                   path="/contracts/new"
                   element={
                     <RequirePermission permissions={["contracts"]}>
@@ -201,11 +232,7 @@ export default function App() {
                 />
                 <Route
                   path="/reviews"
-                  element={
-                    <RequirePermission permissions={["reviews"]}>
-                      <ReviewInboxPage />
-                    </RequirePermission>
-                  }
+                  element={<Navigate to="/approvals/center" replace />}
                 />
                 <Route
                   path="/party-a"
@@ -233,11 +260,7 @@ export default function App() {
                 />
                 <Route
                   path="/approval-flows"
-                  element={
-                    <RequirePermission permissions={["approval_flows", "templates"]}>
-                      <ApprovalFlowsPage />
-                    </RequirePermission>
-                  }
+                  element={<Navigate to="/approvals/flows" replace />}
                 />
                 <Route
                   path="/templates/new"
@@ -290,6 +313,14 @@ export default function App() {
                     element={
                       <RequirePermission permissions={["dashboard"]}>
                         <MobileHomePage />
+                      </RequirePermission>
+                    }
+                  />
+                  <Route
+                    path="/approvals"
+                    element={
+                      <RequirePermission permissions={["contracts", "reviews"]}>
+                        <MobileApprovalsPage />
                       </RequirePermission>
                     }
                   />

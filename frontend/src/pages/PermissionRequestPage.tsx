@@ -8,8 +8,10 @@ import {
   Alert,
   Button,
   Checkbox,
+  Empty,
   Input,
   Modal,
+  Segmented,
   Table,
   Tag,
   message,
@@ -20,6 +22,7 @@ import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { PageHeader } from "../components/PageHeader";
 import type {
+  ApprovalItemGroup,
   PermissionKey,
   PermissionModule,
   PermissionRequestRecord,
@@ -35,13 +38,23 @@ const STATUS_META: Record<
   rejected: { label: "已驳回", color: "error" },
 };
 
+type RequestType = "function" | "approval";
+
 export function PermissionRequestPage() {
   const { user } = useAuth();
   const [items, setItems] = useState<PermissionRequestRecord[]>([]);
   const [modules, setModules] = useState<PermissionModule[]>([]);
+  const [approvalGroups, setApprovalGroups] = useState<ApprovalItemGroup[]>([]);
+  const [approvalAccess, setApprovalAccess] = useState<{
+    can_use: boolean;
+    item_scope: "all" | "custom";
+    items: string[];
+  }>({ can_use: true, item_scope: "all", items: [] });
   const [canApprove, setCanApprove] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [requestType, setRequestType] = useState<RequestType>("function");
   const [selected, setSelected] = useState<PermissionKey[]>([]);
+  const [selectedApprovalItems, setSelectedApprovalItems] = useState<string[]>([]);
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [reviewing, setReviewing] = useState<{
@@ -57,9 +70,13 @@ export function PermissionRequestPage() {
       const result = await api.permissionRequests();
       setItems(result.items);
       setModules(result.modules);
+      setApprovalGroups(result.approval_groups);
+      setApprovalAccess(result.my_approval_access);
       setCanApprove(result.can_approve);
     } catch (caught) {
-      message.error(caught instanceof ApiError ? caught.message : "权限申请加载失败");
+      message.error(
+        caught instanceof ApiError ? caught.message : "权限申请加载失败",
+      );
     } finally {
       setLoading(false);
     }
@@ -84,12 +101,36 @@ export function PermissionRequestPage() {
     () => new Map(modules.map((module) => [module.key, module])),
     [modules],
   );
-  const granted = useMemo(() => new Set(user?.permissions || []), [user?.permissions]);
+  const approvalItemsByKey = useMemo(
+    () =>
+      new Map(
+        approvalGroups.flatMap((group) =>
+          group.items.map((item) => [item.key, item.name]),
+        ),
+      ),
+    [approvalGroups],
+  );
+  const granted = useMemo(
+    () => new Set(user?.permissions || []),
+    [user?.permissions],
+  );
+  const requestableApprovalGroups = useMemo(() => {
+    if (approvalAccess.item_scope === "all") return [];
+    const grantedApprovals = new Set(approvalAccess.items);
+    return approvalGroups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => !grantedApprovals.has(item.key)),
+      }))
+      .filter((group) => group.items.length);
+  }, [approvalAccess, approvalGroups]);
 
   const togglePermission = (key: PermissionKey) => {
     if (granted.has(key)) return;
     setSelected((current) =>
-      current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
+      current.includes(key)
+        ? current.filter((item) => item !== key)
+        : [...current, key],
     );
   };
 
@@ -103,9 +144,29 @@ export function PermissionRequestPage() {
     });
   };
 
+  const toggleApprovalItem = (key: string) => {
+    setSelectedApprovalItems((current) =>
+      current.includes(key)
+        ? current.filter((item) => item !== key)
+        : [...current, key],
+    );
+  };
+
+  const toggleApprovalGroup = (group: ApprovalItemGroup, checked: boolean) => {
+    const keys = group.items.map((item) => item.key);
+    setSelectedApprovalItems((current) => {
+      const rest = current.filter((key) => !keys.includes(key));
+      return checked ? [...rest, ...keys] : rest;
+    });
+  };
+
   const submit = async () => {
-    if (!selected.length) {
-      message.warning("请至少选择一个需要开通的权限");
+    if (requestType === "function" && !selected.length) {
+      message.warning("请至少选择一个需要开通的功能权限");
+      return;
+    }
+    if (requestType === "approval" && !selectedApprovalItems.length) {
+      message.warning("请至少选择一个需要开通的审批权限");
       return;
     }
     if (!reason.trim()) {
@@ -115,15 +176,21 @@ export function PermissionRequestPage() {
     setSubmitting(true);
     try {
       await api.createPermissionRequest({
-        permissions: selected,
+        request_type: requestType,
+        permissions: requestType === "function" ? selected : [],
+        approval_items:
+          requestType === "approval" ? selectedApprovalItems : [],
         reason: reason.trim(),
       });
       message.success("权限申请已提交，请等待系统管理员审批");
       setSelected([]);
+      setSelectedApprovalItems([]);
       setReason("");
       await load();
     } catch (caught) {
-      message.error(caught instanceof ApiError ? caught.message : "权限申请提交失败");
+      message.error(
+        caught instanceof ApiError ? caught.message : "权限申请提交失败",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -137,7 +204,9 @@ export function PermissionRequestPage() {
         decision: reviewing.decision,
         comment: reviewComment.trim(),
       });
-      message.success(reviewing.decision === "approve" ? "申请已通过并开通权限" : "申请已驳回");
+      message.success(
+        reviewing.decision === "approve" ? "申请已通过并开通权限" : "申请已驳回",
+      );
       setReviewing(null);
       setReviewComment("");
       await load();
@@ -148,11 +217,20 @@ export function PermissionRequestPage() {
     }
   };
 
+  const requestedLabels = (record: PermissionRequestRecord) =>
+    record.request_type === "approval"
+      ? record.approval_items.map(
+          (key) => approvalItemsByKey.get(key) || key,
+        )
+      : record.permissions
+          .filter((key) => key !== "dashboard")
+          .map((key) => modulesByKey.get(key)?.label || key);
+
   const columns: ColumnsType<PermissionRequestRecord> = [
     {
       title: "申请人",
       key: "applicant",
-      width: 170,
+      width: 150,
       render: (_, record) => (
         <div>
           <strong>{record.display_name || record.username}</strong>
@@ -161,13 +239,24 @@ export function PermissionRequestPage() {
       ),
     },
     {
+      title: "类型",
+      dataIndex: "request_type",
+      key: "request_type",
+      width: 100,
+      render: (value: PermissionRequestRecord["request_type"]) => (
+        <Tag color={value === "approval" ? "gold" : "blue"} bordered={false}>
+          {value === "approval" ? "审批权限" : "功能权限"}
+        </Tag>
+      ),
+    },
+    {
       title: "申请权限",
       key: "permissions",
       render: (_, record) => (
         <div className="permission-request-tags">
-          {record.permissions.map((key) => (
-            <Tag key={key} bordered={false}>
-              {modulesByKey.get(key)?.label || key}
+          {requestedLabels(record).map((label) => (
+            <Tag key={label} bordered={false}>
+              {label}
             </Tag>
           ))}
         </div>
@@ -177,7 +266,9 @@ export function PermissionRequestPage() {
       title: "开通事由",
       dataIndex: "reason",
       key: "reason",
-      render: (value: string) => <span className="permission-request-reason">{value}</span>,
+      render: (value: string) => (
+        <span className="permission-request-reason">{value}</span>
+      ),
     },
     {
       title: "状态",
@@ -185,19 +276,24 @@ export function PermissionRequestPage() {
       key: "status",
       width: 100,
       render: (status: PermissionRequestRecord["status"]) => (
-        <Tag color={STATUS_META[status].color}>{STATUS_META[status].label}</Tag>
+        <Tag color={STATUS_META[status].color}>
+          {STATUS_META[status].label}
+        </Tag>
       ),
     },
     {
       title: "审批信息",
       key: "review",
-      width: 210,
+      width: 190,
       render: (_, record) =>
         record.status === "pending" ? (
           <span className="muted-text">等待管理员审批</span>
         ) : (
           <div className="permission-request-review">
-            <span>{record.reviewer_name || "管理员"} · {formatDateTime(record.reviewed_at)}</span>
+            <span>
+              {record.reviewer_name || "管理员"} ·{" "}
+              {formatDateTime(record.reviewed_at)}
+            </span>
             {record.review_comment && <small>{record.review_comment}</small>}
           </div>
         ),
@@ -205,9 +301,11 @@ export function PermissionRequestPage() {
     {
       title: "",
       key: "actions",
-      width: 160,
+      width: 150,
       render: (_, record) =>
-        canApprove && record.status === "pending" && record.oa_user_id !== user?.id ? (
+        canApprove &&
+        record.status === "pending" &&
+        record.oa_user_id !== user?.id ? (
           <div className="permission-request-actions">
             <Button
               type="link"
@@ -242,7 +340,7 @@ export function PermissionRequestPage() {
       <PageHeader
         eyebrow="PERMISSION REQUESTS"
         title="权限申请"
-        description="提交需要开通的系统子模块并填写事由，由系统管理员审批后自动开通。"
+        description="功能权限控制可访问的功能入口，审批权限控制可发起的审批项。"
       />
 
       <div className="permission-request-layout">
@@ -254,69 +352,157 @@ export function PermissionRequestPage() {
             </div>
             <FormOutlined />
           </div>
+          <Segmented
+            block
+            value={requestType}
+            onChange={(value) => setRequestType(value as RequestType)}
+            options={[
+              { label: "功能权限", value: "function" },
+              { label: "审批权限", value: "approval" },
+            ]}
+          />
           <Alert
             type="info"
             showIcon
             message="已开通的权限不可重复选择"
-            description="请只勾选当前尚未开通、且因工作需要必须使用的子模块。"
+            description={
+              requestType === "approval"
+                ? "请选择当前尚未开通、且因工作需要必须使用的审批项。"
+                : "请只勾选当前尚未开通、且因工作需要必须使用的功能权限。"
+            }
           />
           <div className="permission-request-module-scroll">
-            {groups.map((group) => {
-            const availableKeys = group.modules
-              .map((module) => module.key)
-              .filter((key) => !granted.has(key));
-            const selectedCount = availableKeys.filter((key) => selected.includes(key)).length;
-            const allSelected = availableKeys.length > 0 && selectedCount === availableKeys.length;
-            const partiallySelected = selectedCount > 0 && !allSelected;
-              return (
-                <div className="permission-module-group" key={group.name}>
-                <div className="permission-group-head">
-                  <div className="permission-group-title">
-                    <span className="permission-group-name">{group.name}</span>
-                    <span className="permission-group-count">
-                      可选 {availableKeys.length} 项
-                    </span>
-                  </div>
-                  <Checkbox
-                    checked={allSelected}
-                    indeterminate={partiallySelected}
-                    disabled={!availableKeys.length}
-                    onChange={(event) => toggleGroup(group.modules, event.target.checked)}
-                  >
-                    全选
-                  </Checkbox>
-                </div>
-                {group.modules.map((module) => {
-                  const alreadyGranted = granted.has(module.key);
-                  const checked = selected.includes(module.key);
-                  return (
-                    <label
-                      key={module.key}
-                      className={`permission-option ${checked ? "checked" : ""} ${alreadyGranted ? "disabled" : ""}`}
-                    >
-                      <Checkbox
-                        checked={alreadyGranted || checked}
-                        disabled={alreadyGranted}
-                        onChange={() => togglePermission(module.key)}
-                      />
-                      <div>
-                        <strong>{module.label}</strong>
-                        <span>
-                          {alreadyGranted
-                              ? "已开通"
-                              : module.description}
+            {requestType === "function" ? (
+              groups.map((group) => {
+                const availableKeys = group.modules
+                  .map((module) => module.key)
+                  .filter((key) => !granted.has(key));
+                const selectedCount = availableKeys.filter((key) =>
+                  selected.includes(key),
+                ).length;
+                const allSelected =
+                  availableKeys.length > 0 &&
+                  selectedCount === availableKeys.length;
+                const partiallySelected =
+                  selectedCount > 0 && !allSelected;
+                return (
+                  <div className="permission-module-group" key={group.name}>
+                    <div className="permission-group-head">
+                      <div className="permission-group-title">
+                        <span className="permission-group-name">
+                          {group.name}
+                        </span>
+                        <span className="permission-group-count">
+                          可选 {availableKeys.length} 项
                         </span>
                       </div>
-                    </label>
-                  );
-                })}
-                </div>
-              );
-            })}
+                      <Checkbox
+                        checked={allSelected}
+                        indeterminate={partiallySelected}
+                        disabled={!availableKeys.length}
+                        onChange={(event) =>
+                          toggleGroup(group.modules, event.target.checked)
+                        }
+                      >
+                        全选
+                      </Checkbox>
+                    </div>
+                    {group.modules.map((module) => {
+                      const alreadyGranted = granted.has(module.key);
+                      const checked = selected.includes(module.key);
+                      return (
+                        <label
+                          key={module.key}
+                          className={`permission-option ${checked ? "checked" : ""} ${alreadyGranted ? "disabled" : ""}`}
+                        >
+                          <Checkbox
+                            checked={alreadyGranted || checked}
+                            disabled={alreadyGranted}
+                            onChange={() => togglePermission(module.key)}
+                          />
+                          <div>
+                            <strong>{module.label}</strong>
+                            <span>
+                              {alreadyGranted
+                                ? "已开通"
+                                : module.description}
+                            </span>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                );
+              })
+            ) : requestableApprovalGroups.length ? (
+              requestableApprovalGroups.map((group) => {
+                const keys = group.items.map((item) => item.key);
+                const selectedCount = keys.filter((key) =>
+                  selectedApprovalItems.includes(key),
+                ).length;
+                const allSelected =
+                  keys.length > 0 && selectedCount === keys.length;
+                const partiallySelected =
+                  selectedCount > 0 && !allSelected;
+                return (
+                  <div className="permission-module-group" key={group.category}>
+                    <div className="permission-group-head">
+                      <div className="permission-group-title">
+                        <span className="permission-group-name">
+                          {group.category}
+                        </span>
+                        <span className="permission-group-count">
+                          可选 {keys.length} 项
+                        </span>
+                      </div>
+                      <Checkbox
+                        checked={allSelected}
+                        indeterminate={partiallySelected}
+                        onChange={(event) =>
+                          toggleApprovalGroup(group, event.target.checked)
+                        }
+                      >
+                        全选
+                      </Checkbox>
+                    </div>
+                    {group.items.map((item) => {
+                      const checked = selectedApprovalItems.includes(item.key);
+                      return (
+                        <label
+                          key={item.key}
+                          className={`permission-option ${checked ? "checked" : ""}`}
+                        >
+                          <Checkbox
+                            checked={checked}
+                            onChange={() => toggleApprovalItem(item.key)}
+                          />
+                          <div>
+                            <strong>{item.name}</strong>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                );
+              })
+            ) : (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  !approvalAccess.can_use
+                    ? "审批功能未开通，请联系系统管理员"
+                    : approvalAccess.item_scope === "all"
+                      ? "当前已拥有全部审批权限"
+                      : "暂无可申请的审批权限"
+                }
+              />
+            )}
           </div>
           <div className="permission-editor-section">
             <div className="permission-section-head">
-              <strong>开通事由 <em>*</em></strong>
+              <strong>
+                开通事由 <em>*</em>
+              </strong>
               <span>{reason.length}/1000</span>
             </div>
             <Input.TextArea
@@ -356,7 +542,7 @@ export function PermissionRequestPage() {
             columns={columns}
             dataSource={items}
             pagination={{ pageSize: 10, showSizeChanger: false }}
-            scroll={{ x: 980, y: "calc(100vh - 390px)" }}
+            scroll={{ x: 1050, y: "calc(100vh - 390px)" }}
             locale={{ emptyText: "暂无权限申请" }}
           />
         </div>
@@ -364,8 +550,14 @@ export function PermissionRequestPage() {
 
       <Modal
         open={!!reviewing}
-        title={reviewing?.decision === "approve" ? "确认通过权限申请？" : "驳回权限申请？"}
-        okText={reviewing?.decision === "approve" ? "确认通过并开通" : "确认驳回"}
+        title={
+          reviewing?.decision === "approve"
+            ? "确认通过权限申请？"
+            : "驳回权限申请？"
+        }
+        okText={
+          reviewing?.decision === "approve" ? "确认通过并开通" : "确认驳回"
+        }
         cancelText="取消"
         okButtonProps={{ danger: reviewing?.decision === "reject" }}
         confirmLoading={reviewSaving}
@@ -379,11 +571,11 @@ export function PermissionRequestPage() {
         {reviewing && (
           <div className="permission-review-modal">
             <p>
-              <strong>{reviewing.record.display_name || reviewing.record.username}</strong>
+              <strong>
+                {reviewing.record.display_name || reviewing.record.username}
+              </strong>
               {" 申请开通："}
-              {reviewing.record.permissions
-                .map((key) => modulesByKey.get(key)?.label || key)
-                .join("、")}
+              {requestedLabels(reviewing.record).join("、")}
             </p>
             <p className="muted-text">事由：{reviewing.record.reason}</p>
             <Input.TextArea

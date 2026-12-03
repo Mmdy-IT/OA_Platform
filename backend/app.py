@@ -56,6 +56,9 @@ from .schemas import (
     ContractCreate,
     ContractUpdate,
     ApprovalFlowPayload,
+    ApprovalCatalogPayload,
+    ApprovalAccessPayload,
+    APPROVAL_CATEGORIES,
     BundleRulePayload,
     LoginRequest,
     PartyCreate,
@@ -323,6 +326,8 @@ def _contract_summary(row) -> dict:
         "status",
         "creator_id",
         "creator_name",
+        "reviewer_id",
+        "reviewer_name",
         "created_at",
         "updated_at",
         "submitted_at",
@@ -330,6 +335,17 @@ def _contract_summary(row) -> dict:
         "review_comment",
     )
     data = {key: row[key] for key in keys}
+    if "creator_department" in row.keys():
+        data["creator_department"] = str(row["creator_department"] or "")
+    if "flow_current_handler" in row.keys() or "current_handler" in row.keys():
+        flow_handler = (
+            str(row["flow_current_handler"] or "")
+            if "flow_current_handler" in row.keys()
+            else ""
+        )
+        data["current_handler"] = flow_handler or (
+            "法务" if data.get("status") == "pending" else ""
+        )
     if data.get("template_category") == "通用类" and data.get("bundle_id"):
         data["contract_no"] = ""
     return data
@@ -1296,7 +1312,7 @@ def warehouses(_user: dict = Depends(require_permission("contracts", "templates"
 def list_templates(
     q: str = "",
     template_status: str = Query(default="", alias="status"),
-    user: dict = Depends(require_permission("contracts", "templates")),
+    user: dict = Depends(get_current_user),
 ):
     clauses = []
     params: list = []
@@ -1419,6 +1435,349 @@ def disable_approval_flow(
         return approval_flows.disable_flow(flow_id)
     except approval_flows.ApprovalFlowError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+def _approval_catalog_dict(row) -> dict:
+    return {
+        "id": int(row["id"]),
+        "name": str(row["name"]),
+        "category": str(row["category"]),
+        "description": str(row["description"] or ""),
+        "status": str(row["status"]),
+        "sort_order": int(row["sort_order"] or 0),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _approval_item_groups(conn) -> list[dict]:
+    catalog_rows = conn.execute(
+        """
+        SELECT id, name, category
+          FROM oa_approval_catalog
+         WHERE status = 'active'
+         ORDER BY sort_order ASC, id ASC
+        """
+    ).fetchall()
+    template_rows = conn.execute(
+        """
+        SELECT id, name
+          FROM templates
+         WHERE status = 'active' AND category <> '通用类'
+         ORDER BY id ASC
+        """
+    ).fetchall()
+    catalog_by_category: dict[str, list[dict]] = {}
+    for row in catalog_rows:
+        catalog_by_category.setdefault(str(row["category"]), []).append(
+            {
+                "key": f"catalog:{int(row['id'])}",
+                "name": str(row["name"]),
+                "item_type": "catalog",
+                "item_id": int(row["id"]),
+            }
+        )
+    template_items = [
+        {
+            "key": f"template:{int(row['id'])}",
+            "name": str(row["name"]),
+            "item_type": "template",
+            "item_id": int(row["id"]),
+        }
+        for row in template_rows
+    ]
+    groups = []
+    for category in APPROVAL_CATEGORIES:
+        items = list(catalog_by_category.get(category, []))
+        if category == "合同及用章":
+            items = [*template_items, *items]
+        groups.append({"category": category, "items": items})
+    return groups
+
+
+def _approval_access_map(conn) -> dict[int, dict]:
+    records: dict[int, dict] = {}
+    for row in conn.execute(
+        "SELECT oa_user_id, can_use, item_scope FROM oa_approval_access"
+    ).fetchall():
+        records[int(row["oa_user_id"])] = {
+            "approval_enabled": bool(row["can_use"]),
+            "approval_scope": str(row["item_scope"] or "all"),
+            "approval_items": [],
+        }
+    for row in conn.execute(
+        "SELECT oa_user_id, item_type, item_id FROM oa_approval_item_access"
+    ).fetchall():
+        user_id = int(row["oa_user_id"])
+        record = records.setdefault(
+            user_id,
+            {
+                "approval_enabled": True,
+                "approval_scope": "custom",
+                "approval_items": [],
+            },
+        )
+        record["approval_items"].append(
+            f"{row['item_type']}:{int(row['item_id'])}"
+        )
+    for record in records.values():
+        record["approval_items"].sort()
+    return records
+
+
+def _approval_access_for_user(conn, oa_user_id: int) -> dict:
+    return _approval_access_map(conn).get(
+        int(oa_user_id),
+        {"approval_enabled": True, "approval_scope": "all", "approval_items": []},
+    )
+
+
+def _save_approval_access(
+    conn,
+    oa_user_id: int,
+    *,
+    enabled: bool,
+    scope: str,
+    item_keys: list[str],
+    valid_keys: set[str],
+) -> dict:
+    scope = scope if scope in {"all", "custom"} else "all"
+    normalized = sorted({str(key).strip() for key in item_keys if str(key).strip()})
+    if scope == "all":
+        normalized = []
+    else:
+        unknown = sorted(set(normalized) - valid_keys)
+        if unknown:
+            raise HTTPException(status_code=422, detail="审批权限项不正确")
+    conn.execute(
+        """
+        INSERT INTO oa_approval_access(oa_user_id, can_use, item_scope, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(oa_user_id) DO UPDATE SET
+            can_use = excluded.can_use,
+            item_scope = excluded.item_scope,
+            updated_at = excluded.updated_at
+        """,
+        (oa_user_id, 1 if enabled else 0, scope, utcnow()),
+    )
+    conn.execute(
+        "DELETE FROM oa_approval_item_access WHERE oa_user_id = ?",
+        (oa_user_id,),
+    )
+    if scope == "custom":
+        for key in normalized:
+            item_type, raw_id = key.split(":", 1)
+            conn.execute(
+                """
+                INSERT INTO oa_approval_item_access(oa_user_id, item_type, item_id)
+                VALUES (?, ?, ?)
+                """,
+                (oa_user_id, item_type, int(raw_id)),
+            )
+    return {
+        "approval_enabled": enabled,
+        "approval_scope": scope,
+        "approval_items": normalized,
+    }
+
+
+def _grant_approval_items(conn, oa_user_id: int, item_keys: list[str]) -> None:
+    existing = _approval_access_for_user(conn, oa_user_id)
+    scope = str(existing["approval_scope"])
+    current_items = set(existing["approval_items"])
+    current_items.update(item_keys)
+    _save_approval_access(
+        conn,
+        oa_user_id,
+        enabled=True,
+        scope="all" if scope == "all" else "custom",
+        item_keys=sorted(current_items),
+        valid_keys=set(current_items),
+    )
+
+
+@app.get("/api/approval-catalog")
+def list_approval_catalog(
+    scope: str = "active",
+    user: dict = Depends(get_current_user),
+):
+    if scope == "all" and user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="仅管理员可查看全部审批目录")
+    with db_cursor() as conn:
+        where = "" if scope == "all" else "WHERE status = 'active'"
+        rows = conn.execute(
+            f"""
+            SELECT * FROM oa_approval_catalog
+             {where}
+             ORDER BY sort_order ASC, id ASC
+            """
+        ).fetchall()
+    return {
+        "categories": list(APPROVAL_CATEGORIES),
+        "items": [_approval_catalog_dict(row) for row in rows],
+    }
+
+
+@app.post("/api/approval-catalog", status_code=status.HTTP_201_CREATED)
+def create_approval_catalog(
+    payload: ApprovalCatalogPayload,
+    user: dict = Depends(require_roles("admin")),
+):
+    now = utcnow()
+    with db_cursor(commit=True) as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO oa_approval_catalog(
+                name, category, description, status, sort_order,
+                created_by, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                payload.name,
+                payload.category,
+                payload.description,
+                payload.status,
+                payload.sort_order,
+                user["id"],
+                now,
+                now,
+            ),
+        )
+        row = conn.execute(
+            "SELECT * FROM oa_approval_catalog WHERE id = ?", (cursor.lastrowid,)
+        ).fetchone()
+    return _approval_catalog_dict(row)
+
+
+@app.put("/api/approval-catalog/{item_id}")
+def update_approval_catalog(
+    item_id: int,
+    payload: ApprovalCatalogPayload,
+    _user: dict = Depends(require_roles("admin")),
+):
+    with db_cursor(commit=True) as conn:
+        existing = conn.execute(
+            "SELECT id FROM oa_approval_catalog WHERE id = ?", (item_id,)
+        ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="审批不存在")
+        conn.execute(
+            """
+            UPDATE oa_approval_catalog
+               SET name = ?, category = ?, description = ?, status = ?,
+                   sort_order = ?, updated_at = ?
+             WHERE id = ?
+            """,
+            (
+                payload.name,
+                payload.category,
+                payload.description,
+                payload.status,
+                payload.sort_order,
+                utcnow(),
+                item_id,
+            ),
+        )
+        row = conn.execute(
+            "SELECT * FROM oa_approval_catalog WHERE id = ?", (item_id,)
+        ).fetchone()
+    return _approval_catalog_dict(row)
+
+
+@app.delete("/api/approval-catalog/{item_id}")
+def delete_approval_catalog(
+    item_id: int,
+    _user: dict = Depends(require_roles("admin")),
+):
+    with db_cursor(commit=True) as conn:
+        existing = conn.execute(
+            "SELECT id FROM oa_approval_catalog WHERE id = ?", (item_id,)
+        ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="审批不存在")
+        conn.execute("DELETE FROM oa_approval_catalog WHERE id = ?", (item_id,))
+    return {"ok": True}
+
+
+@app.get("/api/approval-access")
+def list_approval_access(_user: dict = Depends(require_roles("admin"))):
+    try:
+        users = user_permissions.list_approval_flow_users()
+    except user_permissions.UserPermissionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    with db_cursor() as conn:
+        access = _approval_access_map(conn)
+    return {
+        "items": [
+            {
+                **item,
+                **access.get(
+                    int(item["id"]),
+                    {
+                        "approval_enabled": True,
+                        "approval_scope": "all",
+                        "approval_items": [],
+                    },
+                ),
+            }
+            for item in users
+        ]
+    }
+
+
+@app.put("/api/approval-access/{oa_user_id}")
+def update_approval_access(
+    oa_user_id: int,
+    payload: ApprovalAccessPayload,
+    _user: dict = Depends(require_roles("admin")),
+):
+    with db_cursor(commit=True) as conn:
+        existing = _approval_access_for_user(conn, oa_user_id)
+        valid_keys = {
+            item["key"]
+            for group in _approval_item_groups(conn)
+            for item in group["items"]
+        }
+        access = _save_approval_access(
+            conn,
+            oa_user_id,
+            enabled=payload.can_use,
+            scope=payload.item_scope or str(existing["approval_scope"]),
+            item_keys=(
+                payload.approval_items
+                if payload.approval_items is not None
+                else list(existing["approval_items"])
+            ),
+            valid_keys=valid_keys,
+        )
+    return {"ok": True, "can_use": payload.can_use, **access}
+
+
+@app.get("/api/approval-access/me")
+def my_approval_access(user: dict = Depends(get_current_user)):
+    with db_cursor() as conn:
+        access = _approval_access_for_user(conn, user["id"])
+    return {
+        "can_use": bool(access["approval_enabled"]),
+        "item_scope": access["approval_scope"],
+        "items": access["approval_items"],
+    }
+
+
+def _require_approval_access(user: dict, item_key: str | None = None) -> None:
+    with db_cursor() as conn:
+        access = _approval_access_for_user(conn, user["id"])
+    if not bool(access["approval_enabled"]):
+        raise HTTPException(
+            status_code=403,
+            detail="审批使用权未开通，请联系管理员",
+        )
+    if (
+        item_key
+        and access["approval_scope"] == "custom"
+        and item_key not in set(access["approval_items"])
+    ):
+        raise HTTPException(status_code=403, detail="该审批项未开通，请联系管理员")
 
 
 @app.post("/api/templates/import")
@@ -1586,13 +1945,17 @@ def list_contracts(
     contract_status: str = Query(default="", alias="status"),
     template_id: int | None = None,
     scope: str = "mine",
-    user: dict = Depends(require_permission("contracts", "reviews")),
+    user: dict = Depends(get_current_user),
 ):
     clauses = []
     params: list = []
     if scope == "all":
-        if "reviews" not in set(user.get("permissions") or []):
+        if user.get("role") != "admin" and "reviews" not in set(
+            user.get("permissions") or []
+        ):
             raise HTTPException(status_code=403, detail="没有权限查看全部合同")
+        clauses.append("(status <> 'draft' OR creator_id = ?)")
+        params.append(user["id"])
     else:
         clauses.append("creator_id = ?")
         params.append(user["id"])
@@ -1630,7 +1993,25 @@ def list_contracts(
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
     with db_cursor() as conn:
         rows = conn.execute(
-            f"SELECT * FROM contracts {where} ORDER BY updated_at DESC LIMIT 300",
+            f"""
+            SELECT contracts.*,
+                   users.department AS creator_department,
+                   (
+                     SELECT GROUP_CONCAT(DISTINCT t.approver_name)
+                       FROM contract_approvals ca
+                       JOIN contract_approval_tasks t
+                         ON t.approval_id = ca.id
+                        AND t.node_key = ca.current_node_key
+                        AND t.status = 'pending'
+                      WHERE ca.contract_id = contracts.id
+                        AND ca.status = 'pending'
+                   ) AS flow_current_handler
+              FROM contracts
+              LEFT JOIN users ON users.id = contracts.creator_id
+              {where}
+             ORDER BY contracts.updated_at DESC
+             LIMIT 300
+            """,
             params,
         ).fetchall()
     return {"items": [_contract_summary(row) for row in rows], "total": len(rows)}
@@ -1998,6 +2379,7 @@ def create_contract(
         ).fetchone()
         if not template_row:
             raise HTTPException(status_code=404, detail="合同模板不存在或已归档")
+        _require_approval_access(user, f"template:{payload.template_id}")
         if template_row["category"] == "通用类":
             raise HTTPException(
                 status_code=422,
@@ -2026,6 +2408,7 @@ def create_contract_bundle(
         ).fetchone()
         if not template_row:
             raise HTTPException(status_code=404, detail="合同模板不存在或已归档")
+        _require_approval_access(user, f"template:{payload.template_id}")
         if template_row["category"] == "通用类":
             raise HTTPException(
                 status_code=422,
@@ -2189,6 +2572,7 @@ def submit_contract(
         row = conn.execute("SELECT * FROM contracts WHERE id = ?", (contract_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="合同不存在")
+        _require_approval_access(user, f"template:{int(row['template_id'])}")
         if row["creator_id"] != user["id"]:
             raise HTTPException(status_code=403, detail="仅合同发起人可以提交审核")
         if row["status"] not in {"draft", "rejected"}:
@@ -2504,7 +2888,26 @@ def list_permission_records(_user: dict = Depends(require_roles("admin"))):
         items = user_permissions.list_user_permissions()
     except user_permissions.UserPermissionError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return {"modules": user_permissions.MODULES, "items": items}
+    with db_cursor() as conn:
+        approval_groups = _approval_item_groups(conn)
+        access = _approval_access_map(conn)
+    for item in items:
+        oa_user_id = item.get("oa_user_id")
+        item.update(
+            access.get(
+                int(oa_user_id) if oa_user_id is not None else -1,
+                {
+                    "approval_enabled": True,
+                    "approval_scope": "all",
+                    "approval_items": [],
+                },
+            )
+        )
+    return {
+        "modules": user_permissions.CONFIGURABLE_MODULES,
+        "items": items,
+        "approval_groups": approval_groups,
+    }
 
 
 @app.get("/api/permission-requests")
@@ -2513,10 +2916,19 @@ def list_permission_requests(user: dict = Depends(get_current_user)):
         items = user_permissions.list_permission_requests(user)
     except user_permissions.UserPermissionError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    with db_cursor() as conn:
+        approval_groups = _approval_item_groups(conn)
+        access = _approval_access_for_user(conn, user["id"])
     return {
         "items": items,
-        "modules": user_permissions.MODULES,
+        "modules": user_permissions.CONFIGURABLE_MODULES,
         "can_approve": user.get("role") == "admin",
+        "approval_groups": approval_groups,
+        "my_approval_access": {
+            "can_use": bool(access["approval_enabled"]),
+            "item_scope": access["approval_scope"],
+            "items": access["approval_items"],
+        },
     }
 
 
@@ -2525,10 +2937,34 @@ def create_permission_request(
     payload: PermissionRequestCreate,
     user: dict = Depends(get_current_user),
 ):
+    with db_cursor() as conn:
+        if payload.request_type == "approval":
+            access = _approval_access_for_user(conn, user["id"])
+            if access["approval_scope"] == "all":
+                granted_approval_items = {
+                    item["key"]
+                    for group in _approval_item_groups(conn)
+                    for item in group["items"]
+                }
+            else:
+                granted_approval_items = set(access["approval_items"])
+            valid_keys = {
+                item["key"]
+                for group in _approval_item_groups(conn)
+                for item in group["items"]
+            }
+            unknown = set(payload.approval_items) - valid_keys
+            if unknown:
+                raise HTTPException(status_code=422, detail="审批权限项不正确")
+        else:
+            granted_approval_items = set()
     try:
         return user_permissions.create_permission_request(
             user,
             permissions=payload.permissions,
+            approval_items=payload.approval_items,
+            request_type=payload.request_type,
+            granted_approval_items=granted_approval_items,
             reason=payload.reason,
         )
     except user_permissions.UserPermissionValidationError as exc:
@@ -2546,12 +2982,23 @@ def review_permission_request(
     reviewer: dict = Depends(require_roles("admin")),
 ):
     try:
-        return user_permissions.review_permission_request(
+        result = user_permissions.review_permission_request(
             request_id,
             reviewer,
             decision=payload.decision,
             comment=payload.comment,
         )
+        if (
+            payload.decision == "approve"
+            and result.get("request_type") == "approval"
+        ):
+            with db_cursor(commit=True) as conn:
+                _grant_approval_items(
+                    conn,
+                    int(result["oa_user_id"]),
+                    list(result.get("approval_items") or []),
+                )
+        return result
     except user_permissions.UserPermissionValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except user_permissions.UserPermissionNotFound as exc:
@@ -2582,7 +3029,48 @@ def update_permission_record(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except user_permissions.UserPermissionError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return item
+    oa_user_id = item.get("oa_user_id")
+    with db_cursor(commit=True) as conn:
+        existing = (
+            _approval_access_for_user(conn, int(oa_user_id))
+            if oa_user_id is not None
+            else {
+                "approval_enabled": True,
+                "approval_scope": "all",
+                "approval_items": [],
+            }
+        )
+        if oa_user_id is not None and (
+            payload.approval_enabled is not None
+            or payload.approval_scope is not None
+            or payload.approval_items is not None
+        ):
+            valid_keys = {
+                approval_item["key"]
+                for group in _approval_item_groups(conn)
+                for approval_item in group["items"]
+            }
+            existing = _save_approval_access(
+                conn,
+                int(oa_user_id),
+                enabled=(
+                    payload.approval_enabled
+                    if payload.approval_enabled is not None
+                    else bool(existing["approval_enabled"])
+                ),
+                scope=(
+                    payload.approval_scope
+                    if payload.approval_scope is not None
+                    else str(existing["approval_scope"])
+                ),
+                item_keys=(
+                    payload.approval_items
+                    if payload.approval_items is not None
+                    else list(existing["approval_items"])
+                ),
+                valid_keys=valid_keys,
+            )
+    return {**item, **existing}
 
 
 @app.get("/{full_path:path}", include_in_schema=False)

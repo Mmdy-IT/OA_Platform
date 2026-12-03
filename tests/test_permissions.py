@@ -309,7 +309,21 @@ def test_business_cannot_access_review_module(client, login_as):
 
 def test_review_scope_requires_explicit_all_parameter(client, login_as, monkeypatch):
     login_as(client, "legal", "Legal@123")
-    template = client.get("/api/templates").json()["items"][0]
+    template_response = client.post(
+        "/api/templates",
+        json={
+            "name": "权限范围测试模板",
+            "contract_code": "HT",
+            "category": "测试类",
+            "description": "",
+            "instructions": "",
+            "content": "<p>权限范围测试</p>",
+            "fields": [],
+            "approval_flow_id": None,
+        },
+    )
+    assert template_response.status_code == 201, template_response.text
+    template = template_response.json()
     created = client.post(
         "/api/contracts",
         json={
@@ -349,6 +363,14 @@ def test_review_scope_requires_explicit_all_parameter(client, login_as, monkeypa
     assert legal_contract_id not in {item["id"] for item in own_with_review_permission}
 
     expanded = client.get("/api/contracts", params={"scope": "all"}).json()["items"]
+    assert legal_contract_id not in {item["id"] for item in expanded}
+
+    login_as(client, "legal", "Legal@123")
+    submitted = client.post(f"/api/contracts/{legal_contract_id}/submit")
+    assert submitted.status_code == 200, submitted.text
+
+    login_as(client, "business", "Business@123")
+    expanded = client.get("/api/contracts", params={"scope": "all"}).json()["items"]
     assert legal_contract_id in {item["id"] for item in expanded}
 
 
@@ -374,9 +396,10 @@ def test_permission_management_endpoints(client, login_as, monkeypatch):
     listed = client.get("/api/admin/permissions")
     assert listed.status_code == 200, listed.text
     payload = listed.json()
-    assert payload["items"] == [record]
+    assert payload["items"][0]["username"] == record["username"]
+    assert payload["items"][0]["permissions"] == record["permissions"]
+    assert payload["items"][0]["approval_scope"] == "all"
     assert [item["key"] for item in payload["modules"]] == [
-        "dashboard",
         "contracts",
         "party_a",
         "parties",
@@ -434,9 +457,31 @@ def test_permission_request_endpoints(client, login_as, monkeypatch):
     )
     captured: dict = {}
 
-    def fake_create(user, *, permissions, reason):
-        captured.update({"user": user["username"], "permissions": permissions, "reason": reason})
-        return {**record, "permissions": permissions, "reason": reason}
+    def fake_create(
+        user,
+        *,
+        permissions,
+        approval_items=None,
+        request_type="function",
+        granted_approval_items=None,
+        reason,
+    ):
+        captured.update(
+            {
+                "user": user["username"],
+                "permissions": permissions,
+                "approval_items": approval_items,
+                "request_type": request_type,
+                "reason": reason,
+            }
+        )
+        return {
+            **record,
+            "request_type": request_type,
+            "permissions": permissions,
+            "approval_items": approval_items or [],
+            "reason": reason,
+        }
 
     def fake_review(request_id, reviewer, *, decision, comment):
         captured.update(

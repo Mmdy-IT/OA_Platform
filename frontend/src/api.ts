@@ -4,6 +4,10 @@ import type {
   ApprovalFlowPayload,
   ApprovalFlowSummary,
   ApprovalFlowUser,
+  ApprovalCatalogItem,
+  ApprovalCatalogPayload,
+  ApprovalAccessUser,
+  ApprovalItemGroup,
   Contract,
   ContractAttachment,
   BundleRule,
@@ -112,10 +116,20 @@ export const api = {
   warehouses: () => request<{ items: WarehouseInfo[] }>("/warehouses"),
 
   adminPermissions: () =>
-    request<{ modules: PermissionModule[]; items: UserPermissionRecord[] }>("/admin/permissions"),
+    request<{
+      modules: PermissionModule[];
+      items: UserPermissionRecord[];
+      approval_groups: ApprovalItemGroup[];
+    }>("/admin/permissions"),
   updateUserPermission: (
     id: number,
-    payload: { permissions: PermissionKey[]; union_id: string },
+    payload: {
+      permissions: PermissionKey[];
+      union_id: string;
+      approval_enabled?: boolean;
+      approval_scope?: "all" | "custom";
+      approval_items?: string[];
+    },
   ) =>
     request<UserPermissionRecord>(`/admin/permissions/${id}`, {
       method: "PUT",
@@ -127,11 +141,27 @@ export const api = {
       items: PermissionRequestRecord[];
       modules: PermissionModule[];
       can_approve: boolean;
+      approval_groups: ApprovalItemGroup[];
+      my_approval_access: {
+        can_use: boolean;
+        item_scope: "all" | "custom";
+        items: string[];
+      };
     }>("/permission-requests"),
-  createPermissionRequest: (payload: { permissions: PermissionKey[]; reason: string }) =>
+  createPermissionRequest: (payload: {
+    request_type?: "function" | "approval";
+    permissions?: PermissionKey[];
+    approval_items?: string[];
+    reason: string;
+  }) =>
     request<PermissionRequestRecord>("/permission-requests", {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        request_type: payload.request_type || "function",
+        permissions: payload.permissions || [],
+        approval_items: payload.approval_items || [],
+        reason: payload.reason,
+      }),
     }),
   reviewPermissionRequest: (
     id: number,
@@ -156,6 +186,35 @@ export const api = {
     request<{ items: ApprovalFlowOption[] }>("/approval-flows/options"),
   approvalFlowUsers: () =>
     request<{ items: ApprovalFlowUser[] }>("/approval-flows/users"),
+  approvalCatalog: (scope: "active" | "all" = "active") =>
+    request<{ categories: string[]; items: ApprovalCatalogItem[] }>(
+      `/approval-catalog?scope=${scope}`,
+    ),
+  createApprovalCatalog: (payload: ApprovalCatalogPayload) =>
+    request<ApprovalCatalogItem>("/approval-catalog", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateApprovalCatalog: (id: number, payload: ApprovalCatalogPayload) =>
+    request<ApprovalCatalogItem>(`/approval-catalog/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deleteApprovalCatalog: (id: number) =>
+    request<{ ok: boolean }>(`/approval-catalog/${id}`, { method: "DELETE" }),
+  approvalAccess: () =>
+    request<{ items: ApprovalAccessUser[] }>("/approval-access"),
+  updateApprovalAccess: (oaUserId: number, canUse: boolean) =>
+    request<{ ok: boolean; can_use: boolean }>(`/approval-access/${oaUserId}`, {
+      method: "PUT",
+      body: JSON.stringify({ can_use: canUse }),
+    }),
+  myApprovalAccess: () =>
+    request<{
+      can_use: boolean;
+      item_scope: "all" | "custom";
+      items: string[];
+    }>("/approval-access/me"),
   approvalFlow: (id: number | string) =>
     request<ApprovalFlowDetail>(`/approval-flows/${id}`),
   createApprovalFlow: (payload: ApprovalFlowPayload) =>

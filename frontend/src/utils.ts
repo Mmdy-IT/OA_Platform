@@ -1,6 +1,10 @@
 import dayjs from "dayjs";
 import type { ContractStatus, Role, TemplateField, TemplateFieldType } from "./types";
 
+export function isUniversalCategory(category: string): boolean {
+  return category === "通用类";
+}
+
 export const STATUS_META: Record<
   ContractStatus,
   { label: string; color: string; tone: string; description: string }
