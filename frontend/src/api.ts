@@ -319,6 +319,24 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  batchReviewContracts: (
+    contractIds: number[],
+    payload: { decision: "approve" | "reject"; comment: string },
+  ) =>
+    request<{
+      results: {
+        id: number;
+        ok: boolean;
+        title?: string;
+        contract_no?: string;
+        detail?: string;
+      }[];
+      succeeded: number;
+      failed: number;
+    }>("/contracts/batch-review", {
+      method: "POST",
+      body: JSON.stringify({ contract_ids: contractIds, ...payload }),
+    }),
   deleteContract: (id: number | string) =>
     request<{ ok: boolean }>(`/contracts/${id}`, { method: "DELETE" }),
   contractAttachments: (id: number | string) =>

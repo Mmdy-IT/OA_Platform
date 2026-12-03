@@ -59,6 +59,7 @@ from .schemas import (
     ApprovalCatalogPayload,
     ApprovalAccessPayload,
     APPROVAL_CATEGORIES,
+    BatchReviewRequest,
     BundleRulePayload,
     LoginRequest,
     PartyCreate,
@@ -2730,6 +2731,53 @@ def review_contract(
     payload: ReviewRequest,
     background_tasks: BackgroundTasks,
     user: dict = Depends(require_permission("reviews")),
+):
+    return _perform_contract_review(
+        contract_id, payload, background_tasks, user
+    )
+
+
+@app.post("/api/contracts/batch-review")
+def batch_review_contracts(
+    payload: BatchReviewRequest,
+    background_tasks: BackgroundTasks,
+    user: dict = Depends(require_permission("reviews")),
+):
+    results: list[dict] = []
+    for contract_id in dict.fromkeys(payload.contract_ids):
+        try:
+            contract = _perform_contract_review(
+                contract_id, payload, background_tasks, user
+            )
+            results.append(
+                {
+                    "id": contract_id,
+                    "ok": True,
+                    "title": contract.get("title", ""),
+                    "contract_no": contract.get("contract_no", ""),
+                }
+            )
+        except HTTPException as exc:
+            results.append(
+                {
+                    "id": contract_id,
+                    "ok": False,
+                    "detail": str(exc.detail),
+                }
+            )
+    succeeded = sum(1 for item in results if item["ok"])
+    return {
+        "results": results,
+        "succeeded": succeeded,
+        "failed": len(results) - succeeded,
+    }
+
+
+def _perform_contract_review(
+    contract_id: int,
+    payload: ReviewRequest,
+    background_tasks: BackgroundTasks,
+    user: dict,
 ):
     with db_cursor(commit=True) as conn:
         row = conn.execute("SELECT * FROM contracts WHERE id = ?", (contract_id,)).fetchone()

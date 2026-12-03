@@ -1,7 +1,13 @@
-import { EyeOutlined, InboxOutlined } from "@ant-design/icons";
-import { Button, Table, Tabs, Tag, message } from "antd";
+import {
+  CheckCircleOutlined,
+  CloseCircleOutlined,
+  EyeOutlined,
+  InboxOutlined,
+} from "@ant-design/icons";
+import { Button, Input, Modal, Table, Tabs, Tag, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useEffect, useMemo, useState } from "react";
+import type { Key } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { hasPermission, useAuth } from "../auth";
@@ -27,6 +33,13 @@ export function ApprovalCenterPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeTab, setActiveTab] = useState("todo");
+  const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
+  const [batchDecision, setBatchDecision] = useState<"approve" | "reject" | null>(
+    null,
+  );
+  const [batchComment, setBatchComment] = useState("");
+  const [batchSubmitting, setBatchSubmitting] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -59,7 +72,11 @@ export function ApprovalCenterPage() {
     return () => {
       active = false;
     };
-  }, [canReview, user?.id]);
+  }, [canReview, refreshKey, user?.id]);
+
+  useEffect(() => {
+    if (activeTab !== "todo") setSelectedRowKeys([]);
+  }, [activeTab]);
 
   const columns: ColumnsType<ContractSummary> = [
     {
@@ -106,21 +123,135 @@ export function ApprovalCenterPage() {
     },
   ];
 
-  const table = (data: ContractSummary[], empty: string) => (
+  const rowSelection = canReview
+    ? {
+        selectedRowKeys,
+        preserveSelectedRowKeys: true,
+        onChange: (keys: Key[]) => setSelectedRowKeys(keys),
+        getCheckboxProps: (record: ContractSummary) => ({
+          disabled: record.creator_id === user?.id,
+        }),
+      }
+    : undefined;
+
+  const table = (
+    data: ContractSummary[],
+    empty: string,
+    selectable = false,
+  ) => (
     <Table
       rowKey="id"
       loading={loading}
       columns={columns}
       dataSource={data}
+      rowSelection={selectable ? rowSelection : undefined}
       pagination={{ pageSize: 10, showSizeChanger: false }}
       scroll={{ x: 1180 }}
       locale={{ emptyText: empty }}
     />
   );
 
+  const submitBatchReview = async () => {
+    if (!batchDecision) return;
+    if (batchDecision === "reject" && !batchComment.trim()) {
+      message.warning("批量驳回时请填写驳回原因");
+      return;
+    }
+    setBatchSubmitting(true);
+    try {
+      const result = await api.batchReviewContracts(
+        selectedRowKeys.map((key) => Number(key)),
+        {
+          decision: batchDecision,
+          comment: batchComment.trim(),
+        },
+      );
+      if (result.succeeded) {
+        message.success(
+          `已批量${batchDecision === "approve" ? "通过" : "驳回"} ${result.succeeded} 项审批`,
+        );
+      }
+      if (result.failed) {
+        Modal.warning({
+          title: `${result.failed} 项审批未能处理`,
+          width: 520,
+          content: (
+            <div className="approval-batch-failures">
+              {result.results
+                .filter((item) => !item.ok)
+                .map((item) => (
+                  <div key={item.id}>
+                    <strong>合同 #{item.id}</strong>
+                    <span>{item.detail || "处理失败"}</span>
+                  </div>
+                ))}
+            </div>
+          ),
+          okText: "知道了",
+        });
+      }
+      setBatchDecision(null);
+      setBatchComment("");
+      setSelectedRowKeys([]);
+      setRefreshKey((value) => value + 1);
+    } catch (caught) {
+      message.error(
+        caught instanceof ApiError ? caught.message : "批量审批失败",
+      );
+    } finally {
+      setBatchSubmitting(false);
+    }
+  };
+
   const items = useMemo(
     () => [
-      { key: "todo", label: `待办 (${todo.length})`, children: table(todo, "暂无待办审批") },
+      {
+        key: "todo",
+        label: `待办 (${todo.length})`,
+        children: (
+          <div>
+            {canReview && (
+              <div className="approval-batch-toolbar">
+                <span>已选择 {selectedRowKeys.length} 项</span>
+                <Button
+                  type="primary"
+                  size="small"
+                  icon={<CheckCircleOutlined />}
+                  disabled={!selectedRowKeys.length}
+                  onClick={() => {
+                    setBatchComment("");
+                    setBatchDecision("approve");
+                  }}
+                >
+                  批量通过
+                </Button>
+                <Button
+                  danger
+                  size="small"
+                  icon={<CloseCircleOutlined />}
+                  disabled={!selectedRowKeys.length}
+                  onClick={() => {
+                    setBatchComment("");
+                    setBatchDecision("reject");
+                  }}
+                >
+                  批量驳回
+                </Button>
+                {selectedRowKeys.length > 0 && (
+                  <Button
+                    type="link"
+                    size="small"
+                    onClick={() => setSelectedRowKeys([])}
+                  >
+                    清空选择
+                  </Button>
+                )}
+              </div>
+            )}
+            {table(todo, "暂无待办审批", canReview)}
+          </div>
+        ),
+      },
       { key: "done", label: `已办 (${done.length})`, children: table(done, "暂无已办审批") },
       {
         key: "cc",
@@ -130,7 +261,7 @@ export function ApprovalCenterPage() {
       { key: "mine", label: `已发起 (${mine.length})`, children: table(mine, "暂无我发起的审批") },
       { key: "other", label: `其他 (${other.length})`, children: table(other, "暂无其他审批") },
     ],
-    [todo, done, mine, other, loading],
+    [todo, done, mine, other, loading, canReview, selectedRowKeys, user?.id],
   );
 
   return (
@@ -144,6 +275,39 @@ export function ApprovalCenterPage() {
       <div className="panel approval-center-tabs">
         <Tabs activeKey={activeTab} onChange={setActiveTab} items={items} />
       </div>
+      <Modal
+        open={!!batchDecision}
+        title={
+          batchDecision === "approve" ? "批量通过审批？" : "批量驳回审批？"
+        }
+        okText={batchDecision === "approve" ? "确认通过" : "确认驳回"}
+        cancelText="取消"
+        okButtonProps={{ danger: batchDecision === "reject" }}
+        confirmLoading={batchSubmitting}
+        onOk={submitBatchReview}
+        onCancel={() => {
+          if (batchSubmitting) return;
+          setBatchDecision(null);
+          setBatchComment("");
+        }}
+      >
+        <div className="approval-batch-modal">
+          <p>
+            已选择 <strong>{selectedRowKeys.length}</strong> 项审批
+          </p>
+          <Input.TextArea
+            rows={4}
+            value={batchComment}
+            onChange={(event) => setBatchComment(event.target.value)}
+            maxLength={2000}
+            placeholder={
+              batchDecision === "reject"
+                ? "请填写驳回原因（批量驳回时必填）"
+                : "审批意见（选填）"
+            }
+          />
+        </div>
+      </Modal>
     </div>
   );
 }
