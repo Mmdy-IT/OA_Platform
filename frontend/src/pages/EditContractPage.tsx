@@ -1,3 +1,4 @@
+import { ReadOutlined } from "@ant-design/icons";
 import { Alert, Button, Modal, Result, Skeleton, message } from "antd";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -46,11 +47,11 @@ export function EditContractPage() {
   }
 
   if (permissionDenied) {
-    return <Result status="403" title="无权修改此合同" extra={<Button onClick={() => navigate("/contracts")}>返回合同列表</Button>} />;
+    return <Result status="403" title="无权修改此合同" extra={<Button onClick={() => navigate("/approvals/launch")}>返回发起审批</Button>} />;
   }
 
   if (error || !contract) {
-    return <Result status="error" title="无法打开合同" subTitle={error} extra={<Button onClick={() => navigate("/contracts")}>返回合同列表</Button>} />;
+    return <Result status="error" title="无法打开合同" subTitle={error} extra={<Button onClick={() => navigate("/approvals/launch")}>返回发起审批</Button>} />;
   }
 
   const canEdit =
@@ -149,7 +150,21 @@ export function EditContractPage() {
         eyebrow={`EDIT CONTRACT · ${contract.contract_no}`}
         title="修改合同"
         description="请根据法务审核意见调整内容，完成后可保存草稿或重新提交审核。"
-        actions={<Button onClick={() => navigate(`/contracts/${contract.id}`)}>返回详情</Button>}
+        actions={
+          <>
+            <Button
+              icon={<ReadOutlined />}
+              onClick={() =>
+                window.location.assign("/docs/contract-creation-tutorial.html")
+              }
+            >
+              阅读教程
+            </Button>
+            <Button onClick={() => navigate(`/contracts/${contract.id}`)}>
+              返回详情
+            </Button>
+          </>
+        }
       />
       <ContractComposer
         template={template}

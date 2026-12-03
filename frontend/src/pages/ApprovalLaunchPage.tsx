@@ -1,6 +1,6 @@
 import { Alert, Empty, Modal, Skeleton } from "antd";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { PageHeader } from "../components/PageHeader";
 import type { ApprovalCatalogItem, Template } from "../types";
@@ -25,6 +25,7 @@ const CATEGORY_ORDER = [
 
 export function ApprovalLaunchPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const [categories, setCategories] = useState<string[]>(CATEGORY_ORDER);
   const [catalog, setCatalog] = useState<ApprovalCatalogItem[]>([]);
@@ -115,7 +116,7 @@ export function ApprovalLaunchPage() {
         ?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 100);
     return () => window.clearTimeout(timer);
-  }, [loading, selectedCategory, grouped.length]);
+  }, [loading, selectedCategory, grouped.length, location.key]);
 
   const startEntry = (entry: LaunchEntry) => {
     if (!access.can_use) return;

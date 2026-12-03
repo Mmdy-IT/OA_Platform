@@ -6,7 +6,7 @@ import {
   TeamOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { Alert, Avatar, Button, Checkbox, Drawer, Input, Switch, Table, Tag, message } from "antd";
+import { Alert, Avatar, Button, Checkbox, Drawer, Input, Segmented, Switch, Table, Tag, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api";
@@ -42,6 +42,7 @@ export function AdminPermissionsPage() {
   const [draftApprovalEnabled, setDraftApprovalEnabled] = useState(true);
   const [draftApprovalScope, setDraftApprovalScope] = useState<"all" | "custom">("all");
   const [draftApprovalItems, setDraftApprovalItems] = useState<string[]>([]);
+  const [permissionTab, setPermissionTab] = useState<"function" | "approval">("function");
   const [draftUnionId, setDraftUnionId] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -390,146 +391,180 @@ export function AdminPermissionsPage() {
               <p className="muted-text">可暂时留空；绑定后请确保同一 union_id 不重复。</p>
             </div>
 
-            <div className="permission-editor-section">
-              <div className="permission-section-head">
-                <strong>功能权限</strong>
-                <span>已勾选 {draftPermissions.length} / {modules.length} 项</span>
-              </div>
-              {groups.map((group) => {
-                const groupKeys = group.modules
-                  .map((module) => module.key);
-                const selectedCount = groupKeys.filter((key) => draftPermissions.includes(key)).length;
-                const allSelected = groupKeys.length > 0 && selectedCount === groupKeys.length;
-                const partiallySelected = selectedCount > 0 && !allSelected;
-                return (
-                  <div className="permission-module-group" key={group.name}>
-                    <div className="permission-group-head">
-                      <div className="permission-group-title">
-                        <span className="permission-group-name">{group.name}</span>
-                        <span className="permission-group-count">已选 {selectedCount}/{groupKeys.length}</span>
-                      </div>
-                      <Checkbox
-                        checked={allSelected}
-                        indeterminate={partiallySelected}
-                        onChange={(event) => toggleGroup(group.modules, event.target.checked)}
-                      >
-                        全选
-                      </Checkbox>
-                    </div>
-                    {group.modules.map((module) => {
-                      const checked = draftPermissions.includes(module.key);
-                      return (
-                        <label
-                          key={module.key}
-                          className={`permission-option ${checked ? "checked" : ""}`}
-                        >
-                          <Checkbox
-                            checked={checked}
-                            onChange={() => togglePermission(module.key)}
-                          />
-                          <div>
-                            <strong>{module.label}</strong>
-                            <span>{module.description}</span>
-                          </div>
-                        </label>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </div>
+            <Segmented
+              block
+              className="permission-editor-tabs"
+              value={permissionTab}
+              onChange={(value) =>
+                setPermissionTab(value as "function" | "approval")
+              }
+              options={[
+                { label: "功能权限", value: "function" },
+                { label: "审批权限", value: "approval" },
+              ]}
+            />
 
-            <div className="permission-editor-section">
-              <div className="permission-section-head">
-                <strong>审批权限</strong>
-                <span>控制员工可发起的审批项</span>
-              </div>
-              <div className="permission-approval-toggle">
-                <div>
-                  <strong>启用审批</strong>
-                  <span>关闭后不能发起任何审批</span>
+            {permissionTab === "function" ? (
+              <div className="permission-editor-section">
+                <div className="permission-section-head">
+                  <strong>功能权限</strong>
+                  <span>
+                    已勾选 {draftPermissions.length} / {modules.length} 项
+                  </span>
                 </div>
-                <Switch
-                  checked={draftApprovalEnabled}
-                  onChange={setDraftApprovalEnabled}
-                />
-              </div>
-              {draftApprovalEnabled && (
-                <>
-                  <label className="permission-approval-all">
-                    <Checkbox
-                      checked={draftApprovalScope === "all"}
-                      onChange={(event) =>
-                        setDraftApprovalScope(
-                          event.target.checked ? "all" : "custom",
-                        )
-                      }
-                    >
-                      全部审批可用
-                    </Checkbox>
-                    <span>开启后自动包含后续新增的审批项</span>
-                  </label>
-                  {draftApprovalScope === "custom" &&
-                    approvalGroups.map((group) => {
-                      const keys = group.items.map((item) => item.key);
-                      const selectedCount = keys.filter((key) =>
-                        draftApprovalItems.includes(key),
-                      ).length;
-                      const allSelected =
-                        keys.length > 0 && selectedCount === keys.length;
-                      const partiallySelected =
-                        selectedCount > 0 && !allSelected;
-                      return (
-                        <div className="permission-module-group" key={group.category}>
-                          <div className="permission-group-head">
-                            <div className="permission-group-title">
-                              <span className="permission-group-name">
-                                {group.category}
-                              </span>
-                              <span className="permission-group-count">
-                                已选 {selectedCount}/{keys.length}
-                              </span>
-                            </div>
-                            <Checkbox
-                              checked={allSelected}
-                              indeterminate={partiallySelected}
-                              disabled={!keys.length}
-                              onChange={(event) =>
-                                toggleApprovalGroup(group, event.target.checked)
-                              }
-                            >
-                              全选
-                            </Checkbox>
-                          </div>
-                          {group.items.length ? (
-                            group.items.map((item) => {
-                              const checked = draftApprovalItems.includes(
-                                item.key,
-                              );
-                              return (
-                                <label
-                                  key={item.key}
-                                  className={`permission-option ${checked ? "checked" : ""}`}
-                                >
-                                  <Checkbox
-                                    checked={checked}
-                                    onChange={() => toggleApprovalItem(item.key)}
-                                  />
-                                  <div>
-                                    <strong>{item.name}</strong>
-                                  </div>
-                                </label>
-                              );
-                            })
-                          ) : (
-                            <p className="muted-text">该分类暂无审批项</p>
-                          )}
+                {groups.map((group) => {
+                  const groupKeys = group.modules.map((module) => module.key);
+                  const selectedCount = groupKeys.filter((key) =>
+                    draftPermissions.includes(key),
+                  ).length;
+                  const allSelected =
+                    groupKeys.length > 0 && selectedCount === groupKeys.length;
+                  const partiallySelected =
+                    selectedCount > 0 && !allSelected;
+                  return (
+                    <div className="permission-module-group" key={group.name}>
+                      <div className="permission-group-head">
+                        <div className="permission-group-title">
+                          <span className="permission-group-name">
+                            {group.name}
+                          </span>
+                          <span className="permission-group-count">
+                            已选 {selectedCount}/{groupKeys.length}
+                          </span>
                         </div>
-                      );
-                    })}
-                </>
-              )}
-            </div>
+                        <Checkbox
+                          checked={allSelected}
+                          indeterminate={partiallySelected}
+                          onChange={(event) =>
+                            toggleGroup(group.modules, event.target.checked)
+                          }
+                        >
+                          全选
+                        </Checkbox>
+                      </div>
+                      {group.modules.map((module) => {
+                        const checked = draftPermissions.includes(module.key);
+                        return (
+                          <label
+                            key={module.key}
+                            className={`permission-option ${checked ? "checked" : ""}`}
+                          >
+                            <Checkbox
+                              checked={checked}
+                              onChange={() => togglePermission(module.key)}
+                            />
+                            <div>
+                              <strong>{module.label}</strong>
+                              <span>{module.description}</span>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="permission-editor-section">
+                <div className="permission-section-head">
+                  <strong>审批权限</strong>
+                  <span>控制员工可发起的审批项</span>
+                </div>
+                <div className="permission-approval-toggle">
+                  <div>
+                    <strong>启用审批</strong>
+                    <span>关闭后不能发起任何审批</span>
+                  </div>
+                  <Switch
+                    checked={draftApprovalEnabled}
+                    onChange={setDraftApprovalEnabled}
+                  />
+                </div>
+                {draftApprovalEnabled && (
+                  <>
+                    <label className="permission-approval-all">
+                      <Checkbox
+                        checked={draftApprovalScope === "all"}
+                        onChange={(event) =>
+                          setDraftApprovalScope(
+                            event.target.checked ? "all" : "custom",
+                          )
+                        }
+                      >
+                        全部审批可用
+                      </Checkbox>
+                      <span>开启后自动包含后续新增的审批项</span>
+                    </label>
+                    {draftApprovalScope === "custom" &&
+                      approvalGroups.map((group) => {
+                        const keys = group.items.map((item) => item.key);
+                        const selectedCount = keys.filter((key) =>
+                          draftApprovalItems.includes(key),
+                        ).length;
+                        const allSelected =
+                          keys.length > 0 && selectedCount === keys.length;
+                        const partiallySelected =
+                          selectedCount > 0 && !allSelected;
+                        return (
+                          <div
+                            className="permission-module-group"
+                            key={group.category}
+                          >
+                            <div className="permission-group-head">
+                              <div className="permission-group-title">
+                                <span className="permission-group-name">
+                                  {group.category}
+                                </span>
+                                <span className="permission-group-count">
+                                  已选 {selectedCount}/{keys.length}
+                                </span>
+                              </div>
+                              <Checkbox
+                                checked={allSelected}
+                                indeterminate={partiallySelected}
+                                disabled={!keys.length}
+                                onChange={(event) =>
+                                  toggleApprovalGroup(
+                                    group,
+                                    event.target.checked,
+                                  )
+                                }
+                              >
+                                全选
+                              </Checkbox>
+                            </div>
+                            {group.items.length ? (
+                              group.items.map((item) => {
+                                const checked = draftApprovalItems.includes(
+                                  item.key,
+                                );
+                                return (
+                                  <label
+                                    key={item.key}
+                                    className={`permission-option ${checked ? "checked" : ""}`}
+                                  >
+                                    <Checkbox
+                                      checked={checked}
+                                      onChange={() =>
+                                        toggleApprovalItem(item.key)
+                                      }
+                                    />
+                                    <div>
+                                      <strong>{item.name}</strong>
+                                    </div>
+                                  </label>
+                                );
+                              })
+                            ) : (
+                              <p className="muted-text">该分类暂无审批项</p>
+                            )}
+                          </div>
+                        );
+                      })}
+                  </>
+                )}
+              </div>
+            )}
 
             <Alert
               type="info"

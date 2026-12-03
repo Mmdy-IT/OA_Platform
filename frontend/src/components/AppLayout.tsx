@@ -216,7 +216,10 @@ export function AppLayout() {
                 <button
                   type="button"
                   className={activeCategory ? "" : "active"}
-                  onClick={() => navigate("/approvals/launch")}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    navigate("/approvals/launch");
+                  }}
                 >
                   全部审批
                 </button>
@@ -225,11 +228,12 @@ export function AppLayout() {
                     type="button"
                     key={category}
                     className={activeCategory === category ? "active" : ""}
-                    onClick={() =>
+                    onClick={(event) => {
+                      event.stopPropagation();
                       navigate(
                         `/approvals/launch?category=${encodeURIComponent(category)}`,
-                      )
-                    }
+                      );
+                    }}
                   >
                     {category}
                   </button>

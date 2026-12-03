@@ -3447,6 +3447,10 @@ button.template-card:hover {
   margin-bottom: 10px;
 }
 
+.permission-editor-tabs {
+  flex: 0 0 auto;
+}
+
 .permission-approval-toggle {
   display: flex;
   padding: 10px 12px;

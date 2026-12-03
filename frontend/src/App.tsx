@@ -19,7 +19,6 @@ import { ApprovalLaunchPage } from "./pages/ApprovalLaunchPage";
 import { BundleRulesPage } from "./pages/BundleRulesPage";
 import { ContractDetailPage } from "./pages/ContractDetailPage";
 import { ContractOverviewPage } from "./pages/ContractOverviewPage";
-import { ContractsPage } from "./pages/ContractsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { EditContractPage } from "./pages/EditContractPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -173,11 +172,7 @@ export default function App() {
                 />
                 <Route
                   path="/contracts"
-                  element={
-                    <RequirePermission permissions={["contracts"]}>
-                      <ContractsPage />
-                    </RequirePermission>
-                  }
+                  element={<Navigate to="/approvals/launch" replace />}
                 />
                 <Route
                   path="/approvals"
