@@ -58,6 +58,9 @@ from .schemas import (
     ApprovalFlowPayload,
     ApprovalCatalogPayload,
     ApprovalAccessPayload,
+    ApprovalGroupPayload,
+    ApprovalHandoverPayload,
+    ApprovalOrderPayload,
     APPROVAL_CATEGORIES,
     BatchReviewRequest,
     BundleRulePayload,
@@ -1459,6 +1462,8 @@ def _approval_catalog_dict(row) -> dict:
         "name": str(row["name"]),
         "category": str(row["category"]),
         "description": str(row["description"] or ""),
+        "form_schema": _load_json(row["form_schema_json"], []),
+        "settings": _load_json(row["settings_json"], {}),
         "status": str(row["status"]),
         "sort_order": int(row["sort_order"] or 0),
         "created_at": row["created_at"],
@@ -1503,12 +1508,25 @@ def _approval_item_groups(conn) -> list[dict]:
         for row in template_rows
     ]
     groups = []
-    for category in APPROVAL_CATEGORIES:
+    for category in _approval_group_names(conn):
         items = list(catalog_by_category.get(category, []))
         if category == "合同及用章":
             items = [*template_items, *items]
         groups.append({"category": category, "items": items})
     return groups
+
+
+def _approval_group_names(conn) -> list[str]:
+    rows = conn.execute(
+        """
+        SELECT name FROM oa_approval_groups
+         ORDER BY sort_order ASC, id ASC
+        """
+    ).fetchall()
+    names = [str(row["name"]) for row in rows]
+    if names:
+        return names
+    return list(APPROVAL_CATEGORIES)
 
 
 def _approval_access_map(conn) -> dict[int, dict]:
@@ -1629,6 +1647,7 @@ def list_approval_catalog(
         raise HTTPException(status_code=403, detail="仅管理员可查看全部审批目录")
     with db_cursor() as conn:
         where = "" if scope == "all" else "WHERE status = 'active'"
+        categories = _approval_group_names(conn)
         rows = conn.execute(
             f"""
             SELECT * FROM oa_approval_catalog
@@ -1637,7 +1656,7 @@ def list_approval_catalog(
             """
         ).fetchall()
     return {
-        "categories": list(APPROVAL_CATEGORIES),
+        "categories": categories,
         "items": [_approval_catalog_dict(row) for row in rows],
     }
 
@@ -1645,6 +1664,7 @@ def list_approval_catalog(
 @app.get("/api/approval-launch-data")
 def approval_launch_data(user: dict = Depends(get_current_user)):
     with db_cursor() as conn:
+        categories = _approval_group_names(conn)
         access = _approval_access_for_user(
             conn, user["id"], user.get("role", "")
         )
@@ -1688,7 +1708,7 @@ def approval_launch_data(user: dict = Depends(get_current_user)):
         if not allowed or f"template:{int(row['id'])}" in allowed
     ]
     return {
-        "categories": list(APPROVAL_CATEGORIES),
+        "categories": categories,
         "catalog": catalog,
         "templates": templates,
         "access": {
@@ -1705,18 +1725,22 @@ def create_approval_catalog(
     user: dict = Depends(require_roles("admin")),
 ):
     now = utcnow()
+    payload_data = payload.model_dump()
     with db_cursor(commit=True) as conn:
         cursor = conn.execute(
             """
             INSERT INTO oa_approval_catalog(
-                name, category, description, status, sort_order,
+                name, category, description, form_schema_json, settings_json,
+                status, sort_order,
                 created_by, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 payload.name,
                 payload.category,
                 payload.description,
+                json.dumps(payload_data["form_schema"], ensure_ascii=False),
+                json.dumps(payload_data["settings"], ensure_ascii=False),
                 payload.status,
                 payload.sort_order,
                 user["id"],
@@ -1730,12 +1754,410 @@ def create_approval_catalog(
     return _approval_catalog_dict(row)
 
 
+@app.get("/api/approval-groups")
+def list_approval_groups(_user: dict = Depends(require_roles("admin"))):
+    with db_cursor() as conn:
+        rows = conn.execute(
+            """
+            SELECT g.*,
+                   (SELECT COUNT(*) FROM oa_approval_catalog c
+                     WHERE c.category = g.name) AS item_count
+              FROM oa_approval_groups g
+             ORDER BY g.sort_order ASC, g.id ASC
+            """
+        ).fetchall()
+    return {
+        "items": [
+            {
+                "id": int(row["id"]),
+                "name": str(row["name"]),
+                "sort_order": int(row["sort_order"] or 0),
+                "item_count": int(row["item_count"] or 0),
+            }
+            for row in rows
+        ]
+    }
+
+
+@app.post("/api/approval-groups", status_code=status.HTTP_201_CREATED)
+def create_approval_group(
+    payload: ApprovalGroupPayload,
+    _user: dict = Depends(require_roles("admin")),
+):
+    with db_cursor(commit=True) as conn:
+        exists = conn.execute(
+            "SELECT id FROM oa_approval_groups WHERE name = ?",
+            (payload.name,),
+        ).fetchone()
+        if exists:
+            raise HTTPException(status_code=409, detail="分组名称已存在")
+        next_order = conn.execute(
+            "SELECT COALESCE(MAX(sort_order), 0) + 10 AS value FROM oa_approval_groups"
+        ).fetchone()["value"]
+        cursor = conn.execute(
+            """
+            INSERT INTO oa_approval_groups(name, sort_order, created_at, updated_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (payload.name, int(next_order), utcnow(), utcnow()),
+        )
+    return {"id": int(cursor.lastrowid), "name": payload.name}
+
+
+@app.put("/api/approval-groups/order")
+def reorder_approval_groups(
+    payload: ApprovalOrderPayload,
+    _user: dict = Depends(require_roles("admin")),
+):
+    now = utcnow()
+    with db_cursor(commit=True) as conn:
+        for index, group_id in enumerate(payload.ids):
+            conn.execute(
+                "UPDATE oa_approval_groups SET sort_order = ?, updated_at = ? WHERE id = ?",
+                (index * 10, now, group_id),
+            )
+    return {"ok": True}
+
+
+@app.put("/api/approval-groups/{group_id}")
+def update_approval_group(
+    group_id: int,
+    payload: ApprovalGroupPayload,
+    _user: dict = Depends(require_roles("admin")),
+):
+    with db_cursor(commit=True) as conn:
+        current = conn.execute(
+            "SELECT * FROM oa_approval_groups WHERE id = ?", (group_id,)
+        ).fetchone()
+        if not current:
+            raise HTTPException(status_code=404, detail="审批分组不存在")
+        duplicate = conn.execute(
+            "SELECT id FROM oa_approval_groups WHERE name = ? AND id <> ?",
+            (payload.name, group_id),
+        ).fetchone()
+        if duplicate:
+            raise HTTPException(status_code=409, detail="分组名称已存在")
+        now = utcnow()
+        conn.execute(
+            "UPDATE oa_approval_groups SET name = ?, updated_at = ? WHERE id = ?",
+            (payload.name, now, group_id),
+        )
+        conn.execute(
+            "UPDATE oa_approval_catalog SET category = ?, updated_at = ? WHERE category = ?",
+            (payload.name, now, current["name"]),
+        )
+    return {"ok": True, "id": group_id, "name": payload.name}
+
+
+@app.get("/api/approval-handover/users")
+def approval_handover_users(_user: dict = Depends(require_roles("admin"))):
+    try:
+        users = user_permissions.list_approval_flow_users()
+    except user_permissions.UserPermissionError:
+        with db_cursor() as conn:
+            users = [
+                {
+                    "id": int(row["id"]),
+                    "display_name": str(row["display_name"]),
+                    "username": str(row["username"]),
+                    "role": str(row["role"]),
+                    "department": str(row["department"]),
+                    "job_title": "",
+                    "avatar_url": "",
+                }
+                for row in conn.execute(
+                    "SELECT * FROM users ORDER BY id ASC"
+                ).fetchall()
+            ]
+    return {"items": users}
+
+
+@app.get("/api/approval-handover/summary")
+def approval_handover_summary(
+    target_user_id: int,
+    approval_names: str = "",
+    _user: dict = Depends(require_roles("admin")),
+):
+    selected = {
+        item.strip() for item in approval_names.split(",") if item.strip()
+    }
+    with db_cursor() as conn:
+        pending_rows = conn.execute(
+            """
+            SELECT c.template_name AS name, COUNT(*) AS total
+              FROM contract_approval_tasks t
+              JOIN contracts c ON c.id = t.contract_id
+             WHERE t.approver_id = ?
+               AND t.status = 'pending'
+               AND c.status = 'pending'
+             GROUP BY c.template_name
+            """,
+            (target_user_id,),
+        ).fetchall()
+        started_rows = conn.execute(
+            """
+            SELECT template_name AS name, COUNT(*) AS total
+              FROM contracts
+             WHERE creator_id = ? AND status = 'pending'
+             GROUP BY template_name
+            """,
+            (target_user_id,),
+        ).fetchall()
+        identity_rows = conn.execute(
+            """
+            SELECT c.template_name AS name,
+                   COUNT(DISTINCT t.node_key) AS total
+              FROM contract_approval_tasks t
+              JOIN contracts c ON c.id = t.contract_id
+             WHERE t.approver_id = ?
+             GROUP BY c.template_name
+            """,
+            (target_user_id,),
+        ).fetchall()
+    merged: dict[str, dict] = {}
+    for row in pending_rows:
+        merged.setdefault(
+            str(row["name"]),
+            {"name": str(row["name"]), "pending_count": 0, "started_count": 0, "identity_count": 0},
+        )["pending_count"] = int(row["total"])
+    for row in started_rows:
+        merged.setdefault(
+            str(row["name"]),
+            {"name": str(row["name"]), "pending_count": 0, "started_count": 0, "identity_count": 0},
+        )["started_count"] = int(row["total"])
+    for row in identity_rows:
+        merged.setdefault(
+            str(row["name"]),
+            {"name": str(row["name"]), "pending_count": 0, "started_count": 0, "identity_count": 0},
+        )["identity_count"] = int(row["total"])
+    items = [
+        item
+        for item in merged.values()
+        if not selected or item["name"] in selected
+    ]
+    items.sort(key=lambda item: item["name"])
+    return {"items": items}
+
+
+@app.post("/api/approval-handover", status_code=status.HTTP_201_CREATED)
+def create_approval_handover(
+    payload: ApprovalHandoverPayload,
+    user: dict = Depends(require_roles("admin")),
+):
+    if payload.source_user_id == payload.target_user_id:
+        raise HTTPException(status_code=422, detail="被交接人和交接人不能相同")
+    names = sorted({name.strip() for name in payload.approval_names if name.strip()})
+    if not names:
+        raise HTTPException(status_code=422, detail="请选择要交接的审批")
+    placeholders = ", ".join(["?"] * len(names))
+    now = utcnow()
+    pending_count = 0
+    started_count = 0
+    with db_cursor(commit=True) as conn:
+        if "pending" in payload.scopes:
+            rows = conn.execute(
+                f"""
+                SELECT t.id, t.approver_name
+                  FROM contract_approval_tasks t
+                  JOIN contracts c ON c.id = t.contract_id
+                 WHERE t.approver_id = ?
+                   AND t.status = 'pending'
+                   AND c.status = 'pending'
+                   AND c.template_name IN ({placeholders})
+                """,
+                [payload.source_user_id, *names],
+            ).fetchall()
+            pending_count = len(rows)
+            conn.execute(
+                f"""
+                UPDATE contract_approval_tasks
+                   SET approver_id = ?, approver_name = ?
+                 WHERE id IN ({", ".join(["?"] * len(rows))})
+                """,
+                [
+                    payload.target_user_id,
+                    payload.target_user_name,
+                    *[row["id"] for row in rows],
+                ],
+            ) if rows else None
+        if "started" in payload.scopes:
+            started_count = conn.execute(
+                f"""
+                SELECT COUNT(*) AS total FROM contracts
+                 WHERE creator_id = ? AND status = 'pending'
+                   AND template_name IN ({placeholders})
+                """,
+                [payload.source_user_id, *names],
+            ).fetchone()["total"]
+            conn.execute(
+                f"""
+                UPDATE contracts
+                   SET creator_id = ?, creator_name = ?, updated_at = ?
+                 WHERE creator_id = ? AND status = 'pending'
+                   AND template_name IN ({placeholders})
+                """,
+                [
+                    payload.target_user_id,
+                    payload.target_user_name,
+                    now,
+                    payload.source_user_id,
+                    *names,
+                ],
+            )
+        cursor = conn.execute(
+            """
+            INSERT INTO oa_approval_handover_history(
+                source_user_id, source_user_name, target_user_id, target_user_name,
+                approval_names_json, scopes_json, pending_count, started_count,
+                operator_id, operator_name, status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?)
+            """,
+            (
+                payload.source_user_id,
+                payload.source_user_name,
+                payload.target_user_id,
+                payload.target_user_name,
+                json.dumps(names, ensure_ascii=False),
+                json.dumps(payload.scopes, ensure_ascii=False),
+                int(pending_count),
+                int(started_count),
+                user["id"],
+                str(user.get("display_name") or ""),
+                now,
+            ),
+        )
+    return {
+        "id": int(cursor.lastrowid),
+        "pending_count": int(pending_count),
+        "started_count": int(started_count),
+    }
+
+
+@app.get("/api/approval-handover/history")
+def list_approval_handover_history(
+    _user: dict = Depends(require_roles("admin")),
+):
+    with db_cursor() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM oa_approval_handover_history
+             ORDER BY created_at DESC, id DESC
+             LIMIT 500
+            """
+        ).fetchall()
+    return {
+        "items": [
+            {
+                "id": int(row["id"]),
+                "source_user_id": int(row["source_user_id"]),
+                "source_user_name": str(row["source_user_name"]),
+                "target_user_id": int(row["target_user_id"]),
+                "target_user_name": str(row["target_user_name"]),
+                "approval_names": _load_json(row["approval_names_json"], []),
+                "scopes": _load_json(row["scopes_json"], []),
+                "pending_count": int(row["pending_count"]),
+                "started_count": int(row["started_count"]),
+                "operator_name": str(row["operator_name"]),
+                "status": str(row["status"]),
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+    }
+
+
+@app.delete("/api/approval-groups/{group_id}")
+def delete_approval_group(
+    group_id: int,
+    _user: dict = Depends(require_roles("admin")),
+):
+    with db_cursor(commit=True) as conn:
+        row = conn.execute(
+            "SELECT * FROM oa_approval_groups WHERE id = ?", (group_id,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="审批分组不存在")
+        count = conn.execute(
+            "SELECT COUNT(*) AS total FROM oa_approval_catalog WHERE category = ?",
+            (row["name"],),
+        ).fetchone()["total"]
+        if count:
+            raise HTTPException(status_code=409, detail="分组下仍有审批，不能删除")
+        conn.execute("DELETE FROM oa_approval_groups WHERE id = ?", (group_id,))
+    return {"ok": True}
+
+
+@app.put("/api/approval-catalog/order")
+def reorder_approval_catalog(
+    payload: ApprovalOrderPayload,
+    _user: dict = Depends(require_roles("admin")),
+):
+    now = utcnow()
+    with db_cursor(commit=True) as conn:
+        for index, item_id in enumerate(payload.ids):
+            conn.execute(
+                "UPDATE oa_approval_catalog SET sort_order = ?, updated_at = ? WHERE id = ?",
+                (index * 10, now, item_id),
+            )
+    return {"ok": True}
+
+
+@app.post("/api/approval-catalog/{item_id}/copy", status_code=status.HTTP_201_CREATED)
+def copy_approval_catalog(
+    item_id: int,
+    _user: dict = Depends(require_roles("admin")),
+):
+    now = utcnow()
+    with db_cursor(commit=True) as conn:
+        source = conn.execute(
+            "SELECT * FROM oa_approval_catalog WHERE id = ?", (item_id,)
+        ).fetchone()
+        if not source:
+            raise HTTPException(status_code=404, detail="审批不存在")
+        base_name = f"{source['name']}（副本）"
+        name = base_name
+        suffix = 2
+        while conn.execute(
+            "SELECT 1 FROM oa_approval_catalog WHERE name = ?", (name,)
+        ).fetchone():
+            name = f"{base_name}{suffix}"
+            suffix += 1
+        next_order = conn.execute(
+            "SELECT COALESCE(MAX(sort_order), 0) + 10 AS value FROM oa_approval_catalog"
+        ).fetchone()["value"]
+        cursor = conn.execute(
+            """
+            INSERT INTO oa_approval_catalog(
+                name, category, description, form_schema_json, settings_json,
+                status, sort_order,
+                created_by, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, 'disabled', ?, NULL, ?, ?)
+            """,
+            (
+                name,
+                source["category"],
+                source["description"],
+                source["form_schema_json"],
+                source["settings_json"],
+                int(next_order),
+                now,
+                now,
+            ),
+        )
+        row = conn.execute(
+            "SELECT * FROM oa_approval_catalog WHERE id = ?",
+            (cursor.lastrowid,),
+        ).fetchone()
+    return _approval_catalog_dict(row)
+
+
 @app.put("/api/approval-catalog/{item_id}")
 def update_approval_catalog(
     item_id: int,
     payload: ApprovalCatalogPayload,
     _user: dict = Depends(require_roles("admin")),
 ):
+    payload_data = payload.model_dump()
     with db_cursor(commit=True) as conn:
         existing = conn.execute(
             "SELECT id FROM oa_approval_catalog WHERE id = ?", (item_id,)
@@ -1745,14 +2167,17 @@ def update_approval_catalog(
         conn.execute(
             """
             UPDATE oa_approval_catalog
-               SET name = ?, category = ?, description = ?, status = ?,
-                   sort_order = ?, updated_at = ?
+               SET name = ?, category = ?, description = ?,
+                   form_schema_json = ?, settings_json = ?,
+                   status = ?, sort_order = ?, updated_at = ?
              WHERE id = ?
             """,
             (
                 payload.name,
                 payload.category,
                 payload.description,
+                json.dumps(payload_data["form_schema"], ensure_ascii=False),
+                json.dumps(payload_data["settings"], ensure_ascii=False),
                 payload.status,
                 payload.sort_order,
                 utcnow(),

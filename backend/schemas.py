@@ -232,10 +232,46 @@ class ApprovalFlowPayload(BaseModel):
         return self
 
 
+class ApprovalFormField(BaseModel):
+    key: str = Field(min_length=1, max_length=80)
+    label: str = Field(min_length=1, max_length=120)
+    type: Literal[
+        "text",
+        "textarea",
+        "number",
+        "amount",
+        "date",
+        "select",
+        "multi_select",
+        "attachment",
+        "description",
+    ] = "text"
+    required: bool = True
+    placeholder: str = Field(default="", max_length=200)
+    options: list[str] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def normalize(self):
+        self.key = self.key.strip()
+        self.label = self.label.strip()
+        self.placeholder = self.placeholder.strip()
+        self.options = [str(item).strip() for item in self.options if str(item).strip()]
+        return self
+
+
+class ApprovalSettings(BaseModel):
+    allow_withdraw: bool = True
+    allow_edit: bool = True
+    notify_approver: bool = True
+    submitter_scope: Literal["all", "permission"] = "all"
+
+
 class ApprovalCatalogPayload(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     category: str = Field(min_length=1, max_length=40)
     description: str = Field(default="", max_length=500)
+    form_schema: list[ApprovalFormField] = Field(default_factory=list, max_length=200)
+    settings: ApprovalSettings = Field(default_factory=ApprovalSettings)
     status: Literal["active", "disabled"] = "active"
     sort_order: int = Field(default=0, ge=0, le=100000)
 
@@ -244,9 +280,36 @@ class ApprovalCatalogPayload(BaseModel):
         self.name = self.name.strip()
         self.category = self.category.strip()
         self.description = self.description.strip()
-        if self.category not in APPROVAL_CATEGORIES:
-            raise ValueError("审批分类不正确")
+        if not self.category:
+            raise ValueError("审批分类不能为空")
         return self
+
+
+class ApprovalGroupPayload(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("分组名称不能为空")
+        return value
+
+
+class ApprovalOrderPayload(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=500)
+
+
+class ApprovalHandoverPayload(BaseModel):
+    source_user_id: int
+    source_user_name: str = Field(default="", max_length=120)
+    target_user_id: int
+    target_user_name: str = Field(default="", max_length=120)
+    approval_names: list[str] = Field(min_length=1, max_length=200)
+    scopes: list[Literal["pending", "started", "cc"]] = Field(
+        default_factory=lambda: ["pending", "started"], min_length=1
+    )
 
 
 class ApprovalAccessPayload(BaseModel):

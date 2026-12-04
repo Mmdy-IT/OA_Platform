@@ -15,6 +15,7 @@ import { ApprovalCatalogPage } from "./pages/ApprovalCatalogPage";
 import { ApprovalCenterPage } from "./pages/ApprovalCenterPage";
 import { ApprovalDataPage } from "./pages/ApprovalDataPage";
 import { ApprovalFlowsPage } from "./pages/ApprovalFlowsPage";
+import { ApprovalHandoverPage } from "./pages/ApprovalHandoverPage";
 import { ApprovalLaunchPage } from "./pages/ApprovalLaunchPage";
 import { BundleRulesPage } from "./pages/BundleRulesPage";
 import { ContractDetailPage } from "./pages/ContractDetailPage";
@@ -187,6 +188,14 @@ export default function App() {
                   }
                 />
                 <Route path="/approvals/data" element={<ApprovalDataPage />} />
+                <Route
+                  path="/approvals/handover"
+                  element={
+                    <RequireRole roles={["admin"]}>
+                      <ApprovalHandoverPage />
+                    </RequireRole>
+                  }
+                />
                 <Route
                   path="/approvals/catalog"
                   element={

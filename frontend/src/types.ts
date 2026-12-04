@@ -418,6 +418,8 @@ export interface ApprovalCatalogItem {
   name: string;
   category: string;
   description: string;
+  form_schema: ApprovalFormField[];
+  settings: ApprovalSettings;
   status: "active" | "disabled";
   sort_order: number;
   created_at: string;
@@ -428,8 +430,66 @@ export interface ApprovalCatalogPayload {
   name: string;
   category: string;
   description: string;
+  form_schema: ApprovalFormField[];
+  settings: ApprovalSettings;
   status: "active" | "disabled";
   sort_order: number;
+}
+
+export type ApprovalFieldType =
+  | "text"
+  | "textarea"
+  | "number"
+  | "amount"
+  | "date"
+  | "select"
+  | "multi_select"
+  | "attachment"
+  | "description";
+
+export interface ApprovalFormField {
+  key: string;
+  label: string;
+  type: ApprovalFieldType;
+  required: boolean;
+  placeholder: string;
+  options: string[];
+}
+
+export interface ApprovalSettings {
+  allow_withdraw: boolean;
+  allow_edit: boolean;
+  notify_approver: boolean;
+  submitter_scope: "all" | "permission";
+}
+
+export interface ApprovalGroup {
+  id: number;
+  name: string;
+  sort_order: number;
+  item_count: number;
+}
+
+export interface ApprovalHandoverSummary {
+  name: string;
+  pending_count: number;
+  started_count: number;
+  identity_count: number;
+}
+
+export interface ApprovalHandoverHistory {
+  id: number;
+  source_user_id: number;
+  source_user_name: string;
+  target_user_id: number;
+  target_user_name: string;
+  approval_names: string[];
+  scopes: string[];
+  pending_count: number;
+  started_count: number;
+  operator_name: string;
+  status: string;
+  created_at: string;
 }
 
 export interface ApprovalItemOption {

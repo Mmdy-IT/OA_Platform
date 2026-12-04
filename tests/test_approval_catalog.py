@@ -189,3 +189,116 @@ def test_approved_approval_request_grants_items(
     access = client.get("/api/approval-access/me").json()
     assert access["item_scope"] == "custom"
     assert set(access["items"]) == {first_key, requested_key}
+
+
+def test_approval_groups_and_copy(client, login_as):
+    login_as(client, "admin", "Admin@123")
+
+    groups = client.get("/api/approval-groups").json()["items"]
+    assert len(groups) >= len(APPROVAL_CATEGORIES)
+
+    created_group = client.post(
+        "/api/approval-groups", json={"name": "测试分组"}
+    )
+    assert created_group.status_code == 201, created_group.text
+    group_id = created_group.json()["id"]
+
+    created_item = client.post(
+        "/api/approval-catalog",
+        json={
+            "name": "测试分组审批",
+            "category": "测试分组",
+            "description": "",
+            "status": "active",
+            "sort_order": 0,
+        },
+    )
+    assert created_item.status_code == 201, created_item.text
+    item_id = created_item.json()["id"]
+
+    renamed = client.put(
+        f"/api/approval-groups/{group_id}", json={"name": "测试分组二"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    items = client.get("/api/approval-catalog?scope=all").json()["items"]
+    assert next(item for item in items if item["id"] == item_id)["category"] == "测试分组二"
+
+    copied = client.post(f"/api/approval-catalog/{item_id}/copy")
+    assert copied.status_code == 201, copied.text
+    copy = copied.json()
+    assert copy["name"].startswith("测试分组审批（副本）")
+    assert copy["status"] == "disabled"
+
+    blocked = client.delete(f"/api/approval-groups/{group_id}")
+    assert blocked.status_code == 409
+
+    client.delete(f"/api/approval-catalog/{copy['id']}")
+    client.delete(f"/api/approval-catalog/{item_id}")
+    removed = client.delete(f"/api/approval-groups/{group_id}")
+    assert removed.status_code == 200, removed.text
+
+
+def test_approval_form_schema_is_saved(client, login_as):
+    login_as(client, "admin", "Admin@123")
+    created = client.post(
+        "/api/approval-catalog",
+        json={
+            "name": "表单设计测试审批",
+            "category": "采购与供应链",
+            "description": "",
+            "status": "active",
+            "sort_order": 0,
+            "form_schema": [
+                {
+                    "key": "amount",
+                    "label": "申请金额",
+                    "type": "amount",
+                    "required": True,
+                    "placeholder": "请输入金额",
+                    "options": [],
+                }
+            ],
+            "settings": {
+                "allow_withdraw": False,
+                "allow_edit": True,
+                "notify_approver": True,
+                "submitter_scope": "permission",
+            },
+        },
+    )
+    assert created.status_code == 201, created.text
+    item = created.json()
+    assert item["form_schema"][0]["label"] == "申请金额"
+    assert item["settings"]["allow_withdraw"] is False
+    assert item["settings"]["submitter_scope"] == "permission"
+
+
+def test_approval_handover_history(client, login_as):
+    login_as(client, "business", "Business@123")
+    source = client.get("/api/auth/me").json()["user"]
+    login_as(client, "legal", "Legal@123")
+    target = client.get("/api/auth/me").json()["user"]
+    login_as(client, "admin", "Admin@123")
+
+    summary = client.get(
+        "/api/approval-handover/summary",
+        params={"target_user_id": source["id"]},
+    )
+    assert summary.status_code == 200, summary.text
+
+    created = client.post(
+        "/api/approval-handover",
+        json={
+            "source_user_id": source["id"],
+            "source_user_name": source["display_name"],
+            "target_user_id": target["id"],
+            "target_user_name": target["display_name"],
+            "approval_names": ["测试审批"],
+            "scopes": ["pending"],
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    history = client.get("/api/approval-handover/history")
+    assert history.status_code == 200, history.text
+    assert history.json()["items"][0]["approval_names"] == ["测试审批"]

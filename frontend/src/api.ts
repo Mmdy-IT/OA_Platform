@@ -8,6 +8,9 @@ import type {
   ApprovalCatalogPayload,
   ApprovalAccessUser,
   ApprovalItemGroup,
+  ApprovalGroup,
+  ApprovalHandoverHistory,
+  ApprovalHandoverSummary,
   Contract,
   ContractAttachment,
   BundleRule,
@@ -213,6 +216,64 @@ export const api = {
     }),
   deleteApprovalCatalog: (id: number) =>
     request<{ ok: boolean }>(`/approval-catalog/${id}`, { method: "DELETE" }),
+  copyApprovalCatalog: (id: number) =>
+    request<ApprovalCatalogItem>(`/approval-catalog/${id}/copy`, {
+      method: "POST",
+    }),
+  reorderApprovalCatalog: (ids: number[]) =>
+    request<{ ok: boolean }>("/approval-catalog/order", {
+      method: "PUT",
+      body: JSON.stringify({ ids }),
+    }),
+  approvalGroups: () =>
+    request<{ items: ApprovalGroup[] }>("/approval-groups"),
+  createApprovalGroup: (name: string) =>
+    request<{ id: number; name: string }>("/approval-groups", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+  updateApprovalGroup: (id: number, name: string) =>
+    request<{ ok: boolean }>(`/approval-groups/${id}`, {
+      method: "PUT",
+      body: JSON.stringify({ name }),
+    }),
+  deleteApprovalGroup: (id: number) =>
+    request<{ ok: boolean }>(`/approval-groups/${id}`, { method: "DELETE" }),
+  reorderApprovalGroups: (ids: number[]) =>
+    request<{ ok: boolean }>("/approval-groups/order", {
+      method: "PUT",
+      body: JSON.stringify({ ids }),
+    }),
+  approvalHandoverUsers: () =>
+    request<{ items: ApprovalFlowUser[] }>("/approval-handover/users"),
+  approvalHandoverSummary: (targetUserId: number, approvalNames?: string[]) => {
+    const search = new URLSearchParams({
+      target_user_id: String(targetUserId),
+    });
+    if (approvalNames?.length) {
+      search.set("approval_names", approvalNames.join(","));
+    }
+    return request<{ items: ApprovalHandoverSummary[] }>(
+      `/approval-handover/summary?${search.toString()}`,
+    );
+  },
+  createApprovalHandover: (payload: {
+    source_user_id: number;
+    source_user_name: string;
+    target_user_id: number;
+    target_user_name: string;
+    approval_names: string[];
+    scopes: ("pending" | "started" | "cc")[];
+  }) =>
+    request<{ id: number; pending_count: number; started_count: number }>(
+      "/approval-handover",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    ),
+  approvalHandoverHistory: () =>
+    request<{ items: ApprovalHandoverHistory[] }>("/approval-handover/history"),
   approvalAccess: () =>
     request<{ items: ApprovalAccessUser[] }>("/approval-access"),
   updateApprovalAccess: (oaUserId: number, canUse: boolean) =>

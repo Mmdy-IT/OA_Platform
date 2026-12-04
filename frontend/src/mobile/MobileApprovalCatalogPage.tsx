@@ -17,6 +17,13 @@ const EMPTY: ApprovalCatalogPayload = {
   name: "",
   category: "采购与供应链",
   description: "",
+  form_schema: [],
+  settings: {
+    allow_withdraw: true,
+    allow_edit: true,
+    notify_approver: true,
+    submitter_scope: "all",
+  },
   status: "active",
   sort_order: 0,
 };
@@ -74,6 +81,8 @@ export function MobileApprovalCatalogPage() {
       name: item.name,
       category: item.category,
       description: item.description,
+      form_schema: item.form_schema || [],
+      settings: item.settings || EMPTY.settings,
       status: item.status,
       sort_order: item.sort_order,
     });

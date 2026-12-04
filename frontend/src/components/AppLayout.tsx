@@ -15,6 +15,7 @@ import {
   SafetyCertificateOutlined,
   SettingOutlined,
   ShoppingCartOutlined,
+  SwapOutlined,
   TeamOutlined,
 } from "@ant-design/icons";
 import { Avatar, Badge, Button, Dropdown, Layout, Menu, Popover, Tag } from "antd";
@@ -41,6 +42,7 @@ const PAGE_NAMES: Record<string, string> = {
   "/approvals/center": "审批管理 / 审批中心",
   "/approvals/flows": "审批管理 / 审批流程",
   "/approvals/data": "审批管理 / 数据管理",
+  "/approvals/handover": "审批管理 / 审批交接",
   "/approvals/catalog": "审批管理 / 审批管理",
   "/permission-requests": "系统管理 / 权限申请",
   "/admin/permissions": "系统管理 / 权限管理",
@@ -78,6 +80,7 @@ function modulePathFor(pathname: string): string {
   if (pathname.startsWith("/approvals/center")) return "/approvals/center";
   if (pathname.startsWith("/approvals/flows")) return "/approvals/flows";
   if (pathname.startsWith("/approvals/data")) return "/approvals/data";
+  if (pathname.startsWith("/approvals/handover")) return "/approvals/handover";
   if (pathname.startsWith("/approvals/catalog")) return "/approvals/catalog";
   if (pathname.startsWith("/approvals/access")) return "/admin/permissions";
   if (pathname.startsWith("/approvals")) return "/approvals/launch";
@@ -254,6 +257,11 @@ export function AppLayout() {
       label: "数据管理",
     });
     if (user?.role === "admin") {
+      approvalChildren.push({
+        key: "/approvals/handover",
+        icon: <SwapOutlined />,
+        label: "审批交接",
+      });
       approvalChildren.push({
         key: "/approvals/catalog",
         icon: <CheckSquareOutlined />,

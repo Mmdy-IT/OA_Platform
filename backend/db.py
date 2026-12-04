@@ -216,6 +216,8 @@ CREATE TABLE IF NOT EXISTS oa_approval_catalog (
     name TEXT NOT NULL,
     category TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
+    form_schema_json TEXT NOT NULL DEFAULT '[]',
+    settings_json TEXT NOT NULL DEFAULT '{}',
     status TEXT NOT NULL DEFAULT 'active'
         CHECK (status IN ('active', 'disabled')),
     sort_order INTEGER NOT NULL DEFAULT 0,
@@ -226,6 +228,30 @@ CREATE TABLE IF NOT EXISTS oa_approval_catalog (
 
 CREATE INDEX IF NOT EXISTS idx_oa_approval_catalog_category
     ON oa_approval_catalog(category, status, sort_order);
+
+CREATE TABLE IF NOT EXISTS oa_approval_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS oa_approval_handover_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_user_id INTEGER NOT NULL,
+    source_user_name TEXT NOT NULL DEFAULT '',
+    target_user_id INTEGER NOT NULL,
+    target_user_name TEXT NOT NULL DEFAULT '',
+    approval_names_json TEXT NOT NULL DEFAULT '[]',
+    scopes_json TEXT NOT NULL DEFAULT '[]',
+    pending_count INTEGER NOT NULL DEFAULT 0,
+    started_count INTEGER NOT NULL DEFAULT 0,
+    operator_id INTEGER,
+    operator_name TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'completed',
+    created_at TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS oa_approval_access (
     oa_user_id INTEGER PRIMARY KEY,
@@ -286,6 +312,20 @@ def init_db() -> None:
             conn.execute(
                 "ALTER TABLE oa_approval_access "
                 "ADD COLUMN item_scope TEXT NOT NULL DEFAULT 'all'"
+            )
+        approval_catalog_columns = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(oa_approval_catalog)").fetchall()
+        }
+        if "form_schema_json" not in approval_catalog_columns:
+            conn.execute(
+                "ALTER TABLE oa_approval_catalog "
+                "ADD COLUMN form_schema_json TEXT NOT NULL DEFAULT '[]'"
+            )
+        if "settings_json" not in approval_catalog_columns:
+            conn.execute(
+                "ALTER TABLE oa_approval_catalog "
+                "ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}'"
             )
         template_columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(templates)").fetchall()
@@ -413,6 +453,7 @@ def init_db() -> None:
 
     seed_database()
     _seed_approval_catalog()
+    _seed_approval_groups()
 
 
 APPROVAL_CATALOG_SEEDS = [
@@ -431,6 +472,16 @@ APPROVAL_CATALOG_SEEDS = [
     ("证照借用", "行政与资产", "公司证照和资质借用", 20),
 ]
 
+APPROVAL_GROUP_SEEDS = [
+    "采购与供应链",
+    "财务与资金",
+    "合同及用章",
+    "产品信息与设计",
+    "账号与权限",
+    "人事与绩效",
+    "行政与资产",
+]
+
 
 def _seed_approval_catalog() -> None:
     with db_cursor(commit=True) as conn:
@@ -447,4 +498,23 @@ def _seed_approval_catalog() -> None:
                 ) VALUES (?, ?, ?, 'active', ?, NULL, ?, ?)
                 """,
                 (name, category, description, sort_order, now, now),
+            )
+
+
+def _seed_approval_groups() -> None:
+    with db_cursor(commit=True) as conn:
+        count = conn.execute(
+            "SELECT COUNT(*) AS total FROM oa_approval_groups"
+        ).fetchone()["total"]
+        if count:
+            return
+        now = utcnow()
+        for index, name in enumerate(APPROVAL_GROUP_SEEDS):
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO oa_approval_groups(
+                    name, sort_order, created_at, updated_at
+                ) VALUES (?, ?, ?, ?)
+                """,
+                (name, index * 10, now, now),
             )
