@@ -41,6 +41,7 @@ import { MobileAdminPermissionsPage } from "./mobile/MobileAdminPermissionsPage"
 import { MobileApprovalCatalogPage } from "./mobile/MobileApprovalCatalogPage";
 import { MobileApprovalCenterPage } from "./mobile/MobileApprovalCenterPage";
 import { MobileApprovalDataPage } from "./mobile/MobileApprovalDataPage";
+import { MobileApprovalHandoverPage } from "./mobile/MobileApprovalHandoverPage";
 import { MobileApprovalLaunchPage } from "./mobile/MobileApprovalLaunchPage";
 import { MobilePartyPage } from "./mobile/MobilePartyPage";
 import { MobilePermissionRequestPage } from "./mobile/MobilePermissionRequestPage";
@@ -343,6 +344,14 @@ export default function App() {
                     element={
                       <RequireRole roles={["admin"]}>
                         <MobileApprovalCatalogPage />
+                      </RequireRole>
+                    }
+                  />
+                  <Route
+                    path="/approvals/handover"
+                    element={
+                      <RequireRole roles={["admin"]}>
+                        <MobileApprovalHandoverPage />
                       </RequireRole>
                     }
                   />

@@ -1939,6 +1939,26 @@ def approval_handover_summary(
     return {"items": items}
 
 
+def _replace_user_in_definition(
+    definition: dict, source_user_id: int, target_user_id: int
+) -> tuple[dict, int]:
+    changed = 0
+    for node in definition.get("nodes") or []:
+        if str(node.get("approver_type") or "") != "user":
+            continue
+        user_ids = [int(item) for item in node.get("user_ids") or []]
+        if source_user_id not in user_ids:
+            continue
+        replaced = []
+        for user_id in user_ids:
+            value = target_user_id if user_id == source_user_id else user_id
+            if value not in replaced:
+                replaced.append(value)
+        node["user_ids"] = replaced
+        changed += 1
+    return definition, changed
+
+
 @app.post("/api/approval-handover", status_code=status.HTTP_201_CREATED)
 def create_approval_handover(
     payload: ApprovalHandoverPayload,
@@ -1953,6 +1973,7 @@ def create_approval_handover(
     now = utcnow()
     pending_count = 0
     started_count = 0
+    identity_count = 0
     with db_cursor(commit=True) as conn:
         if "pending" in payload.scopes:
             rows = conn.execute(
@@ -2004,6 +2025,75 @@ def create_approval_handover(
                     *names,
                 ],
             )
+        if "identity" in payload.scopes:
+            approval_rows = conn.execute(
+                f"""
+                SELECT ca.id, ca.definition_snapshot_json
+                  FROM contract_approvals ca
+                  JOIN contracts c ON c.id = ca.contract_id
+                 WHERE ca.status = 'pending'
+                   AND c.template_name IN ({placeholders})
+                """,
+                names,
+            ).fetchall()
+            for approval_row in approval_rows:
+                definition = _load_json(
+                    approval_row["definition_snapshot_json"], {"nodes": []}
+                )
+                updated, changed = _replace_user_in_definition(
+                    definition, payload.source_user_id, payload.target_user_id
+                )
+                if changed:
+                    identity_count += changed
+                    conn.execute(
+                        "UPDATE contract_approvals SET definition_snapshot_json = ?, updated_at = ? WHERE id = ?",
+                        (
+                            json.dumps(updated, ensure_ascii=False),
+                            now,
+                            approval_row["id"],
+                        ),
+                    )
+            flow_rows = conn.execute(
+                f"""
+                SELECT DISTINCT approval_flow_id
+                  FROM templates
+                 WHERE name IN ({placeholders})
+                   AND approval_flow_id IS NOT NULL
+                """,
+                names,
+            ).fetchall()
+            for flow_row in flow_rows:
+                versions = conn.execute(
+                    """
+                    SELECT id, definition_json
+                      FROM approval_flow_versions
+                     WHERE flow_id = ? AND status IN ('draft', 'published')
+                    """,
+                    (flow_row["approval_flow_id"],),
+                ).fetchall()
+                for version in versions:
+                    definition = _load_json(
+                        version["definition_json"], {"nodes": []}
+                    )
+                    updated, changed = _replace_user_in_definition(
+                        definition,
+                        payload.source_user_id,
+                        payload.target_user_id,
+                    )
+                    if changed:
+                        identity_count += changed
+                        conn.execute(
+                            "UPDATE approval_flow_versions SET definition_json = ?, updated_at = ? WHERE id = ?",
+                            (
+                                json.dumps(updated, ensure_ascii=False),
+                                now,
+                                version["id"],
+                            ),
+                        )
+                conn.execute(
+                    "UPDATE approval_flows SET updated_at = ? WHERE id = ?",
+                    (now, flow_row["approval_flow_id"]),
+                )
         cursor = conn.execute(
             """
             INSERT INTO oa_approval_handover_history(
@@ -2030,6 +2120,7 @@ def create_approval_handover(
         "id": int(cursor.lastrowid),
         "pending_count": int(pending_count),
         "started_count": int(started_count),
+        "identity_count": int(identity_count),
     }
 
 

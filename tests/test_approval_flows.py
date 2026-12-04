@@ -258,3 +258,86 @@ def test_flow_condition_skips_node_when_amount_is_below_threshold(client, login_
     )
     assert approved.status_code == 200, approved.text
     assert approved.json()["status"] == "approved"
+
+
+def test_handover_updates_running_snapshot_and_flow_definition(client, login_as):
+    login_as(client, "legal", "Legal@123")
+    source = client.get("/api/auth/me").json()["user"]
+    template = create_plain_template(client, "交接节点测试模板")
+    response = client.post(
+        "/api/approval-flows",
+        json={
+            "name": "交接节点流程",
+            "code": "HANDOVER_NODE",
+            "applicable_template_ids": [template["id"]],
+            "definition": {
+                "nodes": [
+                    {
+                        "key": "first",
+                        "name": "第一节点",
+                        "type": "approval",
+                        "approver_type": "user",
+                        "user_ids": [source["id"]],
+                        "mode": "any",
+                        "condition": None,
+                    },
+                    {
+                        "key": "second",
+                        "name": "第二节点",
+                        "type": "approval",
+                        "approver_type": "user",
+                        "user_ids": [source["id"]],
+                        "mode": "any",
+                        "condition": None,
+                    },
+                ]
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    flow = response.json()
+    assert client.post(f"/api/approval-flows/{flow['id']}/publish").status_code == 200
+
+    login_as(client, "business", "Business@123")
+    contract = create_contract(client, template["id"], "交接快照测试合同")
+    assert client.post(f"/api/contracts/{contract['id']}/submit").status_code == 200
+
+    login_as(client, "admin", "Admin@123")
+    target = client.get("/api/auth/me").json()["user"]
+    handed = client.post(
+        "/api/approval-handover",
+        json={
+            "source_user_id": source["id"],
+            "source_user_name": source["display_name"],
+            "target_user_id": target["id"],
+            "target_user_name": target["display_name"],
+            "approval_names": [template["name"]],
+            "scopes": ["pending", "identity"],
+        },
+    )
+    assert handed.status_code == 201, handed.text
+
+    login_as(client, "legal", "Legal@123")
+    denied = client.post(
+        f"/api/contracts/{contract['id']}/review",
+        json={"decision": "approve", "comment": ""},
+    )
+    assert denied.status_code != 200
+
+    login_as(client, "admin", "Admin@123")
+    first = client.post(
+        f"/api/contracts/{contract['id']}/review",
+        json={"decision": "approve", "comment": ""},
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["status"] == "pending"
+    second = client.post(
+        f"/api/contracts/{contract['id']}/review",
+        json={"decision": "approve", "comment": ""},
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["status"] == "approved"
+
+    flow_detail = client.get(f"/api/approval-flows/{flow['id']}").json()
+    for node in flow_detail["published"]["definition"]["nodes"]:
+        assert node["user_ids"] == [target["id"]]

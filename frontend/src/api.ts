@@ -263,9 +263,14 @@ export const api = {
     target_user_id: number;
     target_user_name: string;
     approval_names: string[];
-    scopes: ("pending" | "started" | "cc")[];
+    scopes: ("pending" | "started" | "identity" | "cc")[];
   }) =>
-    request<{ id: number; pending_count: number; started_count: number }>(
+    request<{
+      id: number;
+      pending_count: number;
+      started_count: number;
+      identity_count: number;
+    }>(
       "/approval-handover",
       {
         method: "POST",

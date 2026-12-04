@@ -29,6 +29,7 @@ import { formatDateTime } from "../utils";
 const SCOPE_LABELS: Record<string, string> = {
   pending: "待处理的审批",
   started: "已发起的审批（进行中）",
+  identity: "审批身份",
   cc: "抄送人",
 };
 
@@ -41,9 +42,12 @@ export function ApprovalHandoverPage() {
   const [loading, setLoading] = useState(false);
   const [handoverOpen, setHandoverOpen] = useState(false);
   const [targetId, setTargetId] = useState<number | null>(null);
-  const [scopes, setScopes] = useState<("pending" | "started" | "cc")[]>([
+  const [scopes, setScopes] = useState<
+    ("pending" | "started" | "identity" | "cc")[]
+  >([
     "pending",
     "started",
+    "identity",
   ]);
   const [saving, setSaving] = useState(false);
   const [history, setHistory] = useState<ApprovalHandoverHistory[]>([]);
@@ -99,7 +103,7 @@ export function ApprovalHandoverPage() {
     }
     setHandoverNames(names);
     setTargetId(null);
-    setScopes(["pending", "started"]);
+    setScopes(["pending", "started", "identity"]);
     setHandoverOpen(true);
   };
 
@@ -387,11 +391,14 @@ export function ApprovalHandoverPage() {
             <Checkbox.Group
               value={scopes}
               onChange={(values) =>
-                setScopes(values as ("pending" | "started" | "cc")[])
+                setScopes(
+                  values as ("pending" | "started" | "identity" | "cc")[],
+                )
               }
               options={[
                 { label: "待处理的审批", value: "pending" },
                 { label: "已发起的审批（进行中）", value: "started" },
+                { label: "审批身份（节点审批人）", value: "identity" },
                 { label: "抄送人", value: "cc" },
               ]}
             />

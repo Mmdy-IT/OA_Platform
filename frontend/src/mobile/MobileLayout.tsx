@@ -29,6 +29,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/approvals/center": "审批中心",
   "/approvals/data": "数据管理",
   "/approvals/catalog": "审批管理",
+  "/approvals/handover": "审批交接",
   "/contracts": "合同列表",
   "/party-a": "甲方主体信息",
   "/parties": "乙方主体信息",
@@ -90,7 +91,10 @@ export function MobileLayout() {
           { label: "审批中心", path: "/approvals/center", icon: "审", badge: "待办" },
           { label: "数据管理", path: "/approvals/data", icon: "数", badge: "进入" },
           ...(user?.role === "admin"
-            ? [{ label: "审批管理", path: "/approvals/catalog", icon: "管", badge: "管理" }]
+            ? [
+                { label: "审批管理", path: "/approvals/catalog", icon: "管", badge: "管理" },
+                { label: "审批交接", path: "/approvals/handover", icon: "交", badge: "管理" },
+              ]
             : []),
         ],
       },
@@ -117,6 +121,7 @@ export function MobileLayout() {
       "/approvals/center",
       "/approvals/data",
       "/approvals/catalog",
+      "/approvals/handover",
       "/party-a",
       "/parties",
       "/reviews",

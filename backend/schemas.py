@@ -307,7 +307,7 @@ class ApprovalHandoverPayload(BaseModel):
     target_user_id: int
     target_user_name: str = Field(default="", max_length=120)
     approval_names: list[str] = Field(min_length=1, max_length=200)
-    scopes: list[Literal["pending", "started", "cc"]] = Field(
+    scopes: list[Literal["pending", "started", "identity", "cc"]] = Field(
         default_factory=lambda: ["pending", "started"], min_length=1
     )
 

@@ -3353,6 +3353,141 @@ button.template-card:hover {
   }
 }
 
+.mobile-approval-editor-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.mobile-form-designer {
+  display: grid;
+  gap: 10px;
+}
+
+.mobile-field-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.mobile-field-palette button {
+  padding: 7px 9px;
+  border: 1px solid var(--palette-moss);
+  border-radius: 7px;
+  color: var(--palette-sage);
+  background: var(--palette-paper);
+  font-size: 10px;
+}
+
+.mobile-field-card {
+  display: grid;
+  padding: 11px;
+  gap: 8px;
+  border: 1px solid #e2e7dc;
+  border-radius: 10px;
+  background: var(--palette-paper);
+}
+
+.mobile-field-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mobile-field-card-head > span {
+  color: var(--palette-sage-soft);
+  font-size: 9px;
+}
+
+.mobile-field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+}
+
+.mobile-field-row label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--palette-sage-soft);
+  font-size: 10px;
+}
+
+.mobile-form-preview-card {
+  display: grid;
+  padding: 14px;
+  gap: 10px;
+  border: 1px solid var(--palette-moss);
+  border-radius: 16px;
+  background: #f7f8f3;
+  box-shadow: 0 12px 28px rgba(70, 81, 50, 0.1);
+}
+
+.mobile-form-preview-head {
+  display: flex;
+  padding-bottom: 9px;
+  flex-direction: column;
+  gap: 4px;
+  border-bottom: 1px solid #e2e7dc;
+}
+
+.mobile-form-preview-head span {
+  color: var(--palette-sage-soft);
+  font-size: 8.5px;
+}
+
+.mobile-form-preview-head strong {
+  color: var(--palette-sage);
+  font-size: 13px;
+}
+
+.mobile-form-preview-card label {
+  display: grid;
+  gap: 5px;
+}
+
+.mobile-form-preview-card label > span {
+  color: var(--palette-sage);
+  font-size: 10px;
+}
+
+.mobile-form-preview-card label em {
+  margin-left: 3px;
+  color: #b35345;
+  font-style: normal;
+}
+
+.mobile-form-preview-card label small {
+  color: var(--palette-sage-soft);
+  font-size: 10px;
+}
+
+.mobile-handover-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.mobile-handover-preview {
+  display: flex;
+  padding: 12px;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border-radius: 10px;
+  background: #f3f5ee;
+  color: var(--palette-sage);
+  font-size: 11px;
+}
+
+.mobile-handover-scope-title {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--palette-sage);
+  font-size: 10.5px;
+}
+
 .approval-category-popover .ant-popover-inner {
   padding: 0;
   overflow: hidden;
