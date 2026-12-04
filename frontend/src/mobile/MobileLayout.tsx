@@ -25,7 +25,10 @@ export function useMobileNav(): MobileNavContextValue {
 
 const PAGE_TITLES: Record<string, string> = {
   "/dashboard": "工作台",
-  "/approvals": "审批管理",
+  "/approvals/launch": "发起审批",
+  "/approvals/center": "审批中心",
+  "/approvals/data": "数据管理",
+  "/approvals/catalog": "审批管理",
   "/contracts": "合同列表",
   "/party-a": "甲方主体信息",
   "/parties": "乙方主体信息",
@@ -39,6 +42,7 @@ const PAGE_TITLES: Record<string, string> = {
 
 function pageTitle(pathname: string): string {
   if (/^\/contracts\/\d+$/.test(pathname)) return "合同详情";
+  if (PAGE_TITLES[pathname]) return PAGE_TITLES[pathname];
   const found = Object.keys(PAGE_TITLES).find((path) => pathname.startsWith(path));
   return found ? PAGE_TITLES[found] : "绵绵聚道";
 }
@@ -68,6 +72,9 @@ export function MobileLayout() {
           ...(allowed("parties")
             ? [{ label: "乙方主体信息", path: "/parties", icon: "乙", badge: "进入" }]
             : []),
+          ...(allowed("reviews")
+            ? [{ label: "审核工作台", path: "/reviews", icon: "审", badge: "待办" }]
+            : []),
           ...(allowed("templates")
             ? [
                 { label: "合同模板", path: "/templates", icon: "模", badge: "桌面端" },
@@ -79,12 +86,11 @@ export function MobileLayout() {
       {
         name: "审批管理",
         items: [
-          { label: "审批概览", path: "/approvals", icon: "批", badge: "进入" },
-          ...(allowed("reviews")
-            ? [{ label: "审核工作台", path: "/reviews", icon: "审", badge: "待办" }]
-            : []),
-          ...(allowed("approval_flows") || allowed("templates")
-            ? [{ label: "审批流程", path: "/approval-flows", icon: "流", badge: "桌面端" }]
+          { label: "发起审批", path: "/approvals/launch", icon: "发", badge: "进入" },
+          { label: "审批中心", path: "/approvals/center", icon: "审", badge: "待办" },
+          { label: "数据管理", path: "/approvals/data", icon: "数", badge: "进入" },
+          ...(user?.role === "admin"
+            ? [{ label: "审批管理", path: "/approvals/catalog", icon: "管", badge: "管理" }]
             : []),
         ],
       },
@@ -107,7 +113,10 @@ export function MobileLayout() {
   const openModule = (path: string) => {
     const mobilePaths = new Set([
       "/contracts",
-      "/approvals",
+      "/approvals/launch",
+      "/approvals/center",
+      "/approvals/data",
+      "/approvals/catalog",
       "/party-a",
       "/parties",
       "/reviews",

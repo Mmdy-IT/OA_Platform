@@ -48,14 +48,7 @@ export function MobileContractDetailPage() {
     !!contract &&
     hasPermission(user, "reviews") &&
     contract.status === "pending" &&
-    contract.creator_id !== user?.id &&
-    (!contract.approval ||
-      contract.approval.tasks.some(
-        (task) =>
-          task.approver_id === user?.id &&
-          task.status === "pending" &&
-          task.node_key === contract.approval?.current_node_key,
-      ));
+    contract.creator_id !== user?.id;
   const canSubmit =
     !!contract &&
     hasPermission(user, "contracts") &&

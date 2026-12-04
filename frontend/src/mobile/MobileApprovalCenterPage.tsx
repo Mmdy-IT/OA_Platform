@@ -1,0 +1,174 @@
+import { AuditOutlined, RightOutlined } from "@ant-design/icons";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { api, ApiError } from "../api";
+import { hasPermission, useAuth } from "../auth";
+import type { ContractSummary } from "../types";
+import { compactDate, STATUS_LABEL, statusTone } from "./contractUtils";
+
+type TabKey = "todo" | "done" | "cc" | "mine" | "other";
+
+const TABS: { key: TabKey; label: string }[] = [
+  { key: "todo", label: "待办" },
+  { key: "done", label: "已办" },
+  { key: "cc", label: "抄送" },
+  { key: "mine", label: "已发起" },
+  { key: "other", label: "其他" },
+];
+
+export function MobileApprovalCenterPage() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const canReview = hasPermission(user, "reviews");
+  const [todo, setTodo] = useState<ContractSummary[]>([]);
+  const [done, setDone] = useState<ContractSummary[]>([]);
+  const [mine, setMine] = useState<ContractSummary[]>([]);
+  const [other, setOther] = useState<ContractSummary[]>([]);
+  const [tab, setTab] = useState<TabKey>("todo");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      api.contracts({ status: "pending" }),
+      api.contracts(),
+      canReview
+        ? api.contracts({ scope: "all", status: "pending" })
+        : Promise.resolve({ items: [], total: 0 }),
+      canReview
+        ? api.contracts({ scope: "all", status: "approved" })
+        : Promise.resolve({ items: [], total: 0 }),
+      canReview
+        ? api.contracts({ scope: "all", status: "rejected" })
+        : Promise.resolve({ items: [], total: 0 }),
+      canReview
+        ? api.contracts({ scope: "all" })
+        : Promise.resolve({ items: [], total: 0 }),
+    ])
+      .then(([pendingMine, myAll, pendingAll, approvedAll, rejectedAll, all]) => {
+        if (!active) return;
+        setTodo(canReview ? pendingAll.items : pendingMine.items);
+        setMine(myAll.items);
+        setDone(
+          [...approvedAll.items, ...rejectedAll.items].filter(
+            (item) => item.reviewer_id === user?.id,
+          ),
+        );
+        setOther(canReview ? all.items : myAll.items);
+      })
+      .catch((caught) => {
+        if (active) {
+          setError(
+            caught instanceof ApiError ? caught.message : "审批中心加载失败",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [canReview, user?.id]);
+
+  const lists: Record<TabKey, ContractSummary[]> = {
+    todo,
+    done,
+    cc: [],
+    mine,
+    other,
+  };
+  const counts = useMemo(
+    () => ({
+      todo: todo.length,
+      done: done.length,
+      cc: 0,
+      mine: mine.length,
+      other: other.length,
+    }),
+    [done, mine, other, todo],
+  );
+  const current = lists[tab];
+
+  return (
+    <div className="mobile-page-body">
+      <section className="mobile-review-summary">
+        <div>
+          <span>APPROVAL CENTER</span>
+          <strong>{loading ? "…" : counts.todo}</strong>
+          <small>{canReview ? "项待我审批" : "项待处理"}</small>
+        </div>
+        <span className="mobile-review-mark">
+          <AuditOutlined />
+        </span>
+      </section>
+
+      {error && <div className="mobile-empty-note">{error}</div>}
+
+      <div className="mobile-filter-row">
+        {TABS.map((item) => (
+          <button
+            type="button"
+            key={item.key}
+            className={tab === item.key ? "active" : ""}
+            onClick={() => setTab(item.key)}
+          >
+            {item.label} {counts[item.key]}
+          </button>
+        ))}
+      </div>
+
+      <div className="mobile-section-head mobile-list-head">
+        <div>
+          <span>MY APPROVALS</span>
+          <h3>{TABS.find((item) => item.key === tab)?.label}</h3>
+        </div>
+        <span className="mobile-muted-count">
+          {loading ? "加载中…" : `${current.length} 项`}
+        </span>
+      </div>
+
+      {tab === "cc" ? (
+        <div className="mobile-empty-note">暂无抄送审批</div>
+      ) : (
+        <div className="mobile-contract-list">
+          {current.map((contract) => (
+            <button
+              type="button"
+              className="mobile-contract-card"
+              key={contract.id}
+              onClick={() => navigate(`/contracts/${contract.id}`)}
+            >
+              <div className="mobile-contract-top">
+                <span className="mobile-contract-category">
+                  {contract.template_name}
+                </span>
+                <span
+                  className={`mobile-status mobile-status-${statusTone(contract.status)}`}
+                >
+                  {STATUS_LABEL[contract.status]}
+                </span>
+              </div>
+              <h4>{contract.title}</h4>
+              <p>
+                {contract.contract_no || "配套审批"} · {contract.creator_name}
+              </p>
+              <div className="mobile-contract-meta">
+                <span>
+                  {compactDate(contract.submitted_at || contract.updated_at)}
+                </span>
+                <span className="mobile-card-link">
+                  {tab === "todo" ? "去处理" : "查看"} <RightOutlined />
+                </span>
+              </div>
+            </button>
+          ))}
+          {!loading && current.length === 0 && (
+            <div className="mobile-empty-note">暂无审批事项</div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

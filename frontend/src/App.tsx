@@ -37,7 +37,10 @@ import { MobileHomePage } from "./mobile/MobileHomePage";
 import { MobileLayout } from "./mobile/MobileLayout";
 import { MobileMyPage } from "./mobile/MobileMyPage";
 import { MobileAdminPermissionsPage } from "./mobile/MobileAdminPermissionsPage";
-import { MobileApprovalsPage } from "./mobile/MobileApprovalsPage";
+import { MobileApprovalCatalogPage } from "./mobile/MobileApprovalCatalogPage";
+import { MobileApprovalCenterPage } from "./mobile/MobileApprovalCenterPage";
+import { MobileApprovalDataPage } from "./mobile/MobileApprovalDataPage";
+import { MobileApprovalLaunchPage } from "./mobile/MobileApprovalLaunchPage";
 import { MobilePartyPage } from "./mobile/MobilePartyPage";
 import { MobilePermissionRequestPage } from "./mobile/MobilePermissionRequestPage";
 import { MobileProcurementPage } from "./mobile/MobileProcurementPage";
@@ -307,19 +310,31 @@ export default function App() {
                     }
                   />
                   <Route
-                    path="/approvals"
-                    element={
-                      <RequirePermission permissions={["contracts", "reviews"]}>
-                        <MobileApprovalsPage />
-                      </RequirePermission>
-                    }
-                  />
-                  <Route
                     path="/contracts"
                     element={
                       <RequirePermission permissions={["contracts", "reviews"]}>
                         <MobileContractsPage />
                       </RequirePermission>
+                    }
+                  />
+                  <Route
+                    path="/approvals/launch"
+                    element={<MobileApprovalLaunchPage />}
+                  />
+                  <Route
+                    path="/approvals/center"
+                    element={<MobileApprovalCenterPage />}
+                  />
+                  <Route
+                    path="/approvals/data"
+                    element={<MobileApprovalDataPage />}
+                  />
+                  <Route
+                    path="/approvals/catalog"
+                    element={
+                      <RequireRole roles={["admin"]}>
+                        <MobileApprovalCatalogPage />
+                      </RequireRole>
                     }
                   />
                   <Route

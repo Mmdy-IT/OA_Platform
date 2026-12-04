@@ -8648,36 +8648,6 @@ button.template-card:hover {
   font-size: 9.5px;
 }
 
-.approval-overview-links {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.approval-overview-links button {
-  display: flex;
-  min-height: 48px;
-  padding: 9px 10px;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid var(--palette-moss);
-  border-radius: 9px;
-  color: var(--palette-sage);
-  background: var(--palette-paper);
-  font-size: 10px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.approval-overview-links button:hover {
-  background: #f3f6ec;
-}
-
-.approval-overview-links .anticon {
-  color: var(--palette-sage-soft);
-  font-size: 14px;
-}
-
 .approval-center-cc {
   display: flex;
   padding: 50px 0;
