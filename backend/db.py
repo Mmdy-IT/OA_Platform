@@ -237,6 +237,12 @@ CREATE TABLE IF NOT EXISTS oa_approval_groups (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS oa_app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS oa_approval_handover_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     source_user_id INTEGER NOT NULL,
@@ -485,10 +491,23 @@ APPROVAL_GROUP_SEEDS = [
 
 def _seed_approval_catalog() -> None:
     with db_cursor(commit=True) as conn:
-        count = conn.execute("SELECT COUNT(*) AS total FROM oa_approval_catalog").fetchone()["total"]
-        if count:
+        seeded = conn.execute(
+            "SELECT value FROM oa_app_settings WHERE key = 'approval_catalog_seeded'"
+        ).fetchone()
+        if seeded and str(seeded["value"]) == "1":
             return
+        count = conn.execute("SELECT COUNT(*) AS total FROM oa_approval_catalog").fetchone()["total"]
         now = utcnow()
+        if count:
+            conn.execute(
+                """
+                INSERT INTO oa_app_settings(key, value, updated_at)
+                VALUES ('approval_catalog_seeded', '1', ?)
+                ON CONFLICT(key) DO UPDATE SET value = '1', updated_at = excluded.updated_at
+                """,
+                (now,),
+            )
+            return
         for name, category, description, sort_order in APPROVAL_CATALOG_SEEDS:
             conn.execute(
                 """
@@ -499,6 +518,14 @@ def _seed_approval_catalog() -> None:
                 """,
                 (name, category, description, sort_order, now, now),
             )
+        conn.execute(
+            """
+            INSERT INTO oa_app_settings(key, value, updated_at)
+            VALUES ('approval_catalog_seeded', '1', ?)
+            ON CONFLICT(key) DO UPDATE SET value = '1', updated_at = excluded.updated_at
+            """,
+            (now,),
+        )
 
 
 def _seed_approval_groups() -> None:
