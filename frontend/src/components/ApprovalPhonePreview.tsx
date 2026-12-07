@@ -143,11 +143,21 @@ function PhoneField({
   }
 
   if (field.type === "table") {
-    const columns = String(field.settings?.columns || "名称、数量、金额")
-      .split(/[、,]/)
-      .map((item) => item.trim())
-      .filter(Boolean)
-      .slice(0, 3);
+    const storedColumns = field.settings?.columns_data;
+    const columns = Array.isArray(storedColumns)
+      ? storedColumns
+          .map((column) =>
+            typeof column === "object" && column
+              ? String((column as { title?: string }).title || "")
+              : "",
+          )
+          .filter(Boolean)
+          .slice(0, 3)
+      : String(field.settings?.columns || "名称、数量、金额")
+          .split(/[、,]/)
+          .map((item) => item.trim())
+          .filter(Boolean)
+          .slice(0, 3);
     return (
       <div className={`${className} is-block`} onClick={handleClick}>
         <VisibilityBadge field={field} />

@@ -14,6 +14,7 @@ import {
 import {
   Alert,
   Button,
+  DatePicker,
   Dropdown,
   Empty,
   Input,
@@ -31,6 +32,7 @@ import {
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import type { DataNode } from "antd/es/tree";
+import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -496,12 +498,25 @@ export function ApprovalCatalogPage() {
                 onChange={(value) => setSetting("format", value)}
                 options={[
                   { value: "none", label: "不校验" },
+                  { value: "number", label: "数字" },
                   { value: "email", label: "邮箱" },
                   { value: "phone", label: "手机号" },
                   { value: "url", label: "网址" },
+                  { value: "idcard", label: "身份证" },
+                  { value: "custom", label: "自定义正则" },
                 ]}
               />
             </label>
+            {String(setting("format", "none")) === "custom" && (
+              <label className="approval-settings-field">
+                <span>正则表达式</span>
+                <Input
+                  value={String(setting("pattern", ""))}
+                  onChange={(event) => setSetting("pattern", event.target.value)}
+                  placeholder="如：^[A-Z]{2}\\d{6}$"
+                />
+              </label>
+            )}
           </>
         );
       case "textarea":
@@ -532,6 +547,17 @@ export function ApprovalCatalogPage() {
       case "number":
         return (
           <>
+            <label className="approval-settings-field">
+              <span>数字格式</span>
+              <Select
+                value={String(setting("number_format", "normal"))}
+                onChange={(value) => setSetting("number_format", value)}
+                options={[
+                  { value: "normal", label: "普通数字" },
+                  { value: "percent", label: "百分比" },
+                ]}
+              />
+            </label>
             <label className="approval-settings-field">
               <span>小数位数</span>
               <InputNumber
@@ -597,35 +623,89 @@ export function ApprovalCatalogPage() {
         );
       case "formula":
         return (
-          <label className="approval-settings-field">
-            <span>计算公式</span>
-            <Input.TextArea
-              rows={2}
-              value={String(setting("expression", ""))}
-              onChange={(event) => setSetting("expression", event.target.value)}
-              placeholder="例如：金额 * 数量"
-            />
-          </label>
+          <>
+            <label className="approval-settings-field">
+              <span>计算公式</span>
+              <Input.TextArea
+                rows={2}
+                value={String(setting("expression", ""))}
+                onChange={(event) => setSetting("expression", event.target.value)}
+                placeholder="例如：金额 * 数量"
+              />
+            </label>
+            <label className="approval-settings-field">
+              <span>结果小数位</span>
+              <InputNumber
+                min={0}
+                max={6}
+                value={Number(setting("precision", 2))}
+                onChange={(value) => setSetting("precision", Number(value || 0))}
+                style={{ width: "100%" }}
+              />
+            </label>
+          </>
         );
       case "select":
       case "multi_select":
         return (
           <>
-            <label className="approval-settings-field">
-              <span>选项（用顿号或换行分隔）</span>
-              <Input.TextArea
-                rows={3}
-                value={field.options.join("、")}
-                onChange={(event) =>
-                  updateField(index, {
-                    options: event.target.value
-                      .split(/[、,\n]/)
-                      .map((item) => item.trim())
-                      .filter(Boolean),
-                  })
-                }
-              />
-            </label>
+            <div className="approval-settings-field">
+              <span>选项</span>
+              <div className="approval-settings-columns">
+                {field.options.map((option, optionIndex) => (
+                  <div
+                    className="approval-settings-column-row"
+                    key={`option-${optionIndex}`}
+                  >
+                    <Input
+                      value={option}
+                      onChange={(event) => {
+                        const next = [...field.options];
+                        next[optionIndex] = event.target.value;
+                        updateField(index, { options: next });
+                      }}
+                      onBlur={() =>
+                        updateField(index, {
+                          options: field.options.filter((item) =>
+                            item.trim(),
+                          ),
+                        })
+                      }
+                      maxLength={60}
+                    />
+                    <Button
+                      type="text"
+                      size="small"
+                      danger
+                      disabled={field.options.length <= 1}
+                      icon={<DeleteOutlined />}
+                      onClick={() =>
+                        updateField(index, {
+                          options: field.options.filter(
+                            (_, itemIndex) => itemIndex !== optionIndex,
+                          ),
+                        })
+                      }
+                    />
+                  </div>
+                ))}
+                <Button
+                  type="dashed"
+                  block
+                  icon={<PlusOutlined />}
+                  onClick={() =>
+                    updateField(index, {
+                      options: [
+                        ...field.options,
+                        `选项${field.options.length + 1}`,
+                      ],
+                    })
+                  }
+                >
+                  添加选项
+                </Button>
+              </div>
+            </div>
             <label className="approval-settings-field">
               <span>排列方式</span>
               <Radio.Group
@@ -814,17 +894,29 @@ export function ApprovalCatalogPage() {
         );
       case "address":
         return (
-          <label className="approval-settings-field">
-            <span>地址级别</span>
-            <Select
-              value={String(setting("level", "detail"))}
-              onChange={(value) => setSetting("level", value)}
-              options={[
-                { value: "city", label: "省市区" },
-                { value: "detail", label: "省市区 + 详细地址" },
-              ]}
-            />
-          </label>
+          <>
+            <label className="approval-settings-field">
+              <span>地址级别</span>
+              <Select
+                value={String(setting("level", "detail"))}
+                onChange={(value) => setSetting("level", value)}
+                options={[
+                  { value: "city", label: "省市区" },
+                  { value: "detail", label: "省市区 + 详细地址" },
+                ]}
+              />
+            </label>
+            <label className="approval-settings-field">
+              <span>默认值</span>
+              <Input
+                value={String(setting("default_address", ""))}
+                onChange={(event) =>
+                  setSetting("default_address", event.target.value)
+                }
+                placeholder="选填"
+              />
+            </label>
+          </>
         );
       case "location":
         return (
@@ -867,17 +959,113 @@ export function ApprovalCatalogPage() {
         );
       case "serial_number":
         return null;
-      case "table":
+      case "table": {
+        const storedColumns = setting("columns_data", null) as
+          | Array<{ title?: string; type?: string; required?: boolean }>
+          | null;
+        const columnsData =
+          Array.isArray(storedColumns) && storedColumns.length
+            ? storedColumns.map((column) => ({
+                title: String(column.title || "未命名字段"),
+                type: String(column.type || "text"),
+                required: Boolean(column.required),
+              }))
+            : String(setting("columns", "名称、数量、金额"))
+                .split(/[、,]/)
+                .map((title) => title.trim())
+                .filter(Boolean)
+                .map((title) => ({ title, type: "text", required: false }));
+        const saveColumns = (
+          columns: Array<{ title: string; type: string; required: boolean }>,
+        ) => {
+          setSetting("columns_data", columns);
+          setSetting("columns", columns.map((column) => column.title).join("、"));
+        };
         return (
           <>
-            <label className="approval-settings-field">
-              <span>列名（用顿号或换行分隔）</span>
-              <Input.TextArea
-                rows={3}
-                value={String(setting("columns", "名称、数量、金额"))}
-                onChange={(event) => setSetting("columns", event.target.value)}
-              />
-            </label>
+            <div className="approval-settings-field">
+              <span>明细字段</span>
+              <div className="approval-settings-columns">
+                {columnsData.map((column, columnIndex) => (
+                  <div
+                    className="approval-settings-column-row"
+                    key={`column-${columnIndex}`}
+                  >
+                    <Input
+                      value={column.title}
+                      onChange={(event) => {
+                        const next = [...columnsData];
+                        next[columnIndex] = {
+                          ...next[columnIndex],
+                          title: event.target.value,
+                        };
+                        saveColumns(next);
+                      }}
+                      maxLength={30}
+                    />
+                    <Select
+                      value={column.type}
+                      onChange={(value) => {
+                        const next = [...columnsData];
+                        next[columnIndex] = {
+                          ...next[columnIndex],
+                          type: value,
+                        };
+                        saveColumns(next);
+                      }}
+                      options={[
+                        { value: "text", label: "文本" },
+                        { value: "number", label: "数字" },
+                        { value: "amount", label: "金额" },
+                        { value: "date", label: "日期" },
+                        { value: "select", label: "选项" },
+                      ]}
+                    />
+                    <Tooltip title="该列必填">
+                      <Switch
+                        size="small"
+                        checked={column.required}
+                        onChange={(checked) => {
+                          const next = [...columnsData];
+                          next[columnIndex] = {
+                            ...next[columnIndex],
+                            required: checked,
+                          };
+                          saveColumns(next);
+                        }}
+                      />
+                    </Tooltip>
+                    <Button
+                      type="text"
+                      size="small"
+                      danger
+                      disabled={columnsData.length <= 1}
+                      icon={<DeleteOutlined />}
+                      onClick={() =>
+                        saveColumns(
+                          columnsData.filter(
+                            (_, index) => index !== columnIndex,
+                          ),
+                        )
+                      }
+                    />
+                  </div>
+                ))}
+                <Button
+                  type="dashed"
+                  block
+                  icon={<PlusOutlined />}
+                  onClick={() =>
+                    saveColumns([
+                      ...columnsData,
+                      { title: `字段${columnsData.length + 1}`, type: "text", required: false },
+                    ])
+                  }
+                >
+                  添加明细字段
+                </Button>
+              </div>
+            </div>
             <div className="approval-settings-line">
               <span>允许新增行</span>
               <Switch
@@ -894,6 +1082,7 @@ export function ApprovalCatalogPage() {
             </div>
           </>
         );
+      }
       case "bitable":
         return (
           <label className="approval-settings-field">
@@ -993,6 +1182,38 @@ export function ApprovalCatalogPage() {
               placeholder="不设置"
               style={{ width: "100%" }}
             />
+          ) : field.type === "date" ? (
+            <DatePicker
+              value={
+                field.default_value ? dayjs(field.default_value) : null
+              }
+              onChange={(date) =>
+                updateField(index, {
+                  default_value: date ? date.format("YYYY-MM-DD") : "",
+                })
+              }
+              style={{ width: "100%" }}
+            />
+          ) : field.type === "date_range" ? (
+            <DatePicker.RangePicker
+              value={
+                field.default_value
+                  ? [
+                      dayjs(field.default_value.split(" ~ ")[0]),
+                      dayjs(field.default_value.split(" ~ ")[1]),
+                    ]
+                  : null
+              }
+              onChange={(dates) =>
+                updateField(index, {
+                  default_value:
+                    dates?.[0] && dates?.[1]
+                      ? `${dates[0].format("YYYY-MM-DD")} ~ ${dates[1].format("YYYY-MM-DD")}`
+                      : "",
+                })
+              }
+              style={{ width: "100%" }}
+            />
           ) : (
             <Input
               value={field.default_value || ""}
@@ -1000,11 +1221,7 @@ export function ApprovalCatalogPage() {
                 updateField(index, { default_value: event.target.value })
               }
               placeholder={
-                field.type === "date"
-                  ? "如：2026-12-07"
-                  : field.type === "date_range"
-                    ? "如：2026-12-07 至 2026-12-31"
-                    : "选填"
+                "选填"
               }
             />
           )}
