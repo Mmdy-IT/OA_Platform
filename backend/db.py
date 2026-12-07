@@ -1,15 +1,38 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pymysql
+from pymysql.cursors import DictCursor
+
+from .config import get_database_settings, get_db_backend
+
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("OA_DATA_DIR", str(BASE_DIR / "data"))).resolve()
 DB_PATH = DATA_DIR / "oa.db"
+BACKEND = get_db_backend()
+
+IntegrityError = (sqlite3.IntegrityError, pymysql.err.IntegrityError)
+
+TABLE_MAP = {
+    "users": "oa_users",
+    "templates": "oa_templates",
+    "contract_bundles": "oa_contract_bundles",
+    "contract_bundle_rules": "oa_contract_bundle_rules",
+    "contracts": "oa_contracts",
+    "contract_events": "oa_contract_events",
+    "contract_attachments": "oa_contract_attachments",
+    "approval_flows": "oa_approval_flows",
+    "approval_flow_versions": "oa_approval_flow_versions",
+    "contract_approvals": "oa_contract_approvals",
+    "contract_approval_tasks": "oa_contract_approval_tasks",
+}
 
 
 SCHEMA = """
@@ -279,17 +302,135 @@ CREATE INDEX IF NOT EXISTS idx_oa_approval_item_access_user
 """
 
 
+def active_backend() -> str:
+    return (os.getenv("OA_DB_BACKEND") or BACKEND).strip().lower()
+
+
+def _rewrite_table_names(sql: str) -> str:
+    """Prefix local OA tables without touching string literals."""
+    output: list[str] = []
+    index = 0
+    length = len(sql)
+    while index < length:
+        char = sql[index]
+        if char in {"'", '"', "`"}:
+            quote = char
+            end = index + 1
+            while end < length:
+                if sql[end] == quote:
+                    if quote == "'" and end + 1 < length and sql[end + 1] == "'":
+                        end += 2
+                        continue
+                    break
+                end += 1
+            output.append(sql[index : end + 1])
+            index = end + 1
+            continue
+        if char.isalpha() or char == "_":
+            end = index + 1
+            while end < length and (sql[end].isalnum() or sql[end] == "_"):
+                end += 1
+            token = sql[index:end]
+            output.append(TABLE_MAP.get(token.lower(), token))
+            index = end
+            continue
+        output.append(char)
+        index += 1
+    return "".join(output)
+
+
+_ON_CONFLICT_RE = re.compile(
+    r"ON\s+CONFLICT\s*\([^)]*\)\s+DO\s+UPDATE\s+SET\s+(.*)$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _translate_mysql(sql: str, has_params: bool = False) -> str:
+    sql = _rewrite_table_names(sql)
+    sql = re.sub(r"\bINSERT\s+OR\s+IGNORE\b", "INSERT IGNORE", sql, flags=re.IGNORECASE)
+    sql = re.sub(r"\bINSERT\s+OR\s+REPLACE\b", "REPLACE", sql, flags=re.IGNORECASE)
+
+    def replace_conflict(match: re.Match[str]) -> str:
+        assignments = re.sub(
+            r"\bexcluded\.(\w+)",
+            r"VALUES(\1)",
+            match.group(1),
+            flags=re.IGNORECASE,
+        )
+        return "ON DUPLICATE KEY UPDATE " + assignments
+
+    sql = _ON_CONFLICT_RE.sub(replace_conflict, sql)
+    if "oa_app_settings" in sql:
+        sql = re.sub(r"\bkey\b", "setting_key", sql)
+    if has_params and "%" in sql:
+        sql = sql.replace("%", "%%")
+    return sql.replace("?", "%s")
+
+
+class MySQLConnection:
+    """Small sqlite3-style facade over a PyMySQL connection."""
+
+    def __init__(self, connection: pymysql.connections.Connection):
+        self._connection = connection
+
+    def execute(self, sql: str, params=None):
+        cursor = self._connection.cursor()
+        if params is None:
+            cursor.execute(_translate_mysql(sql, has_params=False))
+        else:
+            cursor.execute(_translate_mysql(sql, has_params=True), params)
+        return cursor
+
+    def executemany(self, sql: str, seq_of_params):
+        cursor = self._connection.cursor()
+        cursor.executemany(_translate_mysql(sql, has_params=True), seq_of_params)
+        return cursor
+
+    def commit(self) -> None:
+        self._connection.commit()
+
+    def rollback(self) -> None:
+        self._connection.rollback()
+
+    def close(self) -> None:
+        self._connection.close()
+
+
 def utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def get_connection() -> sqlite3.Connection:
+def _get_sqlite_connection() -> sqlite3.Connection:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     return conn
+
+
+def _get_mysql_connection() -> MySQLConnection:
+    settings = get_database_settings()
+    connection = pymysql.connect(
+        host=str(settings["host"]),
+        port=int(settings["port"]),
+        user=str(settings["user"]),
+        password=str(settings["password"]),
+        database=str(settings["database"]),
+        charset="utf8mb4",
+        cursorclass=DictCursor,
+        autocommit=False,
+        connect_timeout=8,
+        read_timeout=20,
+        write_timeout=20,
+    )
+    return MySQLConnection(connection)
+
+
+def get_connection():
+    if active_backend() == "sqlite":
+        return _get_sqlite_connection()
+    return _get_mysql_connection()
 
 
 @contextmanager
@@ -306,7 +447,7 @@ def db_cursor(commit: bool = False):
         conn.close()
 
 
-def init_db() -> None:
+def _init_sqlite() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with db_cursor(commit=True) as conn:
         conn.executescript(SCHEMA)
@@ -455,10 +596,27 @@ def init_db() -> None:
             """
         )
 
+
+def _init_mysql() -> None:
+    from .mysql_schema import MYSQL_SCHEMA_STATEMENTS
+
+    with db_cursor(commit=True) as conn:
+        for statement in MYSQL_SCHEMA_STATEMENTS:
+            conn.execute(statement)
+
+
+def init_db(seed: bool = True) -> None:
+    if active_backend() == "sqlite":
+        _init_sqlite()
+    else:
+        _init_mysql()
+    if not seed:
+        return
+
     from .seed import seed_database
 
     seed_database()
-    _seed_approval_catalog()
+    _seed_approval_catalog(include_examples=active_backend() == "sqlite")
     _seed_approval_groups()
 
 
@@ -489,7 +647,7 @@ APPROVAL_GROUP_SEEDS = [
 ]
 
 
-def _seed_approval_catalog() -> None:
+def _seed_approval_catalog(include_examples: bool = True) -> None:
     with db_cursor(commit=True) as conn:
         seeded = conn.execute(
             "SELECT value FROM oa_app_settings WHERE key = 'approval_catalog_seeded'"
@@ -498,7 +656,7 @@ def _seed_approval_catalog() -> None:
             return
         count = conn.execute("SELECT COUNT(*) AS total FROM oa_approval_catalog").fetchone()["total"]
         now = utcnow()
-        if count:
+        if count or not include_examples:
             conn.execute(
                 """
                 INSERT INTO oa_app_settings(key, value, updated_at)

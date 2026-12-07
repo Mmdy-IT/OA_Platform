@@ -18,7 +18,7 @@
 - 自动版本号：模板创建固定为 `V1.0`，正文或空白项结构发生变化时自动升级小版本（如 `V1.1`、`V1.10`），仅调整名称等说明信息不升版本。
 - 逐项填写要求：模板可设置通用填写要求，每个空白项可设置独立要求、占位提示和是否必填。
 - 合同管理：业务人员可选择模板起草合同，保存草稿、修改已驳回合同、提交审核、撤回审核、删除草稿；合同列表只展示本人发起的合同，按每页 10 条分页。
-- 合同附件：新建或编辑合同时可上传 Excel、Word、PDF 及图片附件，支持多文件、下载和删除；首次在新建页上传附件时会自动保存合同草稿。附件文件保存在 `data/attachments`，记录保存在 SQLite `contract_attachments` 表。
+- 合同附件：新建或编辑合同时可上传 Excel、Word、PDF 及图片附件，支持多文件、下载和删除；首次在新建页上传附件时会自动保存合同草稿。附件文件保存在 `data/attachments`，记录保存在 `mmdy_db.oa_contract_attachments` 表。
 - 合同表格行调整：起草或修改合同时，可在不改动模板表头和列结构的前提下增删正文行；新增行为按表头命名的空白输入行，可逐列填写，并通过拖拽左侧行号图标调整行顺序。表格包含「序号」列时，序号会按数据行顺序自动生成并在增删、拖拽后重新排列；行内容与顺序随合同保存，并同步到详情预览与正式 PDF。
 - 金额自动汇总：表格同时包含「数量」「单价」「总额（元）」列时，新增行会按「数量 × 单价」自动计算并锁定行总额；合同正文使用 `{{总额}}`、`{{总金额}}` 时，系统自动汇总「总额（元）」列中所有数据行（含新增行）并排除合计行；使用 `{{大写总额}}`、`{{总金额大写}}` 时，根据总额自动生成人民币大写金额。对于 `{{总费用大写}}`、`{{金额大写}}` 这类「对应小写字段 + 大写」的字段，也会根据小写金额自动生成中文大写。表格中的合计行会按所有明细行的「总额（元）」自动累加，并同步生成大写金额。模板正文可直接使用 `{{预付款}}`、`{{尾款}}`，系统按合同总额（优先取表格「总额（元）」合计，其次取总额/总费用/合同金额等字段）自动计算 30% 预付款与 70% 尾款，并以人民币大写展示；尾款按总额扣减预付款计算，确保两者合计与总额一致。汇总、预付款、尾款和大写字段均为只读，保存和 PDF 生成时会再次校验计算。
 - 日期显示：日期字段在表单、合同预览和 PDF 中统一使用 `YYYY年MM月DD日` 格式。
@@ -40,13 +40,16 @@
 
 ## 技术方案
 
-- 后端：FastAPI + SQLite + ReportLab
+- 后端：FastAPI + MySQL + Redis + ReportLab
 - 前端：React 18 + TypeScript + Vite + Ant Design 5
-- 鉴权：服务端会话、HttpOnly + SameSite Cookie、PBKDF2-SHA256 密码哈希
+- 鉴权：Redis 服务端会话、HttpOnly + SameSite Cookie、PBKDF2-SHA256 密码哈希
 - 权限：`mmdy_db.oa_user_permission` 按人员保存子模块权限，接入飞书后使用 `union_id` 匹配身份
-- 数据：默认保存在 `data/oa.db`，首次启动自动建表并写入演示数据
+- 数据：业务数据统一保存在 `mmdy_db` 的 `oa_*` 表；Redis 只保存登录会话
+- 测试：自动化测试使用临时 SQLite 和内存会话，不依赖 MySQL/Redis
 
 ## 本地启动
+
+本地开发如果没有 Redis，可先把 `config.ini` 的 `session.allow_memory_fallback` 设为 `true`，Redis 不可用时自动降级为进程内会话；生产环境必须使用 Redis。
 
 ```powershell
 cd D:\OA平台
@@ -66,11 +69,24 @@ cd ..
 
 ```ini
 [database]
+backend = mysql
 host = your-mysql-host
 port = 3306
 user = your-mysql-user
 password = your-mysql-password
 name = mmdy_db
+
+[redis]
+host = 127.0.0.1
+port = 6379
+password =
+db = 0
+session_prefix = oa_session:
+
+[session]
+backend = redis
+ttl_hours = 8
+allow_memory_fallback = false
 
 [tables]
 party = mmdy_party_info
@@ -100,7 +116,35 @@ $env:OA_PARTY_DB_PORT = "3306"
 $env:OA_PARTY_DB_USER = "your-mysql-user"
 $env:OA_PARTY_DB_PASSWORD = "your-mysql-password"
 $env:OA_PARTY_DB_NAME = "mmdy_db"
+$env:OA_DB_BACKEND = "mysql"
+$env:OA_REDIS_HOST = "127.0.0.1"
+$env:OA_REDIS_PORT = "6379"
+$env:OA_REDIS_PASSWORD = ""
+$env:OA_REDIS_DB = "0"
+$env:OA_SESSION_BACKEND = "redis"
 ```
+
+## 数据迁移
+
+正式环境使用 MySQL；`OA_DB_BACKEND=sqlite` 仅用于本地开发和自动化测试。首次从旧版 SQLite 切换到 MySQL 时，先确认 `config.ini` 的 MySQL 配置可连接，再执行：
+
+```powershell
+cd D:\OA_Platform
+$env:OA_DB_BACKEND = "mysql"
+D:\OA_Platform\.venv\Scripts\python.exe D:\OA_Platform\scripts\migrate_sqlite_to_mysql.py --dry-run
+D:\OA_Platform\.venv\Scripts\python.exe D:\OA_Platform\scripts\migrate_sqlite_to_mysql.py
+```
+
+迁移脚本会：
+
+- 自动创建 `mmdy_db` 中的 `oa_*` 业务表；
+- 按外键顺序复制用户、模板、合同、附件、审批流程、审批目录、权限等数据；
+- 保留原主键 ID，并通过 `ON DUPLICATE KEY UPDATE` 支持重复执行；
+- 跳过旧的 `sessions` 表，登录会话改由 Redis 保存。
+
+迁移完成后启动服务即可。SQLite 文件只作为迁移来源保留，不再参与正式读写。
+
+注意：如果本地 `config.ini` 也指向服务器的 `mmdy_db`，本地和服务器会读写同一套 `oa_*` 表。需要隔离时，本地可设置 `OA_DB_BACKEND=sqlite`，或为本地单独分配一个 MySQL 库。
 
 连接复用规则：
 
@@ -112,7 +156,7 @@ $env:OA_PARTY_DB_NAME = "mmdy_db"
 
 人员权限表首次打开「系统管理 / 权限管理」时会自动创建，并把 OA 本地人员同步进去。若 `mmdy_db` 暂时不可用，登录与合同功能会按角色默认权限降级运行，权限管理页面会提示数据库不可用。
 
-人员角色以 `mmdy_db.oa_user_permission.role` 为唯一依据，本地 SQLite `users.role` 只用于初始化新人员，不会反向覆盖远程权限表。直接修改远程表后刷新页面即可生效；默认不缓存权限数据，如需降低远程查询频率，可通过 `OA_PERMISSION_CACHE_SECONDS` 设置缓存秒数。
+人员角色以 `mmdy_db.oa_user_permission.role` 为唯一依据，本地 `oa_users.role` 只用于初始化新人员，不会反向覆盖远程权限表。直接修改远程表后刷新页面即可生效；默认不缓存权限数据，如需降低远程查询频率，可通过 `OA_PERMISSION_CACHE_SECONDS` 设置缓存秒数。
 
 表名也可以按需通过 `OA_PARTY_DB_TABLE`、`OA_WAREHOUSE_DB_TABLE`、`OA_CONTRACT_ARCHIVE_TABLE`、`OA_USER_PERMISSION_TABLE` 临时覆盖。
 
@@ -214,7 +258,7 @@ Vite 会把 `/api` 代理到 `http://127.0.0.1:8000`，因此后端仍需同时�
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-测试使用临时 SQLite 数据库，覆盖登录鉴权、子模块权限、人员权限管理接口、合同创建与提交、甲方主体编号与当日流水编号、必填校验、法务审核、合同状态同步、流水号归档、PDF 下载、合同表格行调整、模板 CRUD/归档/已归档删除、Word 导入、中文占位符、自动版本号、甲方/乙方主体库接口与合同包规则。
+测试使用临时 SQLite 数据库和内存会话，覆盖登录鉴权、子模块权限、人员权限管理接口、合同创建与提交、甲方主体编号与当日流水编号、必填校验、法务审核、合同状态同步、流水号归档、PDF 下载、合同表格行调整、模板 CRUD/归档/已归档删除、Word 导入、中文占位符、自动版本号、甲方/乙方主体库接口与合同包规则。
 
 ## 部署注意事项
 
@@ -222,7 +266,7 @@ Vite 会把 `/api` 代理到 `http://127.0.0.1:8000`，因此后端仍需同时�
 
 - 接入飞书鉴权，并使用 `oa_user_permission.union_id` 匹配人员；同时移除演示账号。
 - 使用 HTTPS，并设置 `OA_SECURE_COOKIE=true`。
-- 将 SQLite 替换为 PostgreSQL/MySQL，或至少配置数据库文件定期备份。
+- 为 MySQL `mmdy_db` 和 Redis 配置定期备份与监控；生产环境不要开启内存会话降级。
 - 增加 CSRF 防护、登录限流、密码修改与账号停用能力。
 - 按公司制度接入电子签章、水印、合同编号规则和归档系统。
 - PDF 中文渲染默认读取 Windows 的宋体、黑体、仿宋、楷体、微软雅黑字体；Linux 部署需安装对应中文字体，未匹配到的字体将回退到默认中文字体。
@@ -233,7 +277,8 @@ Vite 会把 `/api` 代理到 `http://127.0.0.1:8000`，因此后端仍需同时�
 backend/            FastAPI、数据访问、鉴权、PDF 生成
 frontend/src/       React 页面与组件
 frontend/dist/      生产构建产物（由 npm run build 生成）
-data/               SQLite 数据文件
+data/               附件与旧版 SQLite 迁移源文件
+scripts/            数据迁移脚本
 tests/              API 自动化测试
 main.py             服务入口
 start.ps1           一键构建并启动

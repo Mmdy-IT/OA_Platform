@@ -1,0 +1,355 @@
+from __future__ import annotations
+
+
+TABLE_OPTIONS = (
+    "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+)
+
+
+MYSQL_SCHEMA_STATEMENTS: tuple[str, ...] = (
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_users (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        username VARCHAR(150) NOT NULL,
+        password_hash VARCHAR(255) NOT NULL,
+        display_name VARCHAR(150) NOT NULL,
+        role VARCHAR(20) NOT NULL,
+        department VARCHAR(255) NOT NULL DEFAULT '',
+        created_at VARCHAR(40) NOT NULL,
+        last_login_at VARCHAR(40) NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uk_oa_users_username (username),
+        CONSTRAINT chk_oa_users_role
+            CHECK (role IN ('admin', 'legal', 'business'))
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_approval_flows (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        name VARCHAR(255) NOT NULL,
+        code VARCHAR(100) NOT NULL DEFAULT '',
+        description TEXT NOT NULL,
+        catalog_id BIGINT NULL,
+        applicable_template_ids_json LONGTEXT NOT NULL DEFAULT ('[]'),
+        status VARCHAR(20) NOT NULL DEFAULT 'draft',
+        current_version VARCHAR(50) NOT NULL DEFAULT '',
+        created_by BIGINT NULL,
+        created_at VARCHAR(40) NOT NULL,
+        updated_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uk_oa_approval_flows_catalog (catalog_id),
+        KEY idx_oa_approval_flows_status (status),
+        CONSTRAINT fk_oa_approval_flows_creator
+            FOREIGN KEY (created_by) REFERENCES oa_users(id),
+        CONSTRAINT chk_oa_approval_flows_status
+            CHECK (status IN ('draft', 'active', 'disabled'))
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_approval_flow_versions (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        flow_id BIGINT NOT NULL,
+        version VARCHAR(50) NOT NULL,
+        definition_json LONGTEXT NOT NULL DEFAULT ('{{"nodes": []}}'),
+        status VARCHAR(20) NOT NULL DEFAULT 'draft',
+        published_at VARCHAR(40) NULL,
+        published_by BIGINT NULL,
+        created_at VARCHAR(40) NOT NULL,
+        updated_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uk_oa_approval_flow_versions (flow_id, version),
+        KEY idx_oa_approval_flow_versions_flow (flow_id, status),
+        CONSTRAINT fk_oa_approval_flow_versions_flow
+            FOREIGN KEY (flow_id) REFERENCES oa_approval_flows(id)
+            ON DELETE CASCADE,
+        CONSTRAINT fk_oa_approval_flow_versions_publisher
+            FOREIGN KEY (published_by) REFERENCES oa_users(id),
+        CONSTRAINT chk_oa_approval_flow_versions_status
+            CHECK (status IN ('draft', 'published', 'archived'))
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_templates (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        name VARCHAR(255) NOT NULL,
+        contract_code VARCHAR(50) NOT NULL DEFAULT 'HT',
+        category VARCHAR(100) NOT NULL DEFAULT '',
+        description TEXT NOT NULL,
+        instructions TEXT NOT NULL,
+        content LONGTEXT NOT NULL,
+        fields_json LONGTEXT NOT NULL DEFAULT ('[]'),
+        approval_flow_id BIGINT NULL,
+        version VARCHAR(50) NOT NULL DEFAULT 'V1.0',
+        status VARCHAR(20) NOT NULL DEFAULT 'active',
+        created_by BIGINT NULL,
+        created_at VARCHAR(40) NOT NULL,
+        updated_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id),
+        KEY idx_oa_templates_status (status),
+        CONSTRAINT fk_oa_templates_flow
+            FOREIGN KEY (approval_flow_id) REFERENCES oa_approval_flows(id)
+            ON DELETE SET NULL,
+        CONSTRAINT fk_oa_templates_creator
+            FOREIGN KEY (created_by) REFERENCES oa_users(id),
+        CONSTRAINT chk_oa_templates_status
+            CHECK (status IN ('active', 'archived'))
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_contract_bundles (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        bundle_no VARCHAR(100) NOT NULL,
+        creator_id BIGINT NOT NULL,
+        creator_name VARCHAR(150) NOT NULL,
+        department VARCHAR(255) NOT NULL DEFAULT '',
+        created_at VARCHAR(40) NOT NULL,
+        updated_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uk_oa_contract_bundles_no (bundle_no),
+        CONSTRAINT fk_oa_contract_bundles_creator
+            FOREIGN KEY (creator_id) REFERENCES oa_users(id)
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_contract_bundle_rules (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        name VARCHAR(255) NOT NULL DEFAULT '',
+        trigger_template_id BIGINT NOT NULL,
+        required_template_id BIGINT NOT NULL,
+        enabled TINYINT NOT NULL DEFAULT 1,
+        created_at VARCHAR(40) NOT NULL,
+        updated_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uk_oa_contract_bundle_rules (trigger_template_id, required_template_id),
+        KEY idx_oa_contract_bundle_rules_trigger (trigger_template_id, enabled),
+        CONSTRAINT fk_oa_contract_bundle_rules_trigger
+            FOREIGN KEY (trigger_template_id) REFERENCES oa_templates(id)
+            ON DELETE CASCADE,
+        CONSTRAINT fk_oa_contract_bundle_rules_required
+            FOREIGN KEY (required_template_id) REFERENCES oa_templates(id)
+            ON DELETE CASCADE
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_contracts (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        contract_no VARCHAR(100) NOT NULL,
+        contract_code VARCHAR(50) NOT NULL DEFAULT 'HT',
+        template_id BIGINT NULL,
+        template_name VARCHAR(255) NOT NULL,
+        template_version VARCHAR(50) NOT NULL,
+        template_category VARCHAR(100) NOT NULL DEFAULT '',
+        template_content LONGTEXT NOT NULL,
+        fields_schema_json LONGTEXT NOT NULL DEFAULT ('[]'),
+        title VARCHAR(255) NOT NULL,
+        field_values_json LONGTEXT NOT NULL DEFAULT ('{{}}'),
+        table_adjustments_json LONGTEXT NOT NULL DEFAULT ('{{}}'),
+        bundle_id BIGINT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'draft',
+        creator_id BIGINT NOT NULL,
+        creator_name VARCHAR(150) NOT NULL,
+        created_at VARCHAR(40) NOT NULL,
+        updated_at VARCHAR(40) NOT NULL,
+        submitted_at VARCHAR(40) NULL,
+        reviewed_at VARCHAR(40) NULL,
+        reviewer_id BIGINT NULL,
+        reviewer_name VARCHAR(150) NULL,
+        review_comment TEXT NOT NULL DEFAULT (''),
+        PRIMARY KEY (id),
+        UNIQUE KEY uk_oa_contracts_no (contract_no),
+        KEY idx_oa_contracts_creator (creator_id),
+        KEY idx_oa_contracts_status (status),
+        KEY idx_oa_contracts_updated (updated_at),
+        CONSTRAINT fk_oa_contracts_template
+            FOREIGN KEY (template_id) REFERENCES oa_templates(id)
+            ON DELETE SET NULL,
+        CONSTRAINT fk_oa_contracts_bundle
+            FOREIGN KEY (bundle_id) REFERENCES oa_contract_bundles(id)
+            ON DELETE SET NULL,
+        CONSTRAINT fk_oa_contracts_creator
+            FOREIGN KEY (creator_id) REFERENCES oa_users(id),
+        CONSTRAINT fk_oa_contracts_reviewer
+            FOREIGN KEY (reviewer_id) REFERENCES oa_users(id),
+        CONSTRAINT chk_oa_contracts_status
+            CHECK (status IN ('draft', 'pending', 'approved', 'rejected'))
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_contract_events (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        contract_id BIGINT NOT NULL,
+        action VARCHAR(50) NOT NULL,
+        actor_id BIGINT NULL,
+        actor_name VARCHAR(150) NOT NULL,
+        from_status VARCHAR(20) NULL,
+        to_status VARCHAR(20) NULL,
+        comment TEXT NOT NULL DEFAULT (''),
+        created_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id),
+        KEY idx_oa_contract_events_contract (contract_id, id),
+        CONSTRAINT fk_oa_contract_events_contract
+            FOREIGN KEY (contract_id) REFERENCES oa_contracts(id)
+            ON DELETE CASCADE,
+        CONSTRAINT fk_oa_contract_events_actor
+            FOREIGN KEY (actor_id) REFERENCES oa_users(id)
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_contract_attachments (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        contract_id BIGINT NOT NULL,
+        original_name VARCHAR(512) NOT NULL,
+        stored_name VARCHAR(255) NOT NULL,
+        content_type VARCHAR(255) NOT NULL DEFAULT '',
+        size BIGINT NOT NULL DEFAULT 0,
+        uploaded_by BIGINT NULL,
+        created_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id),
+        KEY idx_oa_contract_attachments_contract (contract_id, id),
+        CONSTRAINT fk_oa_contract_attachments_contract
+            FOREIGN KEY (contract_id) REFERENCES oa_contracts(id)
+            ON DELETE CASCADE,
+        CONSTRAINT fk_oa_contract_attachments_uploader
+            FOREIGN KEY (uploaded_by) REFERENCES oa_users(id)
+            ON DELETE SET NULL
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_contract_approvals (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        contract_id BIGINT NOT NULL,
+        flow_id BIGINT NULL,
+        flow_version_id BIGINT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending',
+        current_node_key VARCHAR(100) NOT NULL DEFAULT '',
+        condition_trace_json LONGTEXT NOT NULL DEFAULT ('{{}}'),
+        definition_snapshot_json LONGTEXT NOT NULL DEFAULT ('{{"nodes": []}}'),
+        started_at VARCHAR(40) NOT NULL,
+        finished_at VARCHAR(40) NULL,
+        created_at VARCHAR(40) NOT NULL,
+        updated_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id),
+        KEY idx_oa_contract_approvals_contract (contract_id, status),
+        CONSTRAINT fk_oa_contract_approvals_contract
+            FOREIGN KEY (contract_id) REFERENCES oa_contracts(id)
+            ON DELETE CASCADE,
+        CONSTRAINT fk_oa_contract_approvals_flow
+            FOREIGN KEY (flow_id) REFERENCES oa_approval_flows(id)
+            ON DELETE SET NULL,
+        CONSTRAINT fk_oa_contract_approvals_version
+            FOREIGN KEY (flow_version_id) REFERENCES oa_approval_flow_versions(id)
+            ON DELETE SET NULL,
+        CONSTRAINT chk_oa_contract_approvals_status
+            CHECK (status IN ('pending', 'approved', 'rejected', 'canceled'))
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_contract_approval_tasks (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        approval_id BIGINT NOT NULL,
+        contract_id BIGINT NOT NULL,
+        node_key VARCHAR(100) NOT NULL,
+        node_name VARCHAR(255) NOT NULL,
+        approver_id BIGINT NOT NULL,
+        approver_name VARCHAR(150) NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending',
+        comment TEXT NOT NULL DEFAULT (''),
+        acted_at VARCHAR(40) NULL,
+        created_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uk_oa_contract_approval_tasks (approval_id, node_key, approver_id),
+        KEY idx_oa_contract_approval_tasks_contract (contract_id, status),
+        KEY idx_oa_contract_approval_tasks_approver (approver_id, status),
+        CONSTRAINT fk_oa_contract_approval_tasks_approval
+            FOREIGN KEY (approval_id) REFERENCES oa_contract_approvals(id)
+            ON DELETE CASCADE,
+        CONSTRAINT fk_oa_contract_approval_tasks_contract
+            FOREIGN KEY (contract_id) REFERENCES oa_contracts(id)
+            ON DELETE CASCADE,
+        CONSTRAINT fk_oa_contract_approval_tasks_approver
+            FOREIGN KEY (approver_id) REFERENCES oa_users(id),
+        CONSTRAINT chk_oa_contract_approval_tasks_status
+            CHECK (status IN ('pending', 'approved', 'rejected', 'skipped'))
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_approval_catalog (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        name VARCHAR(255) NOT NULL,
+        category VARCHAR(100) NOT NULL,
+        description TEXT NOT NULL,
+        form_schema_json LONGTEXT NOT NULL DEFAULT ('[]'),
+        settings_json LONGTEXT NOT NULL DEFAULT ('{{}}'),
+        status VARCHAR(20) NOT NULL DEFAULT 'active',
+        sort_order INT NOT NULL DEFAULT 0,
+        created_by BIGINT NULL,
+        created_at VARCHAR(40) NOT NULL,
+        updated_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id),
+        KEY idx_oa_approval_catalog_category (category, status, sort_order),
+        CONSTRAINT fk_oa_approval_catalog_creator
+            FOREIGN KEY (created_by) REFERENCES oa_users(id),
+        CONSTRAINT chk_oa_approval_catalog_status
+            CHECK (status IN ('active', 'disabled'))
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_approval_groups (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        name VARCHAR(100) NOT NULL,
+        sort_order INT NOT NULL DEFAULT 0,
+        created_at VARCHAR(40) NOT NULL,
+        updated_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uk_oa_approval_groups_name (name)
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_app_settings (
+        setting_key VARCHAR(100) NOT NULL,
+        value LONGTEXT NOT NULL,
+        updated_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (setting_key)
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_approval_handover_history (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        source_user_id BIGINT NOT NULL,
+        source_user_name VARCHAR(150) NOT NULL DEFAULT '',
+        target_user_id BIGINT NOT NULL,
+        target_user_name VARCHAR(150) NOT NULL DEFAULT '',
+        approval_names_json LONGTEXT NOT NULL DEFAULT ('[]'),
+        scopes_json LONGTEXT NOT NULL DEFAULT ('[]'),
+        pending_count INT NOT NULL DEFAULT 0,
+        started_count INT NOT NULL DEFAULT 0,
+        operator_id BIGINT NULL,
+        operator_name VARCHAR(150) NOT NULL DEFAULT '',
+        status VARCHAR(20) NOT NULL DEFAULT 'completed',
+        created_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id)
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_approval_access (
+        oa_user_id BIGINT NOT NULL,
+        can_use TINYINT NOT NULL DEFAULT 1,
+        item_scope VARCHAR(20) NOT NULL DEFAULT 'all',
+        updated_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (oa_user_id),
+        CONSTRAINT chk_oa_approval_access_scope
+            CHECK (item_scope IN ('all', 'custom'))
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_approval_item_access (
+        oa_user_id BIGINT NOT NULL,
+        item_type VARCHAR(20) NOT NULL,
+        item_id BIGINT NOT NULL,
+        PRIMARY KEY (oa_user_id, item_type, item_id),
+        KEY idx_oa_approval_item_access_user (oa_user_id),
+        CONSTRAINT chk_oa_approval_item_access_type
+            CHECK (item_type IN ('catalog', 'template'))
+    ) {TABLE_OPTIONS}
+    """,
+)

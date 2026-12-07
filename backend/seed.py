@@ -251,7 +251,7 @@ def seed_database() -> None:
 
         for index, sample in enumerate(samples):
             template = templates[sample["template_name"]]
-            conn.execute(
+            cursor = conn.execute(
                 """
                 INSERT INTO contracts(
                     contract_no, contract_code, template_id, template_name, template_version,
@@ -282,7 +282,7 @@ def seed_database() -> None:
                     sample["review_comment"],
                 ),
             )
-            contract_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+            contract_id = cursor.lastrowid
             for action, actor, from_status, to_status, comment, created_at in sample["events"]:
                 conn.execute(
                     """

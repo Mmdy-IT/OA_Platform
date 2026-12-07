@@ -3,19 +3,19 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-import os
+import logging
 import secrets
-from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException, Request, status
 
+from . import session_store
 from .db import db_cursor, utcnow
 from .user_permissions import resolve_access_profile
 
 
 SESSION_COOKIE = "oa_session"
-SESSION_TTL_HOURS = int(os.getenv("OA_SESSION_HOURS", "8"))
 PASSWORD_ITERATIONS = 310_000
+logger = logging.getLogger(__name__)
 
 
 def hash_password(password: str) -> str:
@@ -48,24 +48,25 @@ def verify_password(password: str, encoded: str) -> bool:
 
 
 def create_session(user_id: int) -> tuple[str, int]:
-    token = secrets.token_urlsafe(40)
-    now = datetime.now(timezone.utc)
-    expires = now + timedelta(hours=SESSION_TTL_HOURS)
+    try:
+        token, max_age = session_store.create_session(user_id)
+    except session_store.SessionStoreError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="会话服务不可用，请联系管理员检查 Redis",
+        ) from exc
     with db_cursor(commit=True) as conn:
-        conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (utcnow(),))
-        conn.execute(
-            "INSERT INTO sessions(token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-            (token, user_id, now.isoformat(timespec="seconds"), expires.isoformat(timespec="seconds")),
-        )
         conn.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (utcnow(), user_id))
-    return token, SESSION_TTL_HOURS * 3600
+    return token, max_age
 
 
 def delete_session(token: str | None) -> None:
     if not token:
         return
-    with db_cursor(commit=True) as conn:
-        conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+    try:
+        session_store.delete_session(token)
+    except session_store.SessionStoreError:
+        logger.warning("Redis 会话删除失败，客户端 Cookie 仍会被清除")
 
 
 def _token_from_request(request: Request) -> str | None:
@@ -80,23 +81,30 @@ def get_current_user(request: Request) -> dict:
     if not token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="请先登录")
 
+    try:
+        user_id = session_store.get_session_user_id(token)
+    except session_store.SessionStoreError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="会话服务不可用，请联系管理员检查 Redis",
+        ) from exc
+    if user_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="登录已失效，请重新登录",
+        )
+
     with db_cursor() as conn:
         row = conn.execute(
             """
-            SELECT u.id, u.username, u.display_name, u.role, u.department,
-                   s.expires_at
-              FROM sessions s
-              JOIN users u ON u.id = s.user_id
-             WHERE s.token = ?
+            SELECT id, username, display_name, role, department
+              FROM users
+             WHERE id = ?
             """,
-            (token,),
+            (user_id,),
         ).fetchone()
         if not row:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登录已失效，请重新登录")
-        if datetime.fromisoformat(row["expires_at"]) <= datetime.now(timezone.utc):
-            conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
-            conn.commit()
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登录已过期，请重新登录")
     user = {
         "id": row["id"],
         "username": row["username"],

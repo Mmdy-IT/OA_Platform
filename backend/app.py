@@ -5,7 +5,6 @@ import logging
 import os
 import re
 import secrets
-import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote, unquote
@@ -2685,7 +2684,7 @@ def create_bundle_rule(
                     now,
                 ),
             )
-        except sqlite3.IntegrityError as exc:
+        except db_module.IntegrityError as exc:
             raise HTTPException(status_code=409, detail="相同的合同包规则已存在") from exc
         row = conn.execute(
             """
@@ -2749,7 +2748,7 @@ def update_bundle_rule(
                     rule_id,
                 ),
             )
-        except sqlite3.IntegrityError as exc:
+        except db_module.IntegrityError as exc:
             raise HTTPException(status_code=409, detail="相同的合同包规则已存在") from exc
         row = conn.execute(
             """
