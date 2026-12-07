@@ -42,7 +42,7 @@ const PAGE_NAMES: Record<string, string> = {
   "/procurement": "采购管理",
   "/approvals/launch": "审批管理 / 发起审批",
   "/approvals/center": "审批管理 / 审批中心",
-  "/approvals/flows": "审批管理 / 审批流程",
+  "/approvals/flows": "审批管理 / 流程设计",
   "/approvals/data": "审批管理 / 数据管理",
   "/approvals/handover": "审批管理 / 审批交接",
   "/approvals/catalog": "审批管理 / 审批管理",
@@ -98,7 +98,7 @@ const MODULE_ICONS: Record<string, ReactNode> = {
 function modulePathFor(pathname: string): string {
   if (pathname.startsWith("/approvals/launch")) return "/approvals/launch";
   if (pathname.startsWith("/approvals/center")) return "/approvals/center";
-  if (pathname.startsWith("/approvals/flows")) return "/approvals/flows";
+  if (pathname.startsWith("/approvals/flows")) return "/approvals/catalog";
   if (pathname.startsWith("/approvals/data")) return "/approvals/data";
   if (pathname.startsWith("/approvals/handover")) return "/approvals/handover";
   if (pathname.startsWith("/approvals/catalog")) return "/approvals/catalog";
@@ -214,7 +214,10 @@ export function AppLayout() {
       return !module.permission_key || granted.has(module.permission_key);
     };
 
-    const enabled = modules.filter((module) => module.status === "enabled");
+    const enabled = modules.filter(
+      (module) =>
+        module.status === "enabled" && module.module_key !== "approval_flows",
+    );
     const pages = enabled.filter(
       (module) =>
         module.kind === "page" && module.menu_path && canSee(module),

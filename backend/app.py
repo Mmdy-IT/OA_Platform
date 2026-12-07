@@ -1459,6 +1459,7 @@ def disable_approval_flow(
 def _approval_catalog_dict(row) -> dict:
     return {
         "id": int(row["id"]),
+        "template_id": int(row["template_id"]) if row["template_id"] is not None else None,
         "name": str(row["name"]),
         "category": str(row["category"]),
         "description": str(row["description"] or ""),
@@ -1508,7 +1509,7 @@ def _can_submit_catalog(settings: dict, user: dict) -> bool:
 def _approval_item_groups(conn) -> list[dict]:
     catalog_rows = conn.execute(
         """
-        SELECT id, name, category
+        SELECT id, name, category, template_id
           FROM oa_approval_catalog
          WHERE status = 'active'
          ORDER BY sort_order ASC, id ASC
@@ -1524,6 +1525,8 @@ def _approval_item_groups(conn) -> list[dict]:
     ).fetchall()
     catalog_by_category: dict[str, list[dict]] = {}
     for row in catalog_rows:
+        if row["template_id"] is not None:
+            continue
         catalog_by_category.setdefault(str(row["category"]), []).append(
             {
                 "key": f"catalog:{int(row['id'])}",
@@ -1722,7 +1725,7 @@ def approval_launch_data(user: dict = Depends(get_current_user)):
         )
         catalog_rows = conn.execute(
             """
-            SELECT id, name, category, settings_json
+            SELECT id, name, category, settings_json, template_id
               FROM oa_approval_catalog
              WHERE status = 'active'
              ORDER BY sort_order ASC, id ASC
@@ -1738,6 +1741,8 @@ def approval_launch_data(user: dict = Depends(get_current_user)):
         ).fetchall()
     catalog = []
     for row in catalog_rows:
+        if row["template_id"] is not None:
+            continue
         if allowed and f"catalog:{int(row['id'])}" not in allowed:
             continue
         if not _can_submit_catalog(_load_json(row["settings_json"], {}), user):
@@ -2513,6 +2518,39 @@ def create_template(
             ),
         )
         template_id = cursor.lastrowid
+        sort_row = conn.execute(
+            "SELECT COALESCE(MAX(sort_order), 0) + 1 AS next_order FROM oa_approval_catalog"
+        ).fetchone()
+        next_sort_order = int(sort_row["next_order"] or 1) if sort_row else 1
+        approval_name = f"{data['name']}审批"[:120]
+        approval_settings = {
+            "allow_withdraw": True,
+            "allow_edit": True,
+            "notify_approver": True,
+            "submitter_scope": "all",
+            "submitter_departments": [],
+            "submitter_user_ids": [],
+        }
+        conn.execute(
+            """
+            INSERT INTO oa_approval_catalog(
+                template_id, name, category, description, form_schema_json, settings_json,
+                status, sort_order, created_by, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)
+            """,
+            (
+                template_id,
+                approval_name,
+                "合同及用章",
+                data["description"].strip()[:500],
+                "[]",
+                json.dumps(approval_settings, ensure_ascii=False),
+                next_sort_order,
+                user["id"],
+                now,
+                now,
+            ),
+        )
         return _fetch_template(conn, template_id, user)
 
 
@@ -2571,6 +2609,14 @@ def archive_template(
             "UPDATE templates SET status = 'archived', updated_at = ? WHERE id = ?",
             (utcnow(), template_id),
         )
+        conn.execute(
+            """
+            UPDATE oa_approval_catalog
+               SET status = 'disabled', updated_at = ?
+             WHERE template_id = ?
+            """,
+            (utcnow(), template_id),
+        )
     return {"ok": True, "message": "模板已归档，历史合同不受影响"}
 
 
@@ -2587,6 +2633,9 @@ def permanently_delete_template(
             raise HTTPException(status_code=404, detail="合同模板不存在")
         if row["status"] != "archived":
             raise HTTPException(status_code=409, detail="仅已归档的合同模板可以删除")
+        conn.execute(
+            "DELETE FROM oa_approval_catalog WHERE template_id = ?", (template_id,)
+        )
         conn.execute("DELETE FROM templates WHERE id = ?", (template_id,))
     return {"ok": True, "message": "模板已永久删除，历史合同快照不受影响"}
 

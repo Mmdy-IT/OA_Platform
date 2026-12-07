@@ -4,6 +4,8 @@ import {
   MoreOutlined,
   PlusOutlined,
   RightOutlined,
+  TeamOutlined,
+  UserAddOutlined,
 } from "@ant-design/icons";
 import type { ApprovalFieldType, ApprovalFormField } from "../types";
 
@@ -32,8 +34,8 @@ const PLACEHOLDERS: Record<ApprovalFieldType, string> = {
   description: "",
   table: "填写明细",
   image: "上传图片/视频",
-  department: "请选择部门",
-  contact: "请选择联系人",
+  department: "请选择",
+  contact: "请选择",
   related_approval: "请选择关联审批",
   address: "请选择地址",
   location: "获取定位",
@@ -92,11 +94,17 @@ function PhoneField({
   selected?: boolean;
   onSelectField?: (key: string) => void;
 }) {
+  const rawPlaceholder = field.placeholder?.trim() || "";
+  const placeholderHint =
+    ["department", "contact"].includes(field.type) &&
+    rawPlaceholder === "请输入"
+      ? ""
+      : rawPlaceholder;
   const placeholder = (
     field.default_value?.trim() ||
-    field.placeholder ||
+    placeholderHint ||
     (field.type === "contact" && field.settings?.multiple
-      ? "请选择联系人（可多选）"
+      ? "请选择（可多选）"
       : PLACEHOLDERS[field.type])
   ).trim();
   const className = [
@@ -196,6 +204,15 @@ function PhoneField({
       <VisibilityBadge field={field} />
       <FieldLabel field={field} />
       <span className="approval-phone-value">
+        {field.type === "department" ? (
+          <span className="approval-phone-picker-icon">
+            <TeamOutlined />
+          </span>
+        ) : field.type === "contact" ? (
+          <span className="approval-phone-picker-icon">
+            <UserAddOutlined />
+          </span>
+        ) : null}
         <span>{placeholder}</span>
         {DOWN_TYPES.includes(field.type) ? (
           <DownOutlined />

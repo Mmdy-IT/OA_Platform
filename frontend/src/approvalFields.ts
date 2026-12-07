@@ -87,6 +87,8 @@ export function createApprovalField(type: ApprovalFieldType): ApprovalFormField 
           ? "系统自动生成"
           : type === "formula"
             ? "自动计算"
+            : type === "department" || type === "contact"
+              ? "请选择"
             : "请输入",
     options: OPTION_TYPES.includes(type) ? ["选项一", "选项二"] : [],
     default_value: "",

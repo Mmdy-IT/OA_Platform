@@ -190,23 +190,6 @@ DEFAULT_MODULES: list[dict[str, Any]] = [
         "status": "enabled",
     },
     {
-        "module_key": "approval_flows",
-        "parent_key": "approval-management",
-        "label": "审批流程",
-        "group_name": "审批管理",
-        "kind": "page",
-        "description": "配置审批节点、审批人和条件分支。",
-        "menu_path": "/approvals/flows",
-        "icon": "ApartmentOutlined",
-        "sort_order": 10,
-        "configurable": 1,
-        "admin_only": 0,
-        "visible_scope": "permission",
-        "permission_key": "approval_flows",
-        "default_roles": ["admin", "legal"],
-        "status": "enabled",
-    },
-    {
         "module_key": "approvals_launch",
         "parent_key": "approval-management",
         "label": "发起审批",
@@ -377,13 +360,13 @@ INTERNAL_PERMISSION_KEYS = frozenset({"dashboard", "contracts", "reviews"})
 ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "admin": (
         "dashboard", "contracts", "party_a", "parties", "reviews", "templates",
-        "approval_flows", "approvals_launch", "approvals_center",
+        "approvals_launch", "approvals_center",
         "approvals_data", "approvals_catalog", "approvals_handover",
         "procurement",
     ),
     "legal": (
         "dashboard", "contracts", "party_a", "parties", "reviews", "templates",
-        "approval_flows", "approvals_launch", "approvals_center",
+        "approvals_launch", "approvals_center",
         "approvals_data", "procurement",
     ),
     "business": (
@@ -555,6 +538,13 @@ def _ensure_permission_module_table(cursor) -> None:
                `admin_only` = 0,
                `visible_scope` = 'permission'
          WHERE `module_key` IN ('approvals_catalog', 'approvals_handover')
+        """
+    )
+    cursor.execute(
+        f"""
+        UPDATE {table}
+           SET `status` = 'disabled'
+         WHERE `module_key` = 'approval_flows'
         """
     )
     if total:

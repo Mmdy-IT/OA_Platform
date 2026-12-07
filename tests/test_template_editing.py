@@ -140,6 +140,43 @@ def test_version_upgrades_only_when_content_or_fields_change(client, login_as):
     assert next_version("") == "V1.0"
 
 
+def test_new_template_creates_linked_approval_without_duplicate_launch_entry(
+    client, login_as
+):
+    login_as(client, "legal", "Legal@123")
+    name = "自动审批联动模板"
+    created = client.post(
+        "/api/templates",
+        json=_payload(
+            "<p>甲方：{{甲方}}</p>",
+            [{"key": "甲方", "label": "甲方"}],
+            name=name,
+        ),
+    )
+    assert created.status_code == 201, created.text
+    template_id = created.json()["id"]
+
+    catalog = client.get("/api/approval-catalog")
+    assert catalog.status_code == 200, catalog.text
+    matches = [
+        item
+        for item in catalog.json()["items"]
+        if item["name"] == f"{name}审批"
+    ]
+    assert len(matches) == 1
+    assert matches[0]["template_id"] == template_id
+    assert matches[0]["category"] == "合同及用章"
+    assert matches[0]["status"] == "active"
+
+    launch = client.get("/api/approval-launch-data")
+    assert launch.status_code == 200, launch.text
+    payload = launch.json()
+    assert any(item["name"] == name for item in payload["templates"])
+    assert not any(
+        item["name"] == f"{name}审批" for item in payload["catalog"]
+    )
+
+
 def test_docx_import_extracts_chinese_placeholders_and_table(client, login_as):
     login_as(client, "legal", "Legal@123")
     response = client.post(

@@ -1,10 +1,14 @@
 import {
+  AuditOutlined,
   ArrowDownOutlined,
   ArrowUpOutlined,
+  BranchesOutlined,
+  CheckCircleOutlined,
   DeleteOutlined,
   EditOutlined,
   PlusOutlined,
   RocketOutlined,
+  UserOutlined,
 } from "@ant-design/icons";
 import {
   Button,
@@ -19,9 +23,10 @@ import {
   message,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api";
+import { useAuth } from "../auth";
 import { PageHeader } from "../components/PageHeader";
 import type {
   ApprovalFlowDetail,
@@ -79,6 +84,17 @@ function generateFlowCode(): string {
   return `FLOW-${date}-${random}`;
 }
 
+function conditionSummary(condition: ApprovalNode["condition"]): string {
+  if (!condition) return "";
+  const field =
+    CONDITION_FIELDS.find((item) => item.value === condition.field)?.label ||
+    condition.field;
+  const operator =
+    OPERATORS.find((item) => item.value === condition.operator)?.label ||
+    condition.operator;
+  return `当 ${field} ${operator} ${condition.value || "…"}`;
+}
+
 function emptyDraft(
   catalogId: number | null = null,
   catalogName = "",
@@ -106,6 +122,7 @@ function detailToDraft(detail: ApprovalFlowDetail): ApprovalFlowPayload {
 }
 
 export function ApprovalFlowsPage() {
+  const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const catalogId = Number(searchParams.get("catalog_id")) || 0;
   const queryMode = searchParams.get("mode") || "edit";
@@ -122,6 +139,7 @@ export function ApprovalFlowsPage() {
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [nameEdited, setNameEdited] = useState(false);
+  const [editingNodeIndex, setEditingNodeIndex] = useState<number | null>(null);
   const handledQuery = useRef("");
 
   const load = async () => {
@@ -201,6 +219,10 @@ export function ApprovalFlowsPage() {
     () => new Map(users.map((item) => [item.id, item])),
     [users],
   );
+  const editingNode =
+    editingNodeIndex !== null
+      ? draft.definition.nodes[editingNodeIndex] || null
+      : null;
 
   const openCreate = (linkedCatalogId: number | null = null) => {
     const catalogName = linkedCatalogId
@@ -209,6 +231,7 @@ export function ApprovalFlowsPage() {
     setEditing(null);
     setNameEdited(false);
     setDraft(emptyDraft(linkedCatalogId, catalogName));
+    setEditingNodeIndex(null);
     setEditorOpen(true);
   };
 
@@ -218,6 +241,7 @@ export function ApprovalFlowsPage() {
       setEditing(detail);
       setNameEdited(true);
       setDraft(detailToDraft(detail));
+      setEditingNodeIndex(null);
       setEditorOpen(true);
     } catch (caught) {
       message.error(caught instanceof ApiError ? caught.message : "审批流程加载失败");
@@ -353,13 +377,14 @@ export function ApprovalFlowsPage() {
   };
 
   const moveNode = (index: number, direction: -1 | 1) => {
+    const next = index + direction;
+    if (next < 0 || next >= draft.definition.nodes.length) return;
     setDraft((current) => {
       const nodes = [...current.definition.nodes];
-      const next = index + direction;
-      if (next < 0 || next >= nodes.length) return current;
       [nodes[index], nodes[next]] = [nodes[next], nodes[index]];
       return { ...current, definition: { nodes } };
     });
+    setEditingNodeIndex(next);
   };
 
   const removeNode = (index: number) => {
@@ -369,15 +394,22 @@ export function ApprovalFlowsPage() {
         nodes: current.definition.nodes.filter((_, nodeIndex) => nodeIndex !== index),
       },
     }));
+    setEditingNodeIndex(null);
   };
 
-  const addNode = () => {
+  const insertNode = (afterIndex: number) => {
+    const targetIndex = Math.max(-1, afterIndex) + 1;
     setDraft((current) => ({
       ...current,
       definition: {
-        nodes: [...current.definition.nodes, newNode(current.definition.nodes.length)],
+        nodes: [
+          ...current.definition.nodes.slice(0, targetIndex),
+          newNode(targetIndex),
+          ...current.definition.nodes.slice(targetIndex),
+        ],
       },
     }));
+    setEditingNodeIndex(targetIndex);
   };
 
   const updateApplicableTemplates = (ids: number[]) => {
@@ -506,7 +538,10 @@ export function ApprovalFlowsPage() {
 
       <Drawer
         open={editorOpen}
-        onClose={() => setEditorOpen(false)}
+        onClose={() => {
+          setEditorOpen(false);
+          setEditingNodeIndex(null);
+        }}
         width={760}
         title={editing ? `编辑审批流程 · ${editing.name}` : "新建审批流程"}
         className="approval-flow-drawer"
@@ -578,145 +613,115 @@ export function ApprovalFlowsPage() {
 
           <div className="approval-flow-section-head">
             <div>
-              <span className="panel-eyebrow">NODES & CONDITIONS</span>
-              <h3>审批节点</h3>
+              <span className="panel-eyebrow">PROCESS DESIGN</span>
+              <h3>流程设计</h3>
             </div>
-            <Button icon={<PlusOutlined />} onClick={addNode}>
-              添加节点
+            <Button
+              icon={<PlusOutlined />}
+              onClick={() => insertNode(draft.definition.nodes.length - 1)}
+            >
+              添加审批节点
             </Button>
           </div>
 
-          <div className="approval-node-list">
-            {draft.definition.nodes.map((node, index) => (
-              <div className="approval-node-card" key={node.key}>
-                <div className="approval-node-head">
-                  <div>
-                    <span className="approval-node-index">节点 {index + 1}</span>
-                    <Input
-                      value={node.name}
-                      onChange={(event) => updateNode(index, { name: event.target.value })}
-                      placeholder="节点名称"
-                      maxLength={100}
-                    />
-                  </div>
-                  <div className="approval-node-order">
-                    <Button
-                      type="text"
-                      size="small"
-                      icon={<ArrowUpOutlined />}
-                      disabled={index === 0}
-                      onClick={() => moveNode(index, -1)}
-                    />
-                    <Button
-                      type="text"
-                      size="small"
-                      icon={<ArrowDownOutlined />}
-                      disabled={index === draft.definition.nodes.length - 1}
-                      onClick={() => moveNode(index, 1)}
-                    />
-                    <Button
-                      type="text"
-                      danger
-                      size="small"
-                      icon={<DeleteOutlined />}
-                      onClick={() => removeNode(index)}
-                    />
-                  </div>
+          <div className="approval-flow-canvas">
+            <div className="approval-flow-node is-start">
+              <span className="approval-flow-node-icon">
+                <UserOutlined />
+              </span>
+              <div className="approval-flow-node-main">
+                <div className="approval-flow-node-title">
+                  <strong>提交</strong>
+                  <Tag bordered={false}>发起人</Tag>
                 </div>
-
-                {(node.approver_type !== "user" || node.roles.length > 0) && (
-                  <div className="approval-node-legacy">
-                    该节点原使用角色审批，请重新选择具体审批人。
-                  </div>
-                )}
-                <div className="approval-node-grid approval-node-grid-two">
-                  <label>
-                    审批人
-                    <Select
-                      mode="multiple"
-                      showSearch
-                      optionFilterProp="label"
-                      value={node.user_ids}
-                      onChange={(value: number[]) =>
-                        updateNode(index, {
-                          approver_type: "user",
-                          user_ids: value,
-                          roles: [],
-                        })
-                      }
-                      options={users.map((item) => ({
-                        value: item.id,
-                        label: `${item.display_name} · ${item.job_title || ROLE_NAME[item.role]}${item.department ? ` · ${item.department}` : ""}`,
-                      }))}
-                      placeholder="请选择审批人"
-                    />
-                  </label>
-                  <label>
-                    审批方式
-                    <Select
-                      value={node.mode}
-                      onChange={(value) => updateNode(index, { mode: value })}
-                      options={[
-                        { label: "或签：任一人通过", value: "any" },
-                        { label: "会签：所有人通过", value: "all" },
-                      ]}
-                    />
-                  </label>
+                <div className="approval-flow-node-detail">
+                  提交人：{user?.department || "合同发起人"}
                 </div>
-
-                <div className="approval-condition-row">
-                  <div>
-                    <strong>节点条件</strong>
-                    <span>不配置条件时，所有合同都会进入该节点。</span>
-                  </div>
-                  <Switch
-                    checked={!!node.condition}
-                    onChange={(checked) =>
-                      updateNode(index, {
-                        condition: checked
-                          ? { field: "contract_amount", operator: "gte", value: "" }
-                          : null,
-                      })
-                    }
-                  />
-                </div>
-                {node.condition && (
-                  <div className="approval-condition-grid">
-                    <Select
-                      value={node.condition.field}
-                      onChange={(value) =>
-                        updateNode(index, {
-                          condition: { ...node.condition!, field: value },
-                        })
-                      }
-                      options={CONDITION_FIELDS}
-                    />
-                    <Select
-                      value={node.condition.operator}
-                      onChange={(value) =>
-                        updateNode(index, {
-                          condition: { ...node.condition!, operator: value },
-                        })
-                      }
-                      options={OPERATORS}
-                    />
-                    <Input
-                      value={node.condition.value}
-                      onChange={(event) =>
-                        updateNode(index, {
-                          condition: { ...node.condition!, value: event.target.value },
-                        })
-                      }
-                      placeholder="条件值，例如 500000 或 采购类"
-                    />
-                  </div>
-                )}
-                <div className="approval-node-foot">
-                  <span>条件命中后进入本节点</span>
-                  <span>{node.user_ids.length} 人 · {node.mode === "any" ? "或签" : "会签"}</span>
+                <div className="approval-flow-node-muted">
+                  可设置抄送人，提交后进入审批流程
                 </div>
               </div>
+            </div>
+            <div className="approval-flow-connector" />
+            {draft.definition.nodes.map((node, index) => (
+              <Fragment key={node.key}>
+                {node.condition && (
+                  <>
+                    <div className="approval-flow-branch">
+                      <span className="approval-flow-branch-icon">
+                        <BranchesOutlined />
+                      </span>
+                      <div>
+                        <strong>条件分支</strong>
+                        <span>{conditionSummary(node.condition)}</span>
+                      </div>
+                    </div>
+                    <div className="approval-flow-connector" />
+                  </>
+                )}
+                <div
+                  className={`approval-flow-node is-approval ${
+                    editingNodeIndex === index ? "is-active" : ""
+                  }`}
+                >
+                  <span className="approval-flow-node-icon">
+                    <AuditOutlined />
+                  </span>
+                  <div className="approval-flow-node-main">
+                    <div className="approval-flow-node-title">
+                      <strong>{node.name || `审批节点 ${index + 1}`}</strong>
+                      <Button
+                        type="text"
+                        size="small"
+                        icon={<EditOutlined />}
+                        onClick={() => setEditingNodeIndex(index)}
+                      />
+                    </div>
+                    <div className="approval-flow-node-detail">
+                      审批人：
+                      {node.user_ids
+                        .map(
+                          (userId) =>
+                            userById.get(userId)?.display_name ||
+                            `用户 #${userId}`,
+                        )
+                        .join("、") || "未设置审批人"}
+                    </div>
+                    <div className="approval-flow-node-muted">
+                      {node.mode === "all"
+                        ? "会签：所有审批人通过"
+                        : "或签：任一人通过"}
+                      {node.condition ? " · 命中条件后进入" : ""}
+                    </div>
+                  </div>
+                </div>
+                <div className="approval-flow-insert">
+                  <span className="approval-flow-connector-line" />
+                  <Button
+                    type="dashed"
+                    size="small"
+                    icon={<PlusOutlined />}
+                    onClick={() => insertNode(index)}
+                  >
+                    添加审批节点
+                  </Button>
+                </div>
+              </Fragment>
             ))}
+            <div className="approval-flow-connector" />
+            <div className="approval-flow-node is-end">
+              <span className="approval-flow-node-icon">
+                <CheckCircleOutlined />
+              </span>
+              <div className="approval-flow-node-main">
+                <div className="approval-flow-node-title">
+                  <strong>结束</strong>
+                </div>
+                <div className="approval-flow-node-muted">
+                  审批通过后流程结束，合同进入归档。
+                </div>
+              </div>
+            </div>
           </div>
 
           <div className="approval-flow-editor-actions">
@@ -729,6 +734,156 @@ export function ApprovalFlowsPage() {
             </Button>
           </div>
         </div>
+      </Drawer>
+      <Drawer
+        open={editingNodeIndex !== null && !!editingNode}
+        onClose={() => setEditingNodeIndex(null)}
+        width={440}
+        title={editingNode ? `节点设置 · ${editingNode.name}` : "节点设置"}
+        className="approval-node-drawer"
+      >
+        {editingNode && editingNodeIndex !== null && (
+          <div className="approval-node-editor">
+            <label>
+              节点名称
+              <Input
+                value={editingNode.name}
+                onChange={(event) =>
+                  updateNode(editingNodeIndex, {
+                    name: event.target.value,
+                  })
+                }
+                placeholder="例如：法务审批"
+                maxLength={100}
+              />
+            </label>
+            <label>
+              审批人
+              <Select
+                mode="multiple"
+                showSearch
+                optionFilterProp="label"
+                value={editingNode.user_ids}
+                onChange={(value: number[]) =>
+                  updateNode(editingNodeIndex, {
+                    approver_type: "user",
+                    user_ids: value,
+                    roles: [],
+                  })
+                }
+                options={users.map((item) => ({
+                  value: item.id,
+                  label: `${item.display_name} · ${item.job_title || ROLE_NAME[item.role]}${item.department ? ` · ${item.department}` : ""}`,
+                }))}
+                placeholder="请选择审批人"
+              />
+            </label>
+            <label>
+              审批方式
+              <Select
+                value={editingNode.mode}
+                onChange={(value) =>
+                  updateNode(editingNodeIndex, { mode: value })
+                }
+                options={[
+                  { label: "或签：任一人通过", value: "any" },
+                  { label: "会签：所有人通过", value: "all" },
+                ]}
+              />
+            </label>
+            {(editingNode.approver_type !== "user" ||
+              editingNode.roles.length > 0) && (
+              <div className="approval-node-legacy">
+                该节点原使用角色审批，请重新选择具体审批人。
+              </div>
+            )}
+            <div className="approval-condition-row">
+              <div>
+                <strong>进入条件</strong>
+                <span>不配置条件时，所有审批都会进入该节点。</span>
+              </div>
+              <Switch
+                checked={!!editingNode.condition}
+                onChange={(checked) =>
+                  updateNode(editingNodeIndex, {
+                    condition: checked
+                      ? {
+                          field: "contract_amount",
+                          operator: "gte",
+                          value: "",
+                        }
+                      : null,
+                  })
+                }
+              />
+            </div>
+            {editingNode.condition && (
+              <div className="approval-node-editor-condition">
+                <Select
+                  value={editingNode.condition.field}
+                  onChange={(value) =>
+                    updateNode(editingNodeIndex, {
+                      condition: {
+                        ...editingNode.condition!,
+                        field: value,
+                      },
+                    })
+                  }
+                  options={CONDITION_FIELDS}
+                />
+                <Select
+                  value={editingNode.condition.operator}
+                  onChange={(value) =>
+                    updateNode(editingNodeIndex, {
+                      condition: {
+                        ...editingNode.condition!,
+                        operator: value,
+                      },
+                    })
+                  }
+                  options={OPERATORS}
+                />
+                <Input
+                  value={editingNode.condition.value}
+                  onChange={(event) =>
+                    updateNode(editingNodeIndex, {
+                      condition: {
+                        ...editingNode.condition!,
+                        value: event.target.value,
+                      },
+                    })
+                  }
+                  placeholder="条件值，例如 500000 或 采购类"
+                />
+              </div>
+            )}
+            <div className="approval-node-editor-actions">
+              <Button
+                icon={<ArrowUpOutlined />}
+                disabled={editingNodeIndex === 0}
+                onClick={() => moveNode(editingNodeIndex, -1)}
+              >
+                上移
+              </Button>
+              <Button
+                icon={<ArrowDownOutlined />}
+                disabled={
+                  editingNodeIndex === draft.definition.nodes.length - 1
+                }
+                onClick={() => moveNode(editingNodeIndex, 1)}
+              >
+                下移
+              </Button>
+              <Button
+                danger
+                icon={<DeleteOutlined />}
+                onClick={() => removeNode(editingNodeIndex)}
+              >
+                删除节点
+              </Button>
+            </div>
+          </div>
+        )}
       </Drawer>
       <Drawer
         open={!!viewing}

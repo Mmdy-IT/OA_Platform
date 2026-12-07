@@ -299,6 +299,7 @@ MYSQL_SCHEMA_STATEMENTS: tuple[str, ...] = (
     f"""
     CREATE TABLE IF NOT EXISTS oa_approval_catalog (
         id BIGINT NOT NULL AUTO_INCREMENT,
+        template_id BIGINT NULL,
         name VARCHAR(255) NOT NULL,
         category VARCHAR(100) NOT NULL,
         description TEXT NOT NULL,
@@ -310,6 +311,7 @@ MYSQL_SCHEMA_STATEMENTS: tuple[str, ...] = (
         created_at VARCHAR(40) NOT NULL,
         updated_at VARCHAR(40) NOT NULL,
         PRIMARY KEY (id),
+        KEY idx_oa_approval_catalog_template (template_id),
         KEY idx_oa_approval_catalog_category (category, status, sort_order),
         CONSTRAINT fk_oa_approval_catalog_creator
             FOREIGN KEY (created_by) REFERENCES oa_users(id),

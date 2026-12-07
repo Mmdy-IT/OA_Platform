@@ -249,6 +249,7 @@ CREATE INDEX IF NOT EXISTS idx_contract_approval_tasks_approver
 
 CREATE TABLE IF NOT EXISTS oa_approval_catalog (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    template_id INTEGER REFERENCES templates(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     category TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
@@ -510,6 +511,11 @@ def _init_sqlite() -> None:
                 "ALTER TABLE oa_approval_catalog "
                 "ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}'"
             )
+        if "template_id" not in approval_catalog_columns:
+            conn.execute(
+                "ALTER TABLE oa_approval_catalog "
+                "ADD COLUMN template_id INTEGER REFERENCES templates(id) ON DELETE CASCADE"
+            )
         template_columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(templates)").fetchall()
         }
@@ -639,6 +645,23 @@ def _init_mysql() -> None:
     with db_cursor(commit=True) as conn:
         for statement in MYSQL_SCHEMA_STATEMENTS:
             conn.execute(statement)
+        catalog_column = conn.execute(
+            """
+            SELECT COUNT(*) AS total
+              FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE()
+               AND TABLE_NAME = 'oa_approval_catalog'
+               AND COLUMN_NAME = 'template_id'
+            """
+        ).fetchone()
+        if not int(catalog_column["total"] or 0):
+            conn.execute(
+                "ALTER TABLE oa_approval_catalog ADD COLUMN template_id BIGINT NULL"
+            )
+            conn.execute(
+                "ALTER TABLE oa_approval_catalog "
+                "ADD KEY idx_oa_approval_catalog_template (template_id)"
+            )
 
 
 def init_db(seed: bool = True) -> None:
