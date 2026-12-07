@@ -73,14 +73,14 @@ DEFAULT_MODULES: list[dict[str, Any]] = [
     {
         "module_key": "contracts",
         "parent_key": "contract-management",
-        "label": "合同列表",
+        "label": "合同功能（内部）",
         "group_name": "合同管理",
         "kind": "page",
-        "description": "起草、查看、提交并下载本人发起的合同。",
+        "description": "合同创建、查看、提交和下载的内部权限，不在功能权限中单独展示。",
         "menu_path": "",
         "icon": "FileTextOutlined",
         "sort_order": 10,
-        "configurable": 1,
+        "configurable": 0,
         "admin_only": 0,
         "visible_scope": "permission",
         "permission_key": "contracts",
@@ -372,6 +372,8 @@ V2_MODULE_KEYS = frozenset(
     }
 )
 
+INTERNAL_PERMISSION_KEYS = frozenset({"dashboard", "contracts"})
+
 ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "admin": (
         "dashboard", "contracts", "party_a", "parties", "reviews", "templates",
@@ -422,7 +424,7 @@ def permission_defaults(role: str) -> tuple[str, ...]:
             and item.get("status") == "enabled"
             and (
                 item.get("configurable")
-                or item.get("module_key") == "dashboard"
+                or item.get("module_key") in INTERNAL_PERMISSION_KEYS
             )
             and role in (item.get("default_roles") or [])
         ]
@@ -507,6 +509,15 @@ def _ensure_permission_module_table(cursor) -> None:
     )
     cursor.execute(f"SELECT COUNT(*) AS total FROM {table}")
     total = int((cursor.fetchone() or {}).get("total") or 0)
+    cursor.execute(
+        f"""
+        UPDATE {table}
+           SET `label` = '合同功能（内部）',
+               `description` = '合同创建、查看、提交和下载的内部权限，不在功能权限中单独展示。',
+               `configurable` = 0
+         WHERE `module_key` = 'contracts' AND `configurable` = 1
+        """
+    )
     if total:
         return
     for item in DEFAULT_MODULES:
@@ -626,7 +637,7 @@ def module_key_set() -> set[str]:
         if item.get("kind") == "page"
         and (
             item.get("configurable")
-            or item.get("module_key") == "dashboard"
+            or item.get("module_key") in INTERNAL_PERMISSION_KEYS
         )
     }
 
@@ -853,6 +864,8 @@ def disable_permission_module(module_key: str) -> dict:
     key = str(module_key or "").strip()
     if not key:
         raise UserPermissionValidationError("模块标识不能为空")
+    if key in INTERNAL_PERMISSION_KEYS:
+        raise UserPermissionValidationError("系统内置模块不可停用")
     table = _permission_module_table()
     connection = None
     try:
@@ -1768,7 +1781,8 @@ def update_user_permission(
     order = module_order_map()
     normalized = tuple(
         sorted(
-            set(_normalize_permission_keys(permissions)) | {"dashboard"},
+            set(_normalize_permission_keys(permissions))
+            | set(INTERNAL_PERMISSION_KEYS),
             key=lambda key: order.get(key, 9999),
         )
     )

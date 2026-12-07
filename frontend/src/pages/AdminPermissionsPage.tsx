@@ -360,18 +360,22 @@ export function AdminPermissionsPage() {
     {
       title: "已开通功能",
       key: "permissions",
-      render: (_, record) =>
-        record.permissions.length ? (
+      render: (_, record) => {
+        const visiblePermissions = record.permissions.filter(
+          (key) => modulesByKey[key],
+        );
+        return visiblePermissions.length ? (
           <div className="permission-tags">
-            {record.permissions.map((key) => (
+            {visiblePermissions.map((key) => (
               <Tag key={key} color="blue" bordered={false}>
-                {modulesByKey[key]?.label || key}
+                {modulesByKey[key].label}
               </Tag>
             ))}
           </div>
         ) : (
           <Tag color="default" bordered={false}>未开通</Tag>
-        ),
+        );
+      },
     },
     {
       title: "审批权限",

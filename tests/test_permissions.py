@@ -436,7 +436,6 @@ def test_permission_management_endpoints(client, login_as, monkeypatch):
     assert payload["items"][0]["permissions"] == record["permissions"]
     assert payload["items"][0]["approval_scope"] == "all"
     assert [item["key"] for item in payload["modules"]] == [
-        "contracts",
         "party_a",
         "parties",
         "reviews",
