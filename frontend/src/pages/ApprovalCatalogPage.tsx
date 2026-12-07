@@ -655,8 +655,11 @@ export function ApprovalCatalogPage() {
                 value={String(setting("format", "YYYY-MM-DD"))}
                 onChange={(value) => setSetting("format", value)}
                 options={[
-                  { value: "YYYY-MM-DD", label: "YYYY-MM-DD" },
-                  { value: "YYYY年MM月DD日", label: "YYYY年MM月DD日" },
+                  { value: "YYYY-MM", label: "年-月" },
+                  { value: "YYYY-MM-DD", label: "年-月-日" },
+                  { value: "YYYY-MM-DD A", label: "年-月-日上午/下午" },
+                  { value: "YYYY-MM-DD HH:mm", label: "年-月-日时:分" },
+                  { value: "YYYY-MM-DD HH:mm Z", label: "年-月-日时:分时区" },
                 ]}
               />
             </label>
@@ -702,13 +705,15 @@ export function ApprovalCatalogPage() {
         return (
           <>
             <label className="approval-settings-field">
-              <span>可选数量</span>
+              <span>选择方式</span>
               <Radio.Group
-                value={Boolean(setting("multiple", false))}
-                onChange={(event) => setSetting("multiple", event.target.value)}
+                value={Boolean(setting("multiple", false)) ? "multiple" : "single"}
+                onChange={(event) =>
+                  setSetting("multiple", event.target.value === "multiple")
+                }
               >
-                <Radio value={false}>可选一个部门</Radio>
-                <Radio value={true}>可选多个部门</Radio>
+                <Radio value="single">单选</Radio>
+                <Radio value="multiple">多选</Radio>
               </Radio.Group>
             </label>
             <label className="approval-settings-field">
@@ -721,50 +726,60 @@ export function ApprovalCatalogPage() {
                 <Radio value="all">展示全部层级</Radio>
               </Radio.Group>
             </label>
-            <div className="approval-settings-line">
+            <label className="approval-settings-field">
               <span>默认值设置</span>
-              <Switch
-                checked={Boolean(setting("use_default", false))}
-                onChange={(checked) => setSetting("use_default", checked)}
+              <Select
+                allowClear
+                value={String(setting("default_type", "none"))}
+                onChange={(value) =>
+                  setSetting("default_type", value || "none")
+                }
+                options={[
+                  { value: "none", label: "不设置" },
+                  { value: "initiator_department", label: "审批发起人所在部门" },
+                ]}
               />
-            </div>
-            {Boolean(setting("use_default", false)) && (
-              <label className="approval-settings-field">
-                <span>默认部门</span>
-                <Input
-                  value={String(setting("default_department", ""))}
-                  onChange={(event) =>
-                    setSetting("default_department", event.target.value)
-                  }
-                  placeholder="输入默认部门名称"
-                />
-              </label>
-            )}
+            </label>
           </>
         );
       case "contact":
         return (
           <>
             <label className="approval-settings-field">
-              <span>可选数量</span>
+              <span>选择方式</span>
               <Radio.Group
-                value={Boolean(setting("multiple", false))}
-                onChange={(event) => setSetting("multiple", event.target.value)}
+                value={Boolean(setting("multiple", false)) ? "multiple" : "single"}
+                onChange={(event) =>
+                  setSetting("multiple", event.target.value === "multiple")
+                }
               >
-                <Radio value={false}>可选一个联系人</Radio>
-                <Radio value={true}>可选多个联系人</Radio>
+                <Radio value="single">单选</Radio>
+                <Radio value="multiple">多选</Radio>
               </Radio.Group>
             </label>
             <label className="approval-settings-field">
-              <span>展示字段</span>
+              <span>可选自己</span>
+              <Radio.Group
+                value={Boolean(setting("allow_self", true))}
+                onChange={(event) =>
+                  setSetting("allow_self", event.target.value)
+                }
+              >
+                <Radio value={true}>是</Radio>
+                <Radio value={false}>否</Radio>
+              </Radio.Group>
+            </label>
+            <label className="approval-settings-field">
+              <span>默认值设置</span>
               <Select
-                mode="multiple"
-                value={(setting("fields", ["name", "phone"]) as string[])}
-                onChange={(value) => setSetting("fields", value)}
+                allowClear
+                value={String(setting("default_type", "none"))}
+                onChange={(value) =>
+                  setSetting("default_type", value || "none")
+                }
                 options={[
-                  { value: "name", label: "姓名" },
-                  { value: "phone", label: "手机号" },
-                  { value: "email", label: "邮箱" },
+                  { value: "none", label: "不设置" },
+                  { value: "initiator", label: "审批发起人" },
                 ]}
               />
             </label>
@@ -772,14 +787,30 @@ export function ApprovalCatalogPage() {
         );
       case "related_approval":
         return (
-          <label className="approval-settings-field">
-            <span>关联审批编码</span>
-            <Input
-              value={String(setting("approval_code", ""))}
-              onChange={(event) => setSetting("approval_code", event.target.value)}
-              placeholder="输入需要关联的审批编码"
-            />
-          </label>
+          <>
+            <label className="approval-settings-field">
+              <span>选择方式</span>
+              <Radio.Group
+                value={Boolean(setting("multiple", false)) ? "multiple" : "single"}
+                onChange={(event) =>
+                  setSetting("multiple", event.target.value === "multiple")
+                }
+              >
+                <Radio value="single">单选</Radio>
+                <Radio value="multiple">多选</Radio>
+              </Radio.Group>
+            </label>
+            <label className="approval-settings-field">
+              <span>关联审批编码</span>
+              <Input
+                value={String(setting("approval_code", ""))}
+                onChange={(event) =>
+                  setSetting("approval_code", event.target.value)
+                }
+                placeholder="输入需要关联的审批编码"
+              />
+            </label>
+          </>
         );
       case "address":
         return (
@@ -835,35 +866,7 @@ export function ApprovalCatalogPage() {
           </label>
         );
       case "serial_number":
-        return (
-          <>
-            <label className="approval-settings-field">
-              <span>编号前缀</span>
-              <Input
-                value={String(setting("prefix", ""))}
-                onChange={(event) => setSetting("prefix", event.target.value)}
-                placeholder="如：CG"
-              />
-            </label>
-            <label className="approval-settings-field">
-              <span>流水位数</span>
-              <InputNumber
-                min={3}
-                max={12}
-                value={Number(setting("digits", 4))}
-                onChange={(value) => setSetting("digits", Number(value || 0))}
-                style={{ width: "100%" }}
-              />
-            </label>
-            <div className="approval-settings-line">
-              <span>包含日期</span>
-              <Switch
-                checked={Boolean(setting("include_date", true))}
-                onChange={(checked) => setSetting("include_date", checked)}
-              />
-            </div>
-          </>
-        );
+        return null;
       case "table":
         return (
           <>
@@ -880,6 +883,13 @@ export function ApprovalCatalogPage() {
               <Switch
                 checked={Boolean(setting("allow_add", true))}
                 onChange={(checked) => setSetting("allow_add", checked)}
+              />
+            </div>
+            <div className="approval-settings-line">
+              <span>允许删除行</span>
+              <Switch
+                checked={Boolean(setting("allow_remove", true))}
+                onChange={(checked) => setSetting("allow_remove", checked)}
               />
             </div>
           </>
@@ -912,7 +922,7 @@ export function ApprovalCatalogPage() {
           maxLength={120}
         />
       </label>
-      {field.type !== "description" && (
+      {!["description", "serial_number"].includes(field.type) && (
         <label className="approval-settings-field">
           <span>默认提示</span>
           <Input
@@ -939,13 +949,65 @@ export function ApprovalCatalogPage() {
       {DEFAULT_VALUE_TYPES.includes(field.type) && (
         <label className="approval-settings-field">
           <span>默认值</span>
-          <Input
-            value={field.default_value || ""}
-            onChange={(event) =>
-              updateField(index, { default_value: event.target.value })
-            }
-            placeholder="选填"
-          />
+          {field.type === "select" ? (
+            <Select
+              allowClear
+              value={field.default_value || undefined}
+              placeholder="不设置"
+              options={field.options.map((option) => ({
+                value: option,
+                label: option,
+              }))}
+              onChange={(value) =>
+                updateField(index, { default_value: value || "" })
+              }
+            />
+          ) : field.type === "multi_select" ? (
+            <Select
+              mode="multiple"
+              allowClear
+              value={
+                field.default_value
+                  ? field.default_value.split("、").filter(Boolean)
+                  : []
+              }
+              placeholder="不设置"
+              options={field.options.map((option) => ({
+                value: option,
+                label: option,
+              }))}
+              onChange={(values) =>
+                updateField(index, { default_value: values.join("、") })
+              }
+            />
+          ) : ["number", "amount"].includes(field.type) ? (
+            <InputNumber
+              value={
+                field.default_value ? Number(field.default_value) : null
+              }
+              onChange={(value) =>
+                updateField(index, {
+                  default_value: value == null ? "" : String(value),
+                })
+              }
+              placeholder="不设置"
+              style={{ width: "100%" }}
+            />
+          ) : (
+            <Input
+              value={field.default_value || ""}
+              onChange={(event) =>
+                updateField(index, { default_value: event.target.value })
+              }
+              placeholder={
+                field.type === "date"
+                  ? "如：2026-12-07"
+                  : field.type === "date_range"
+                    ? "如：2026-12-07 至 2026-12-31"
+                    : "选填"
+              }
+            />
+          )}
         </label>
       )}
       {renderTypeSettings(field, index)}

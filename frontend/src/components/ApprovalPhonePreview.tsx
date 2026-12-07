@@ -95,7 +95,9 @@ function PhoneField({
   const placeholder = (
     field.default_value?.trim() ||
     field.placeholder ||
-    PLACEHOLDERS[field.type]
+    (field.type === "contact" && field.settings?.multiple
+      ? "请选择联系人（可多选）"
+      : PLACEHOLDERS[field.type])
   ).trim();
   const className = [
     "approval-phone-field",
