@@ -26,6 +26,7 @@ import type {
   PartyInfo,
   PermissionKey,
   PermissionModule,
+  PermissionModuleRecord,
   PermissionRequestRecord,
   Template,
   TemplateImportDraft,
@@ -125,6 +126,31 @@ export const api = {
       items: UserPermissionRecord[];
       approval_groups: ApprovalItemGroup[];
     }>("/admin/permissions"),
+  permissionModules: (scope: "enabled" | "all" = "enabled") =>
+    request<{ items: PermissionModuleRecord[] }>(
+      `/permission-modules?scope=${scope}`,
+    ),
+  createPermissionModule: (payload: PermissionModuleRecord) =>
+    request<PermissionModuleRecord>("/permission-modules", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updatePermissionModule: (
+    moduleKey: string,
+    payload: PermissionModuleRecord,
+  ) =>
+    request<PermissionModuleRecord>(
+      `/permission-modules/${encodeURIComponent(moduleKey)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      },
+    ),
+  disablePermissionModule: (moduleKey: string) =>
+    request<{ ok: boolean; item: PermissionModuleRecord }>(
+      `/permission-modules/${encodeURIComponent(moduleKey)}`,
+      { method: "DELETE" },
+    ),
   updateUserPermission: (
     unionId: string,
     payload: {

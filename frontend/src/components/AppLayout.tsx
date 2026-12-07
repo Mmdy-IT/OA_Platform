@@ -1,5 +1,6 @@
 import {
   AppstoreOutlined,
+  ApartmentOutlined,
   AuditOutlined,
   BellOutlined,
   CheckSquareOutlined,
@@ -21,12 +22,13 @@ import {
 import { Avatar, Badge, Button, Dropdown, Layout, Menu, Popover, Tag } from "antd";
 import type { MenuProps } from "antd";
 import dayjs from "dayjs";
+import type { ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import brandLogo from "../assets/brand-logo-transparent.png";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import type { NotificationItem } from "../types";
+import type { NotificationItem, PermissionModuleRecord } from "../types";
 import { formatDateTime, initials } from "../utils";
 
 const { Header, Sider, Content } = Layout;
@@ -75,6 +77,24 @@ const APPROVAL_CATEGORIES = [
   "行政与资产",
 ];
 
+const MODULE_ICONS: Record<string, ReactNode> = {
+  DashboardOutlined: <DashboardOutlined />,
+  FileTextOutlined: <FileTextOutlined />,
+  TeamOutlined: <TeamOutlined />,
+  AuditOutlined: <AuditOutlined />,
+  FileProtectOutlined: <FileProtectOutlined />,
+  LinkOutlined: <LinkOutlined />,
+  AppstoreOutlined: <AppstoreOutlined />,
+  ApartmentOutlined: <ApartmentOutlined />,
+  FormOutlined: <FormOutlined />,
+  DatabaseOutlined: <DatabaseOutlined />,
+  CheckSquareOutlined: <CheckSquareOutlined />,
+  SwapOutlined: <SwapOutlined />,
+  ShoppingCartOutlined: <ShoppingCartOutlined />,
+  SettingOutlined: <SettingOutlined />,
+  SafetyCertificateOutlined: <SafetyCertificateOutlined />,
+};
+
 function modulePathFor(pathname: string): string {
   if (pathname.startsWith("/approvals/launch")) return "/approvals/launch";
   if (pathname.startsWith("/approvals/center")) return "/approvals/center";
@@ -103,6 +123,7 @@ export function AppLayout() {
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [modules, setModules] = useState<PermissionModuleRecord[]>([]);
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [openKeys, setOpenKeys] = useState<string[]>([
     "contract-management",
@@ -119,6 +140,21 @@ export function AppLayout() {
   useEffect(() => {
     if (window.innerWidth < 992) setCollapsed(true);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .permissionModules("enabled")
+      .then((result) => {
+        if (active) setModules(result.items);
+      })
+      .catch(() => {
+        if (active) setModules([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.role]);
 
   useEffect(() => {
     let active = true;
@@ -140,175 +176,138 @@ export function AppLayout() {
     };
   }, []);
 
+  const matchedModule = useMemo(() => {
+    return [...modules]
+      .filter(
+        (module) =>
+          module.kind === "page" &&
+          module.menu_path &&
+          location.pathname.startsWith(module.menu_path),
+      )
+      .sort((left, right) => right.menu_path.length - left.menu_path.length)[0];
+  }, [modules, location.pathname]);
+
   const currentPage = useMemo(() => {
+    if (matchedModule) {
+      const parent = modules.find(
+        (module) => module.module_key === matchedModule.parent_key,
+      );
+      return parent
+        ? `${parent.label} / ${matchedModule.label}`
+        : matchedModule.label;
+    }
     return pageNameFor(location.pathname);
-  }, [location.pathname]);
-  const currentPath = useMemo(
-    () => modulePathFor(location.pathname),
-    [location.pathname],
-  );
+  }, [matchedModule, modules, location.pathname]);
+
+  const currentPath = matchedModule?.menu_path || modulePathFor(location.pathname);
 
   const menuItems = useMemo<MenuProps["items"]>(() => {
-    const granted = new Set(user?.permissions || []);
+    const granted = new Set<string>(user?.permissions || []);
     const activeCategory =
       new URLSearchParams(location.search).get("category") || "";
-    const items: NonNullable<MenuProps["items"]> = [];
-    if (granted.has("dashboard")) {
-      items.push({
-        key: "/dashboard",
-        icon: <DashboardOutlined />,
-        label: "工作台",
-      });
-    }
+    const canSee = (module: PermissionModuleRecord) => {
+      if (module.status !== "enabled") return false;
+      if (module.admin_only && user?.role !== "admin") return false;
+      if (module.visible_scope === "admin") return user?.role === "admin";
+      if (module.visible_scope === "all") return true;
+      if (user?.role === "admin") return true;
+      return !module.permission_key || granted.has(module.permission_key);
+    };
 
-    const contractChildren: NonNullable<MenuProps["items"]> = [];
-    if (granted.has("party_a")) {
-      contractChildren.push({
-        key: "/party-a",
-        icon: <TeamOutlined />,
-        label: "甲方主体信息",
-      });
-    }
-    if (granted.has("parties")) {
-      contractChildren.push({
-        key: "/parties",
-        icon: <TeamOutlined />,
-        label: "乙方主体信息",
-      });
-    }
-    if (granted.has("templates")) {
-      contractChildren.push({
-        key: "/templates",
-        icon: <FileProtectOutlined />,
-        label: "合同模板",
-      });
-      contractChildren.push({
-        key: "/bundle-rules",
-        icon: <LinkOutlined />,
-        label: "合同包规则",
-      });
-    }
-    if (contractChildren.length) {
-      items.push({
-        key: "contract-management",
-        icon: <FileTextOutlined />,
-        label: "合同管理",
-        children: contractChildren,
-      });
-    }
+    const enabled = modules.filter((module) => module.status === "enabled");
+    const pages = enabled.filter(
+      (module) =>
+        module.kind === "page" && module.menu_path && canSee(module),
+    );
+    const groups = enabled.filter((module) => module.kind === "group");
 
-    const approvalChildren: NonNullable<MenuProps["items"]> = [
-      {
-        key: "/approvals/launch",
-        icon: <FormOutlined />,
-        label: (
-          <Popover
-            trigger="hover"
-            placement="rightTop"
-            mouseEnterDelay={0.15}
-            classNames={{ root: "approval-category-popover" }}
-            content={
-              <div className="approval-category-menu">
-                <div className="approval-category-menu-head">
-                  <strong>审批分类</strong>
-                  <span>选择分类筛选审批</span>
-                </div>
-                <button
-                  type="button"
-                  className={activeCategory ? "" : "active"}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    navigate("/approvals/launch");
-                  }}
-                >
-                  全部审批
-                </button>
-                {APPROVAL_CATEGORIES.map((category) => (
-                  <button
-                    type="button"
-                    key={category}
-                    className={activeCategory === category ? "active" : ""}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      navigate(
-                        `/approvals/launch?category=${encodeURIComponent(category)}`,
-                      );
-                    }}
-                  >
-                    {category}
-                  </button>
-                ))}
-              </div>
-            }
-          >
-            <span className="approval-launch-menu-label">发起审批</span>
-          </Popover>
-        ),
-      },
-      {
-        key: "/approvals/center",
-        icon: <AuditOutlined />,
-        label: "审批中心",
-      },
-    ];
-    approvalChildren.push({
-      key: "/approvals/data",
-      icon: <DatabaseOutlined />,
-      label: "数据管理",
-    });
-    if (user?.role === "admin") {
-      approvalChildren.push({
-        key: "/approvals/handover",
-        icon: <SwapOutlined />,
-        label: "审批交接",
-      });
-      approvalChildren.push({
-        key: "/approvals/catalog",
-        icon: <CheckSquareOutlined />,
-        label: "审批管理",
-      });
-    }
-    items.push({
-      key: "approval-management",
-      icon: <AppstoreOutlined />,
-      label: "审批管理",
-      children: approvalChildren,
+    const launchLabel = (
+      <Popover
+        trigger="hover"
+        placement="rightTop"
+        mouseEnterDelay={0.15}
+        classNames={{ root: "approval-category-popover" }}
+        content={
+          <div className="approval-category-menu">
+            <div className="approval-category-menu-head">
+              <strong>审批分类</strong>
+              <span>选择分类筛选审批</span>
+            </div>
+            <button
+              type="button"
+              className={activeCategory ? "" : "active"}
+              onClick={(event) => {
+                event.stopPropagation();
+                navigate("/approvals/launch");
+              }}
+            >
+              全部审批
+            </button>
+            {APPROVAL_CATEGORIES.map((category) => (
+              <button
+                type="button"
+                key={category}
+                className={activeCategory === category ? "active" : ""}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  navigate(
+                    `/approvals/launch?category=${encodeURIComponent(category)}`,
+                  );
+                }}
+              >
+                {category}
+              </button>
+            ))}
+          </div>
+        }
+      >
+        <span className="approval-launch-menu-label">发起审批</span>
+      </Popover>
+    );
+
+    const pageItem = (module: PermissionModuleRecord) => ({
+      key: module.menu_path,
+      icon: MODULE_ICONS[module.icon] || <AppstoreOutlined />,
+      label:
+        module.module_key === "approvals_launch"
+          ? launchLabel
+          : module.label,
     });
 
-    items.push({
-      key: "/procurement",
-      icon: <ShoppingCartOutlined />,
-      label: "采购管理",
-    });
+    const topLevel: {
+      sort: number;
+      item: NonNullable<MenuProps["items"]>[number];
+    }[] = [];
 
-    const systemChildren: NonNullable<MenuProps["items"]> = [
-      {
-        key: "/permission-requests",
-        icon: <FormOutlined />,
-        label: "权限申请",
-      },
-    ];
-    if (user?.role === "admin") {
-      systemChildren.unshift({
-        key: "/admin/permissions",
-        icon: <SafetyCertificateOutlined />,
-        label: "权限管理",
+    pages
+      .filter((module) => !module.parent_key)
+      .forEach((module) =>
+        topLevel.push({ sort: module.sort_order, item: pageItem(module) }),
+      );
+
+    groups.forEach((group) => {
+      const children = pages
+        .filter((module) => module.parent_key === group.module_key)
+        .sort((left, right) => left.sort_order - right.sort_order)
+        .map(pageItem);
+      if (!children.length) return;
+      topLevel.push({
+        sort: group.sort_order,
+        item: {
+          key: group.module_key,
+          icon: MODULE_ICONS[group.icon] || <AppstoreOutlined />,
+          label: group.label,
+          children,
+        },
       });
-    }
-    items.push({
-      key: "system-management",
-      icon: <SettingOutlined />,
-      label: "系统管理",
-      children: systemChildren,
     });
 
-    return items;
-  }, [user?.permissions, user?.role, user?.id, location.search, navigate]);
+    return topLevel
+      .sort((left, right) => left.sort - right.sort)
+      .map((entry) => entry.item);
+  }, [modules, user?.permissions, user?.role, location.search, navigate]);
 
-  const selectedKey = useMemo(
-    () => modulePathFor(location.pathname),
-    [location.pathname],
-  );
+  const selectedKey = currentPath;
 
   const handleLogout = async () => {
     await logout();

@@ -6,7 +6,22 @@ import {
   TeamOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { Alert, Avatar, Button, Checkbox, Drawer, Input, Segmented, Switch, Table, Tag, message } from "antd";
+import {
+  Alert,
+  Avatar,
+  Button,
+  Checkbox,
+  Drawer,
+  Input,
+  InputNumber,
+  Modal,
+  Segmented,
+  Select,
+  Switch,
+  Table,
+  Tag,
+  message,
+} from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api";
@@ -15,6 +30,7 @@ import type {
   ApprovalItemGroup,
   PermissionKey,
   PermissionModule,
+  PermissionModuleRecord,
   Role,
   UserPermissionRecord,
 } from "../types";
@@ -28,6 +44,42 @@ const ROLE_FILTERS: { key: RoleFilter; label: string }[] = [
   { key: "legal", label: "法务" },
   { key: "business", label: "业务" },
 ];
+
+const EMPTY_MODULE: PermissionModuleRecord = {
+  module_key: "",
+  parent_key: "",
+  label: "",
+  group_name: "",
+  kind: "page",
+  description: "",
+  menu_path: "",
+  icon: "AppstoreOutlined",
+  sort_order: 0,
+  configurable: true,
+  admin_only: false,
+  visible_scope: "permission",
+  permission_key: "",
+  default_roles: [],
+  status: "enabled",
+};
+
+const MODULE_ICON_OPTIONS = [
+  "DashboardOutlined",
+  "FileTextOutlined",
+  "TeamOutlined",
+  "AuditOutlined",
+  "FileProtectOutlined",
+  "LinkOutlined",
+  "AppstoreOutlined",
+  "ApartmentOutlined",
+  "FormOutlined",
+  "DatabaseOutlined",
+  "CheckSquareOutlined",
+  "SwapOutlined",
+  "ShoppingCartOutlined",
+  "SettingOutlined",
+  "SafetyCertificateOutlined",
+].map((value) => ({ value, label: value }));
 
 export function AdminPermissionsPage() {
   const [items, setItems] = useState<UserPermissionRecord[]>([]);
@@ -45,6 +97,13 @@ export function AdminPermissionsPage() {
   const [permissionTab, setPermissionTab] = useState<"function" | "approval">("function");
   const [draftUnionId, setDraftUnionId] = useState("");
   const [saving, setSaving] = useState(false);
+  const [moduleOpen, setModuleOpen] = useState(false);
+  const [moduleRecords, setModuleRecords] = useState<PermissionModuleRecord[]>([]);
+  const [moduleLoading, setModuleLoading] = useState(false);
+  const [moduleFormOpen, setModuleFormOpen] = useState(false);
+  const [moduleEditingKey, setModuleEditingKey] = useState<string | null>(null);
+  const [moduleDraft, setModuleDraft] = useState<PermissionModuleRecord>(EMPTY_MODULE);
+  const [moduleSaving, setModuleSaving] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -59,6 +118,76 @@ export function AdminPermissionsPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const loadModules = async () => {
+    setModuleLoading(true);
+    try {
+      const result = await api.permissionModules("all");
+      setModuleRecords(result.items);
+    } catch (caught) {
+      message.error(caught instanceof ApiError ? caught.message : "模块列表加载失败");
+    } finally {
+      setModuleLoading(false);
+    }
+  };
+
+  const openModuleManager = () => {
+    setModuleOpen(true);
+    void loadModules();
+  };
+
+  const openModuleForm = (record?: PermissionModuleRecord) => {
+    setModuleEditingKey(record?.module_key || null);
+    setModuleDraft(record ? { ...record } : { ...EMPTY_MODULE });
+    setModuleFormOpen(true);
+  };
+
+  const saveModule = async () => {
+    if (!moduleDraft.module_key.trim()) {
+      message.error("请填写模块标识");
+      return;
+    }
+    if (!moduleDraft.label.trim()) {
+      message.error("请填写模块名称");
+      return;
+    }
+    setModuleSaving(true);
+    try {
+      if (moduleEditingKey) {
+        await api.updatePermissionModule(moduleEditingKey, moduleDraft);
+      } else {
+        await api.createPermissionModule(moduleDraft);
+      }
+      message.success("模块已保存");
+      setModuleFormOpen(false);
+      await loadModules();
+      await load();
+    } catch (caught) {
+      message.error(caught instanceof ApiError ? caught.message : "模块保存失败");
+    } finally {
+      setModuleSaving(false);
+    }
+  };
+
+  const disableModule = (record: PermissionModuleRecord) => {
+    Modal.confirm({
+      title: "停用模块？",
+      content: `停用「${record.label}」后，权限管理中将不再显示该模块，菜单也不再展示。`,
+      okText: "停用",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
+      onOk: async () => {
+        try {
+          await api.disablePermissionModule(record.module_key);
+          message.success("模块已停用");
+          await loadModules();
+          await load();
+        } catch (caught) {
+          message.error(caught instanceof ApiError ? caught.message : "模块停用失败");
+        }
+      },
+    });
   };
 
   useEffect(() => {
@@ -287,9 +416,12 @@ export function AdminPermissionsPage() {
         title="人员权限管理"
         description="按人员配置功能权限和审批权限。功能权限保存在 mmdy_db 的 oa_user_permission 表，审批权限按审批项单独配置。"
         actions={
-          <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
-            刷新
-          </Button>
+          <>
+            <Button onClick={openModuleManager}>模块管理</Button>
+            <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
+              刷新
+            </Button>
+          </>
         }
       />
 
@@ -585,6 +717,291 @@ export function AdminPermissionsPage() {
           </div>
         )}
       </Drawer>
+
+      <Modal
+        open={moduleOpen}
+        title="模块管理"
+        width={980}
+        onCancel={() => setModuleOpen(false)}
+        footer={
+          <div className="permission-module-actions">
+            <Button onClick={() => setModuleOpen(false)}>关闭</Button>
+            <Button type="primary" onClick={() => openModuleForm()}>
+              新增模块
+            </Button>
+          </div>
+        }
+      >
+        <Table<PermissionModuleRecord>
+          rowKey="module_key"
+          size="small"
+          loading={moduleLoading}
+          dataSource={moduleRecords}
+          pagination={false}
+          columns={[
+            { title: "模块标识", dataIndex: "module_key", width: 150 },
+            { title: "模块名称", dataIndex: "label", width: 150 },
+            { title: "分组", dataIndex: "group_name", width: 120 },
+            {
+              title: "类型",
+              dataIndex: "kind",
+              width: 80,
+              render: (value: string) => (value === "group" ? "分组" : "页面"),
+            },
+            { title: "菜单路径", dataIndex: "menu_path", width: 170 },
+            { title: "排序", dataIndex: "sort_order", width: 70 },
+            {
+              title: "状态",
+              dataIndex: "status",
+              width: 80,
+              render: (value: string) => (
+                <Tag color={value === "enabled" ? "success" : "default"}>
+                  {value === "enabled" ? "启用" : "停用"}
+                </Tag>
+              ),
+            },
+            {
+              title: "操作",
+              key: "action",
+              width: 150,
+              render: (_, record) => (
+                <div className="approval-flow-actions">
+                  <Button type="link" size="small" onClick={() => openModuleForm(record)}>
+                    编辑
+                  </Button>
+                  {record.status === "enabled" && (
+                    <Button
+                      type="link"
+                      size="small"
+                      danger
+                      onClick={() => disableModule(record)}
+                    >
+                      停用
+                    </Button>
+                  )}
+                </div>
+              ),
+            },
+          ]}
+        />
+      </Modal>
+
+      <Modal
+        open={moduleFormOpen}
+        title={moduleEditingKey ? "编辑模块" : "新增模块"}
+        width={760}
+        onCancel={() => setModuleFormOpen(false)}
+        footer={
+          <div className="permission-module-actions">
+            <Button onClick={() => setModuleFormOpen(false)} disabled={moduleSaving}>
+              取消
+            </Button>
+            <Button type="primary" onClick={() => void saveModule()} loading={moduleSaving}>
+              保存模块
+            </Button>
+          </div>
+        }
+      >
+        <div className="permission-module-form">
+          <label>
+            模块标识
+            <Input
+              value={moduleDraft.module_key}
+              disabled={Boolean(moduleEditingKey)}
+              onChange={(event) =>
+                setModuleDraft((current) => ({
+                  ...current,
+                  module_key: event.target.value,
+                }))
+              }
+              placeholder="如 approvals_purchase"
+            />
+          </label>
+          <label>
+            模块名称
+            <Input
+              value={moduleDraft.label}
+              onChange={(event) =>
+                setModuleDraft((current) => ({
+                  ...current,
+                  label: event.target.value,
+                }))
+              }
+            />
+          </label>
+          <label>
+            分组名称
+            <Input
+              value={moduleDraft.group_name}
+              onChange={(event) =>
+                setModuleDraft((current) => ({
+                  ...current,
+                  group_name: event.target.value,
+                }))
+              }
+            />
+          </label>
+          <label>
+            模块类型
+            <Select
+              value={moduleDraft.kind}
+              onChange={(value) =>
+                setModuleDraft((current) => ({ ...current, kind: value }))
+              }
+              options={[
+                { value: "page", label: "页面" },
+                { value: "group", label: "分组" },
+              ]}
+            />
+          </label>
+          <label>
+            父模块标识
+            <Input
+              value={moduleDraft.parent_key}
+              onChange={(event) =>
+                setModuleDraft((current) => ({
+                  ...current,
+                  parent_key: event.target.value,
+                }))
+              }
+              placeholder="留空表示一级菜单"
+            />
+          </label>
+          <label>
+            菜单路径
+            <Input
+              value={moduleDraft.menu_path}
+              onChange={(event) =>
+                setModuleDraft((current) => ({
+                  ...current,
+                  menu_path: event.target.value,
+                }))
+              }
+              placeholder="/approvals/example"
+            />
+          </label>
+          <label>
+            图标
+            <Select
+              value={moduleDraft.icon}
+              onChange={(value) =>
+                setModuleDraft((current) => ({ ...current, icon: value }))
+              }
+              options={MODULE_ICON_OPTIONS}
+            />
+          </label>
+          <label>
+            排序
+            <InputNumber
+              value={moduleDraft.sort_order}
+              onChange={(value) =>
+                setModuleDraft((current) => ({
+                  ...current,
+                  sort_order: Number(value || 0),
+                }))
+              }
+              style={{ width: "100%" }}
+            />
+          </label>
+          <label>
+            可见范围
+            <Select
+              value={moduleDraft.visible_scope}
+              onChange={(value) =>
+                setModuleDraft((current) => ({
+                  ...current,
+                  visible_scope: value,
+                }))
+              }
+              options={[
+                { value: "all", label: "所有人" },
+                { value: "permission", label: "有权限的人" },
+                { value: "admin", label: "仅管理员" },
+              ]}
+            />
+          </label>
+          <label>
+            权限标识
+            <Input
+              value={moduleDraft.permission_key}
+              onChange={(event) =>
+                setModuleDraft((current) => ({
+                  ...current,
+                  permission_key: event.target.value,
+                }))
+              }
+              placeholder="留空默认与模块标识一致"
+            />
+          </label>
+          <label>
+            默认角色
+            <Select
+              mode="multiple"
+              value={moduleDraft.default_roles}
+              onChange={(value) =>
+                setModuleDraft((current) => ({
+                  ...current,
+                  default_roles: value,
+                }))
+              }
+              options={[
+                { value: "admin", label: "管理员" },
+                { value: "legal", label: "法务" },
+                { value: "business", label: "业务" },
+              ]}
+            />
+          </label>
+          <label>
+            说明
+            <Input.TextArea
+              rows={2}
+              value={moduleDraft.description}
+              onChange={(event) =>
+                setModuleDraft((current) => ({
+                  ...current,
+                  description: event.target.value,
+                }))
+              }
+            />
+          </label>
+          <label className="permission-module-switch">
+            可配置权限
+            <Switch
+              checked={moduleDraft.configurable}
+              onChange={(checked) =>
+                setModuleDraft((current) => ({
+                  ...current,
+                  configurable: checked,
+                }))
+              }
+            />
+          </label>
+          <label className="permission-module-switch">
+            仅管理员
+            <Switch
+              checked={moduleDraft.admin_only}
+              onChange={(checked) =>
+                setModuleDraft((current) => ({
+                  ...current,
+                  admin_only: checked,
+                }))
+              }
+            />
+          </label>
+          <label className="permission-module-switch">
+            启用模块
+            <Switch
+              checked={moduleDraft.status === "enabled"}
+              onChange={(checked) =>
+                setModuleDraft((current) => ({
+                  ...current,
+                  status: checked ? "enabled" : "disabled",
+                }))
+              }
+            />
+          </label>
+        </div>
+      </Modal>
     </div>
   );
 }

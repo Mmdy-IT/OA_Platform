@@ -4721,6 +4721,32 @@ button.template-card:hover {
   gap: 9px;
 }
 
+.permission-module-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.permission-module-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 16px;
+}
+
+.permission-module-form > label {
+  display: flex;
+  color: var(--palette-sage-soft);
+  flex-direction: column;
+  gap: 6px;
+  font-size: 10px;
+}
+
+.permission-module-form > label.permission-module-switch {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .permission-request-layout {
   display: grid;
   grid-template-columns: minmax(360px, 0.9fr) minmax(0, 1.6fr);

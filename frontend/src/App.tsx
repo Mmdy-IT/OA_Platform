@@ -178,17 +178,38 @@ export default function App() {
                   path="/approvals"
                   element={<Navigate to="/approvals/launch" replace />}
                 />
-                <Route path="/approvals/launch" element={<ApprovalLaunchPage />} />
-                <Route path="/approvals/center" element={<ApprovalCenterPage />} />
+                <Route
+                  path="/approvals/launch"
+                  element={
+                    <RequirePermission permissions={["approvals_launch"]}>
+                      <ApprovalLaunchPage />
+                    </RequirePermission>
+                  }
+                />
+                <Route
+                  path="/approvals/center"
+                  element={
+                    <RequirePermission permissions={["approvals_center"]}>
+                      <ApprovalCenterPage />
+                    </RequirePermission>
+                  }
+                />
                 <Route
                   path="/approvals/flows"
                   element={
-                    <RequireRole roles={["admin"]}>
+                    <RequirePermission permissions={["approval_flows"]}>
                       <ApprovalFlowsPage />
-                    </RequireRole>
+                    </RequirePermission>
                   }
                 />
-                <Route path="/approvals/data" element={<ApprovalDataPage />} />
+                <Route
+                  path="/approvals/data"
+                  element={
+                    <RequirePermission permissions={["approvals_data"]}>
+                      <ApprovalDataPage />
+                    </RequirePermission>
+                  }
+                />
                 <Route
                   path="/approvals/handover"
                   element={
@@ -289,7 +310,14 @@ export default function App() {
                     </RequirePermission>
                   }
                 />
-                <Route path="/procurement" element={<ProcurementPage />} />
+                <Route
+                  path="/procurement"
+                  element={
+                    <RequirePermission permissions={["procurement"]}>
+                      <ProcurementPage />
+                    </RequirePermission>
+                  }
+                />
                 <Route
                   path="/permission-requests"
                   element={<PermissionRequestPage />}
@@ -329,15 +357,27 @@ export default function App() {
                   />
                   <Route
                     path="/approvals/launch"
-                    element={<MobileApprovalLaunchPage />}
+                    element={
+                      <RequirePermission permissions={["approvals_launch"]}>
+                        <MobileApprovalLaunchPage />
+                      </RequirePermission>
+                    }
                   />
                   <Route
                     path="/approvals/center"
-                    element={<MobileApprovalCenterPage />}
+                    element={
+                      <RequirePermission permissions={["approvals_center"]}>
+                        <MobileApprovalCenterPage />
+                      </RequirePermission>
+                    }
                   />
                   <Route
                     path="/approvals/data"
-                    element={<MobileApprovalDataPage />}
+                    element={
+                      <RequirePermission permissions={["approvals_data"]}>
+                        <MobileApprovalDataPage />
+                      </RequirePermission>
+                    }
                   />
                   <Route
                     path="/approvals/catalog"
@@ -395,7 +435,14 @@ export default function App() {
                       </RequirePermission>
                     }
                   />
-                  <Route path="/procurement" element={<MobileProcurementPage />} />
+                  <Route
+                    path="/procurement"
+                    element={
+                      <RequirePermission permissions={["procurement"]}>
+                        <MobileProcurementPage />
+                      </RequirePermission>
+                    }
+                  />
                   <Route path="/permission-requests" element={<MobilePermissionRequestPage />} />
                   <Route
                     path="/admin/permissions"

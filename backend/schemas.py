@@ -411,6 +411,39 @@ class PermissionUpdate(BaseModel):
         return value.strip()
 
 
+class PermissionModulePayload(BaseModel):
+    module_key: str = Field(default="", max_length=64)
+    parent_key: str = Field(default="", max_length=64)
+    label: str = Field(min_length=1, max_length=100)
+    group_name: str = Field(default="", max_length=100)
+    kind: Literal["group", "page"] = "page"
+    description: str = Field(default="", max_length=500)
+    menu_path: str = Field(default="", max_length=255)
+    icon: str = Field(default="", max_length=64)
+    sort_order: int = Field(default=0, ge=-100000, le=100000)
+    configurable: bool = True
+    admin_only: bool = False
+    visible_scope: Literal["all", "permission", "admin"] = "permission"
+    permission_key: str = Field(default="", max_length=64)
+    default_roles: list[Literal["admin", "legal", "business"]] = Field(
+        default_factory=list
+    )
+    status: Literal["enabled", "disabled"] = "enabled"
+
+    @model_validator(mode="after")
+    def normalize(self):
+        self.module_key = self.module_key.strip()
+        self.parent_key = self.parent_key.strip()
+        self.label = self.label.strip()
+        self.group_name = self.group_name.strip()
+        self.description = self.description.strip()
+        self.menu_path = self.menu_path.strip()
+        self.icon = self.icon.strip()
+        self.permission_key = self.permission_key.strip()
+        self.default_roles = sorted(set(self.default_roles))
+        return self
+
+
 class PermissionRequestCreate(BaseModel):
     request_type: Literal["function", "approval"] = "function"
     permissions: list[str] = Field(default_factory=list, max_length=20)

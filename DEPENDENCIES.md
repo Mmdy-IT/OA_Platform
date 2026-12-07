@@ -144,6 +144,7 @@ npm run build
 | `mmdy_warehouse_info` | 仓库简称和地址 |
 | `oa_contract_info` | 合同归档信息 |
 | `oa_user_permission` | 人员子模块权限；`union_id` 为主键，并从 `dept_path` 拆分四级部门 |
+| `oa_permission_module` | 功能模块注册表，驱动权限清单、侧边栏菜单和模块启停 |
 | `oa_contracts` / `oa_templates` | OA 合同与合同模板 |
 | `oa_approval_flows` / `oa_approval_catalog` | 审批流程与审批目录 |
 | `oa_sessions` | OA 登录会话，按 token 哈希存储 |

@@ -116,7 +116,14 @@ def test_login_returns_module_permissions(client, login_as):
     login_as(client, "business", "Business@123")
     me = client.get("/api/auth/me")
     assert me.status_code == 200
-    assert me.json()["user"]["permissions"] == ["dashboard", "contracts"]
+    assert me.json()["user"]["permissions"] == [
+        "dashboard",
+        "contracts",
+        "approvals_launch",
+        "approvals_center",
+        "approvals_data",
+        "procurement",
+    ]
 
     login_as(client, "legal", "Legal@123")
     legal = client.get("/api/auth/me").json()["user"]
@@ -128,6 +135,10 @@ def test_login_returns_module_permissions(client, login_as):
         "reviews",
         "templates",
         "approval_flows",
+        "approvals_launch",
+        "approvals_center",
+        "approvals_data",
+        "procurement",
     ]
 
 
@@ -143,8 +154,22 @@ def test_new_user_without_permission_record_gets_ordinary_permissions(monkeypatc
         {"id": 99, "username": "new-legal", "role": "legal"}
     )
 
-    assert permissions == ("dashboard", "contracts")
-    assert user_permissions.new_user_permissions() == ("dashboard", "contracts")
+    assert permissions == (
+        "dashboard",
+        "contracts",
+        "approvals_launch",
+        "approvals_center",
+        "approvals_data",
+        "procurement",
+    )
+    assert user_permissions.new_user_permissions() == (
+        "dashboard",
+        "contracts",
+        "approvals_launch",
+        "approvals_center",
+        "approvals_data",
+        "procurement",
+    )
 
 
 def test_existing_permission_record_is_not_replaced_by_default(monkeypatch):
@@ -417,6 +442,10 @@ def test_permission_management_endpoints(client, login_as, monkeypatch):
         "reviews",
         "templates",
         "approval_flows",
+        "approvals_launch",
+        "approvals_center",
+        "approvals_data",
+        "procurement",
     ]
 
     captured: dict = {}

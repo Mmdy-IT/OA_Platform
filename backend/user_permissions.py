@@ -35,63 +35,359 @@ class FeishuProvisionError(UserPermissionError):
     """Raised when a Feishu identity cannot be mapped to an OA user."""
 
 
-MODULES: list[dict[str, str]] = [
+DEFAULT_MODULES: list[dict[str, Any]] = [
     {
-        "key": "dashboard",
+        "module_key": "dashboard",
+        "parent_key": "",
         "label": "工作台",
-        "group": "工作台",
+        "group_name": "工作台",
+        "kind": "page",
         "description": "查看个人待办、合同概览与最近流转。",
+        "menu_path": "/dashboard",
+        "icon": "DashboardOutlined",
+        "sort_order": 10,
+        "configurable": 0,
+        "admin_only": 0,
+        "visible_scope": "all",
+        "permission_key": "dashboard",
+        "default_roles": ["admin", "legal", "business"],
+        "status": "enabled",
     },
     {
-        "key": "contracts",
+        "module_key": "contract-management",
+        "parent_key": "",
+        "label": "合同管理",
+        "group_name": "合同管理",
+        "kind": "group",
+        "description": "",
+        "menu_path": "",
+        "icon": "FileTextOutlined",
+        "sort_order": 20,
+        "configurable": 0,
+        "admin_only": 0,
+        "visible_scope": "all",
+        "permission_key": "",
+        "default_roles": [],
+        "status": "enabled",
+    },
+    {
+        "module_key": "contracts",
+        "parent_key": "contract-management",
         "label": "合同列表",
-        "group": "合同管理",
+        "group_name": "合同管理",
+        "kind": "page",
         "description": "起草、查看、提交并下载本人发起的合同。",
+        "menu_path": "",
+        "icon": "FileTextOutlined",
+        "sort_order": 10,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "contracts",
+        "default_roles": ["admin", "legal", "business"],
+        "status": "enabled",
     },
     {
-        "key": "party_a",
+        "module_key": "party_a",
+        "parent_key": "contract-management",
         "label": "甲方主体信息",
-        "group": "合同管理",
+        "group_name": "合同管理",
+        "kind": "page",
         "description": "查看、搜索并维护甲方主体及主体编号。",
+        "menu_path": "/party-a",
+        "icon": "TeamOutlined",
+        "sort_order": 20,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "party_a",
+        "default_roles": ["admin", "legal"],
+        "status": "enabled",
     },
     {
-        "key": "parties",
+        "module_key": "parties",
+        "parent_key": "contract-management",
         "label": "乙方主体信息",
-        "group": "合同管理",
+        "group_name": "合同管理",
+        "kind": "page",
         "description": "查看、搜索和新增公司主体信息。",
+        "menu_path": "/parties",
+        "icon": "TeamOutlined",
+        "sort_order": 30,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "parties",
+        "default_roles": ["admin", "legal"],
+        "status": "enabled",
     },
     {
-        "key": "reviews",
-        "label": "审核工作台",
-        "group": "合同管理",
+        "module_key": "reviews",
+        "parent_key": "contract-management",
+        "label": "合同审核",
+        "group_name": "合同管理",
+        "kind": "page",
         "description": "查看全部合同并执行法务审核、驳回与留痕。",
+        "menu_path": "",
+        "icon": "AuditOutlined",
+        "sort_order": 40,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "reviews",
+        "default_roles": ["admin", "legal"],
+        "status": "enabled",
     },
     {
-        "key": "templates",
+        "module_key": "templates",
+        "parent_key": "contract-management",
         "label": "合同模板",
-        "group": "合同管理",
+        "group_name": "合同管理",
+        "kind": "page",
         "description": "新增、编辑、导入、归档和删除合同模板。",
+        "menu_path": "/templates",
+        "icon": "FileProtectOutlined",
+        "sort_order": 50,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "templates",
+        "default_roles": ["admin", "legal"],
+        "status": "enabled",
     },
     {
-        "key": "approval_flows",
+        "module_key": "bundle_rules",
+        "parent_key": "contract-management",
+        "label": "合同包规则",
+        "group_name": "合同管理",
+        "kind": "page",
+        "description": "维护主合同与通用合同的配套规则。",
+        "menu_path": "/bundle-rules",
+        "icon": "LinkOutlined",
+        "sort_order": 60,
+        "configurable": 0,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "templates",
+        "default_roles": ["admin", "legal"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "approval-management",
+        "parent_key": "",
+        "label": "审批管理",
+        "group_name": "审批管理",
+        "kind": "group",
+        "description": "",
+        "menu_path": "",
+        "icon": "AppstoreOutlined",
+        "sort_order": 30,
+        "configurable": 0,
+        "admin_only": 0,
+        "visible_scope": "all",
+        "permission_key": "",
+        "default_roles": [],
+        "status": "enabled",
+    },
+    {
+        "module_key": "approval_flows",
+        "parent_key": "approval-management",
         "label": "审批流程",
-        "group": "合同管理",
-        "description": "配置合同审批节点、审批人和条件分支。",
+        "group_name": "审批管理",
+        "kind": "page",
+        "description": "配置审批节点、审批人和条件分支。",
+        "menu_path": "/approvals/flows",
+        "icon": "ApartmentOutlined",
+        "sort_order": 10,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "approval_flows",
+        "default_roles": ["admin", "legal"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "approvals_launch",
+        "parent_key": "approval-management",
+        "label": "发起审批",
+        "group_name": "审批管理",
+        "kind": "page",
+        "description": "发起合同审批和其他自定义审批。",
+        "menu_path": "/approvals/launch",
+        "icon": "FormOutlined",
+        "sort_order": 20,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "approvals_launch",
+        "default_roles": ["admin", "legal", "business"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "approvals_center",
+        "parent_key": "approval-management",
+        "label": "审批中心",
+        "group_name": "审批管理",
+        "kind": "page",
+        "description": "查看待办、已办、抄送和已发起审批。",
+        "menu_path": "/approvals/center",
+        "icon": "AuditOutlined",
+        "sort_order": 30,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "approvals_center",
+        "default_roles": ["admin", "legal", "business"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "approvals_data",
+        "parent_key": "approval-management",
+        "label": "数据管理",
+        "group_name": "审批管理",
+        "kind": "page",
+        "description": "查看和筛选审批数据。",
+        "menu_path": "/approvals/data",
+        "icon": "DatabaseOutlined",
+        "sort_order": 40,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "approvals_data",
+        "default_roles": ["admin", "legal", "business"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "approvals_catalog",
+        "parent_key": "approval-management",
+        "label": "审批管理",
+        "group_name": "审批管理",
+        "kind": "page",
+        "description": "维护审批目录、表单和基础配置。",
+        "menu_path": "/approvals/catalog",
+        "icon": "CheckSquareOutlined",
+        "sort_order": 50,
+        "configurable": 0,
+        "admin_only": 1,
+        "visible_scope": "admin",
+        "permission_key": "approvals_catalog",
+        "default_roles": ["admin"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "approvals_handover",
+        "parent_key": "approval-management",
+        "label": "审批交接",
+        "group_name": "审批管理",
+        "kind": "page",
+        "description": "将待办和审批身份交接给其他人员。",
+        "menu_path": "/approvals/handover",
+        "icon": "SwapOutlined",
+        "sort_order": 60,
+        "configurable": 0,
+        "admin_only": 1,
+        "visible_scope": "admin",
+        "permission_key": "approvals_handover",
+        "default_roles": ["admin"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "procurement",
+        "parent_key": "",
+        "label": "采购管理",
+        "group_name": "采购管理",
+        "kind": "page",
+        "description": "访问采购管理模块。",
+        "menu_path": "/procurement",
+        "icon": "ShoppingCartOutlined",
+        "sort_order": 40,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "procurement",
+        "default_roles": ["admin", "legal", "business"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "system-management",
+        "parent_key": "",
+        "label": "系统管理",
+        "group_name": "系统管理",
+        "kind": "group",
+        "description": "",
+        "menu_path": "",
+        "icon": "SettingOutlined",
+        "sort_order": 50,
+        "configurable": 0,
+        "admin_only": 0,
+        "visible_scope": "all",
+        "permission_key": "",
+        "default_roles": [],
+        "status": "enabled",
+    },
+    {
+        "module_key": "permission_requests",
+        "parent_key": "system-management",
+        "label": "权限申请",
+        "group_name": "系统管理",
+        "kind": "page",
+        "description": "提交功能权限和审批权限申请。",
+        "menu_path": "/permission-requests",
+        "icon": "FormOutlined",
+        "sort_order": 10,
+        "configurable": 0,
+        "admin_only": 0,
+        "visible_scope": "all",
+        "permission_key": "",
+        "default_roles": ["admin", "legal", "business"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "admin_permissions",
+        "parent_key": "system-management",
+        "label": "权限管理",
+        "group_name": "系统管理",
+        "kind": "page",
+        "description": "配置人员功能权限和审批权限。",
+        "menu_path": "/admin/permissions",
+        "icon": "SafetyCertificateOutlined",
+        "sort_order": 20,
+        "configurable": 0,
+        "admin_only": 1,
+        "visible_scope": "admin",
+        "permission_key": "",
+        "default_roles": ["admin"],
+        "status": "enabled",
     },
 ]
 
-MODULE_KEYS = tuple(item["key"] for item in MODULES)
-MODULE_ORDER = {key: index for index, key in enumerate(MODULE_KEYS)}
-CONFIGURABLE_MODULES = [item for item in MODULES if item["key"] != "dashboard"]
+MODULES = DEFAULT_MODULES
+
+V2_MODULE_KEYS = frozenset(
+    {
+        "approvals_launch",
+        "approvals_center",
+        "approvals_data",
+        "procurement",
+    }
+)
 
 ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "admin": (
-        "dashboard", "contracts", "party_a", "parties", "reviews", "templates", "approval_flows",
+        "dashboard", "contracts", "party_a", "parties", "reviews", "templates",
+        "approval_flows", "approvals_launch", "approvals_center",
+        "approvals_data", "approvals_catalog", "approvals_handover",
+        "procurement",
     ),
     "legal": (
-        "dashboard", "contracts", "party_a", "parties", "reviews", "templates", "approval_flows",
+        "dashboard", "contracts", "party_a", "parties", "reviews", "templates",
+        "approval_flows", "approvals_launch", "approvals_center",
+        "approvals_data", "procurement",
     ),
-    "business": ("dashboard", "contracts"),
+    "business": (
+        "dashboard", "contracts", "approvals_launch", "approvals_center",
+        "approvals_data", "procurement",
+    ),
 }
 
 NEW_USER_PERMISSIONS: tuple[str, ...] = ROLE_DEFAULT_PERMISSIONS["business"]
@@ -103,6 +399,9 @@ _DEPARTMENT_READY = False
 _CACHE_LOCK = threading.Lock()
 _CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _CACHE_SECONDS = max(float(os.getenv("OA_PERMISSION_CACHE_SECONDS", "0")), 0.0)
+_MODULE_CACHE: list[dict[str, Any]] = []
+_MODULE_CACHE_AT = 0.0
+_MODULE_CACHE_SECONDS = 30.0
 
 DEPARTMENT_LEVEL_COLUMNS = (
     ("dept_level1", "一级部门"),
@@ -113,11 +412,29 @@ DEPARTMENT_LEVEL_COLUMNS = (
 
 
 def permission_defaults(role: str) -> tuple[str, ...]:
+    modules = module_definitions()
+    if modules:
+        order = module_order_map()
+        keys = [
+            str(item["module_key"])
+            for item in modules
+            if item.get("kind") == "page"
+            and item.get("status") == "enabled"
+            and (
+                item.get("configurable")
+                or item.get("module_key") == "dashboard"
+            )
+            and role in (item.get("default_roles") or [])
+        ]
+        if keys:
+            return tuple(
+                sorted(set(keys), key=lambda key: order.get(key, 9999))
+            )
     return ROLE_DEFAULT_PERMISSIONS.get(role, ROLE_DEFAULT_PERMISSIONS["business"])
 
 
 def new_user_permissions() -> tuple[str, ...]:
-    return NEW_USER_PERMISSIONS
+    return permission_defaults("business")
 
 
 def _identifier(value: str, label: str) -> str:
@@ -150,6 +467,412 @@ def _request_table() -> str:
 
 def _connect():
     return pymysql.connect(**connection_config())
+
+
+def _permission_module_table() -> str:
+    database = get_database_name()
+    table = get_table_name(
+        "permission_module",
+        "OA_PERMISSION_MODULE_TABLE",
+        "oa_permission_module",
+    )
+    return f"{_identifier(database, '模块权限数据库')}.{_identifier(table, '模块权限数据表')}"
+
+
+def _ensure_permission_module_table(cursor) -> None:
+    table = _permission_module_table()
+    cursor.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS {table} (
+          `module_key` VARCHAR(64) NOT NULL,
+          `parent_key` VARCHAR(64) NOT NULL DEFAULT '',
+          `label` VARCHAR(100) NOT NULL,
+          `group_name` VARCHAR(100) NOT NULL DEFAULT '',
+          `kind` VARCHAR(20) NOT NULL DEFAULT 'page',
+          `description` VARCHAR(500) NOT NULL DEFAULT '',
+          `menu_path` VARCHAR(255) NOT NULL DEFAULT '',
+          `icon` VARCHAR(64) NOT NULL DEFAULT '',
+          `sort_order` INT NOT NULL DEFAULT 0,
+          `configurable` TINYINT NOT NULL DEFAULT 1,
+          `admin_only` TINYINT NOT NULL DEFAULT 0,
+          `visible_scope` VARCHAR(20) NOT NULL DEFAULT 'permission',
+          `permission_key` VARCHAR(64) NOT NULL DEFAULT '',
+          `default_roles_json` VARCHAR(200) NOT NULL DEFAULT '[]',
+          `status` VARCHAR(20) NOT NULL DEFAULT 'enabled',
+          `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          PRIMARY KEY (`module_key`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='OA 功能模块注册表'
+        """
+    )
+    cursor.execute(f"SELECT COUNT(*) AS total FROM {table}")
+    total = int((cursor.fetchone() or {}).get("total") or 0)
+    if total:
+        return
+    for item in DEFAULT_MODULES:
+        cursor.execute(
+            f"""
+            INSERT INTO {table} (
+                `module_key`, `parent_key`, `label`, `group_name`, `kind`,
+                `description`, `menu_path`, `icon`, `sort_order`,
+                `configurable`, `admin_only`, `visible_scope`,
+                `permission_key`, `default_roles_json`, `status`
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                item["module_key"],
+                item.get("parent_key") or "",
+                item["label"],
+                item.get("group_name") or "",
+                item.get("kind") or "page",
+                item.get("description") or "",
+                item.get("menu_path") or "",
+                item.get("icon") or "",
+                int(item.get("sort_order") or 0),
+                1 if item.get("configurable") else 0,
+                1 if item.get("admin_only") else 0,
+                item.get("visible_scope") or "permission",
+                item.get("permission_key") or "",
+                json.dumps(item.get("default_roles") or [], ensure_ascii=False),
+                item.get("status") or "enabled",
+            ),
+        )
+
+
+def _module_record(row: dict) -> dict[str, Any]:
+    try:
+        roles = json.loads(str(row.get("default_roles_json") or "[]"))
+    except (json.JSONDecodeError, TypeError):
+        roles = []
+    return {
+        "module_key": str(row.get("module_key") or ""),
+        "parent_key": str(row.get("parent_key") or ""),
+        "label": str(row.get("label") or ""),
+        "group_name": str(row.get("group_name") or ""),
+        "kind": str(row.get("kind") or "page"),
+        "description": str(row.get("description") or ""),
+        "menu_path": str(row.get("menu_path") or ""),
+        "icon": str(row.get("icon") or ""),
+        "sort_order": int(row.get("sort_order") or 0),
+        "configurable": bool(row.get("configurable")),
+        "admin_only": bool(row.get("admin_only")),
+        "visible_scope": str(row.get("visible_scope") or "permission"),
+        "permission_key": str(row.get("permission_key") or ""),
+        "default_roles": [str(item) for item in roles if str(item)],
+        "status": str(row.get("status") or "enabled"),
+    }
+
+
+def clear_module_cache() -> None:
+    global _MODULE_CACHE, _MODULE_CACHE_AT
+    _MODULE_CACHE = []
+    _MODULE_CACHE_AT = 0.0
+
+
+def list_permission_modules(include_disabled: bool = False) -> list[dict[str, Any]]:
+    global _MODULE_CACHE, _MODULE_CACHE_AT
+    now = time.monotonic()
+    if not _MODULE_CACHE or now - _MODULE_CACHE_AT > _MODULE_CACHE_SECONDS:
+        table = _permission_module_table()
+        connection = None
+        try:
+            connection = _connect()
+            with connection.cursor() as cursor:
+                _ensure_permission_module_table(cursor)
+                cursor.execute(
+                    f"""
+                    SELECT `module_key`, `parent_key`, `label`, `group_name`,
+                           `kind`, `description`, `menu_path`, `icon`,
+                           `sort_order`, `configurable`, `admin_only`,
+                           `visible_scope`, `permission_key`,
+                           `default_roles_json`, `status`
+                      FROM {table}
+                     ORDER BY `sort_order` ASC, `module_key` ASC
+                    """
+                )
+                rows = cursor.fetchall()
+        except pymysql.MySQLError as exc:
+            raise UserPermissionError("功能模块表连接失败，请稍后重试") from exc
+        finally:
+            if connection is not None:
+                connection.close()
+        _MODULE_CACHE = [_module_record(row) for row in rows]
+        _MODULE_CACHE_AT = now
+    return [
+        dict(item)
+        for item in _MODULE_CACHE
+        if include_disabled or item.get("status") == "enabled"
+    ]
+
+
+def module_definitions() -> list[dict[str, Any]]:
+    try:
+        return list_permission_modules(include_disabled=False)
+    except UserPermissionError:
+        return [
+            {
+                **item,
+                "status": item.get("status") or "enabled",
+                "default_roles": list(item.get("default_roles") or []),
+            }
+            for item in DEFAULT_MODULES
+        ]
+
+
+def module_key_set() -> set[str]:
+    return {
+        str(item["module_key"])
+        for item in module_definitions()
+        if item.get("kind") == "page"
+        and (
+            item.get("configurable")
+            or item.get("module_key") == "dashboard"
+        )
+    }
+
+
+def module_order_map() -> dict[str, int]:
+    modules = module_definitions()
+    by_key = {str(item["module_key"]): item for item in modules}
+
+    def rank(item: dict[str, Any]) -> tuple[int, int, str]:
+        if item.get("kind") == "group":
+            return (
+                int(item.get("sort_order") or 0),
+                0,
+                str(item.get("module_key") or ""),
+            )
+        parent = by_key.get(str(item.get("parent_key") or ""))
+        group_order = (
+            int(parent.get("sort_order") or 0)
+            if parent
+            else int(item.get("sort_order") or 0)
+        )
+        return (
+            group_order,
+            int(item.get("sort_order") or 0),
+            str(item.get("module_key") or ""),
+        )
+
+    ordered = sorted(modules, key=rank)
+    return {
+        str(item["module_key"]): index
+        for index, item in enumerate(ordered)
+    }
+
+
+def configurable_modules() -> list[dict[str, Any]]:
+    order = module_order_map()
+    items = [
+        {
+            "key": item["module_key"],
+            "label": item["label"],
+            "group": item["group_name"],
+            "description": item["description"],
+        }
+        for item in module_definitions()
+        if item.get("kind") == "page" and item.get("configurable")
+    ]
+    return sorted(items, key=lambda item: order.get(str(item["key"]), 9999))
+
+
+def _select_module(cursor, module_key: str) -> dict | None:
+    table = _permission_module_table()
+    cursor.execute(
+        f"""
+        SELECT `module_key`, `parent_key`, `label`, `group_name`, `kind`,
+               `description`, `menu_path`, `icon`, `sort_order`,
+               `configurable`, `admin_only`, `visible_scope`,
+               `permission_key`, `default_roles_json`, `status`
+          FROM {table}
+         WHERE `module_key` = %s
+         LIMIT 1
+        """,
+        (module_key,),
+    )
+    row = cursor.fetchone()
+    return _module_record(row) if row else None
+
+
+def _validate_module_payload(payload: dict, *, creating: bool) -> dict:
+    module_key = str(payload.get("module_key") or "").strip()
+    if creating:
+        if not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", module_key):
+            raise UserPermissionValidationError(
+                "模块标识须以小写字母开头，仅可包含小写字母、数字和下划线"
+            )
+    label = str(payload.get("label") or "").strip()
+    if not label:
+        raise UserPermissionValidationError("模块名称不能为空")
+    kind = str(payload.get("kind") or "page")
+    if kind not in {"group", "page"}:
+        raise UserPermissionValidationError("模块类型只能是 group 或 page")
+    visible_scope = str(payload.get("visible_scope") or "permission")
+    if visible_scope not in {"all", "permission", "admin"}:
+        raise UserPermissionValidationError("可见范围不正确")
+    status = str(payload.get("status") or "enabled")
+    if status not in {"enabled", "disabled"}:
+        raise UserPermissionValidationError("模块状态不正确")
+    roles = [
+        str(item)
+        for item in (payload.get("default_roles") or [])
+        if str(item) in {"admin", "legal", "business"}
+    ]
+    permission_key = str(payload.get("permission_key") or "").strip()
+    configurable = bool(payload.get("configurable")) and kind == "page"
+    if kind == "page" and configurable and not permission_key:
+        permission_key = module_key
+    return {
+        "module_key": module_key,
+        "parent_key": str(payload.get("parent_key") or "").strip(),
+        "label": label,
+        "group_name": str(payload.get("group_name") or "").strip(),
+        "kind": kind,
+        "description": str(payload.get("description") or "").strip(),
+        "menu_path": str(payload.get("menu_path") or "").strip(),
+        "icon": str(payload.get("icon") or "").strip(),
+        "sort_order": int(payload.get("sort_order") or 0),
+        "configurable": 1 if configurable else 0,
+        "admin_only": 1 if payload.get("admin_only") else 0,
+        "visible_scope": visible_scope,
+        "permission_key": permission_key,
+        "default_roles": roles,
+        "status": status,
+    }
+
+
+def create_permission_module(payload: dict) -> dict:
+    data = _validate_module_payload(payload, creating=True)
+    table = _permission_module_table()
+    connection = None
+    try:
+        connection = _connect()
+        with connection.cursor() as cursor:
+            _ensure_permission_module_table(cursor)
+            try:
+                cursor.execute(
+                    f"""
+                    INSERT INTO {table} (
+                        `module_key`, `parent_key`, `label`, `group_name`, `kind`,
+                        `description`, `menu_path`, `icon`, `sort_order`,
+                        `configurable`, `admin_only`, `visible_scope`,
+                        `permission_key`, `default_roles_json`, `status`
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        data["module_key"],
+                        data["parent_key"],
+                        data["label"],
+                        data["group_name"],
+                        data["kind"],
+                        data["description"],
+                        data["menu_path"],
+                        data["icon"],
+                        data["sort_order"],
+                        data["configurable"],
+                        data["admin_only"],
+                        data["visible_scope"],
+                        data["permission_key"],
+                        json.dumps(data["default_roles"], ensure_ascii=False),
+                        data["status"],
+                    ),
+                )
+            except pymysql.IntegrityError as exc:
+                raise UserPermissionConflict("模块标识已存在") from exc
+            row = _select_module(cursor, data["module_key"])
+    except pymysql.MySQLError as exc:
+        raise UserPermissionError("功能模块保存失败，请稍后重试") from exc
+    finally:
+        if connection is not None:
+            connection.close()
+    clear_module_cache()
+    return row or {}
+
+
+def update_permission_module(module_key: str, payload: dict) -> dict:
+    key = str(module_key or "").strip()
+    if not key:
+        raise UserPermissionValidationError("模块标识不能为空")
+    data = _validate_module_payload({**payload, "module_key": key}, creating=False)
+    table = _permission_module_table()
+    connection = None
+    try:
+        connection = _connect()
+        with connection.cursor() as cursor:
+            _ensure_permission_module_table(cursor)
+            if not _select_module(cursor, key):
+                raise UserPermissionNotFound("功能模块不存在")
+            cursor.execute(
+                f"""
+                UPDATE {table}
+                   SET `parent_key` = %s,
+                       `label` = %s,
+                       `group_name` = %s,
+                       `kind` = %s,
+                       `description` = %s,
+                       `menu_path` = %s,
+                       `icon` = %s,
+                       `sort_order` = %s,
+                       `configurable` = %s,
+                       `admin_only` = %s,
+                       `visible_scope` = %s,
+                       `permission_key` = %s,
+                       `default_roles_json` = %s,
+                       `status` = %s
+                 WHERE `module_key` = %s
+                """,
+                (
+                    data["parent_key"],
+                    data["label"],
+                    data["group_name"],
+                    data["kind"],
+                    data["description"],
+                    data["menu_path"],
+                    data["icon"],
+                    data["sort_order"],
+                    data["configurable"],
+                    data["admin_only"],
+                    data["visible_scope"],
+                    data["permission_key"],
+                    json.dumps(data["default_roles"], ensure_ascii=False),
+                    data["status"],
+                    key,
+                ),
+            )
+            row = _select_module(cursor, key)
+    except pymysql.MySQLError as exc:
+        raise UserPermissionError("功能模块保存失败，请稍后重试") from exc
+    finally:
+        if connection is not None:
+            connection.close()
+    clear_module_cache()
+    return row or {}
+
+
+def disable_permission_module(module_key: str) -> dict:
+    key = str(module_key or "").strip()
+    if not key:
+        raise UserPermissionValidationError("模块标识不能为空")
+    table = _permission_module_table()
+    connection = None
+    try:
+        connection = _connect()
+        with connection.cursor() as cursor:
+            _ensure_permission_module_table(cursor)
+            if not _select_module(cursor, key):
+                raise UserPermissionNotFound("功能模块不存在")
+            cursor.execute(
+                f"UPDATE {table} SET `status` = 'disabled' WHERE `module_key` = %s",
+                (key,),
+            )
+            row = _select_module(cursor, key)
+    except pymysql.MySQLError as exc:
+        raise UserPermissionError("功能模块停用失败，请稍后重试") from exc
+    finally:
+        if connection is not None:
+            connection.close()
+    clear_module_cache()
+    return row or {}
 
 
 def _split_department_levels(value: str | None) -> tuple[str, str, str, str]:
@@ -308,6 +1031,61 @@ def _migrate_legacy_permission_table(cursor) -> None:
         cursor.execute(f"ALTER TABLE {table} ADD PRIMARY KEY (`union_id`)")
 
 
+def _migrate_module_permissions(cursor) -> None:
+    table = _full_table()
+    try:
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS oa_app_settings (
+              setting_key VARCHAR(100) NOT NULL,
+              value LONGTEXT NOT NULL,
+              updated_at VARCHAR(40) NOT NULL,
+              PRIMARY KEY (setting_key)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+            """
+        )
+        cursor.execute(
+            "SELECT value FROM oa_app_settings "
+            "WHERE setting_key = 'permission_modules_v2'"
+        )
+        seeded = cursor.fetchone()
+        if seeded and str(seeded.get("value")) == "1":
+            return
+
+        cursor.execute(
+            f"SELECT `union_id`, `role`, `permissions_json` FROM {table}"
+        )
+        rows = cursor.fetchall()
+        for row in rows:
+            role = str(row.get("role") or "business")
+            existing = set(
+                _parse_permission_keys(row.get("permissions_json")) or ()
+            )
+            existing.update(set(permission_defaults(role)) & V2_MODULE_KEYS)
+            order = module_order_map()
+            normalized = tuple(sorted(existing, key=lambda key: order.get(key, 9999)))
+            cursor.execute(
+                f"UPDATE {table} SET `permissions_json` = %s "
+                "WHERE `union_id` = %s",
+                (
+                    json.dumps(normalized, ensure_ascii=False),
+                    row["union_id"],
+                ),
+            )
+        cursor.execute(
+            """
+            INSERT INTO oa_app_settings (setting_key, value, updated_at)
+            VALUES ('permission_modules_v2', '1', %s)
+            ON DUPLICATE KEY UPDATE
+                value = '1',
+                updated_at = VALUES(updated_at)
+            """,
+            (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),),
+        )
+    except pymysql.MySQLError:
+        return
+
+
 def _ensure_table(cursor) -> None:
     global _TABLE_READY
     if _TABLE_READY:
@@ -352,6 +1130,7 @@ def _ensure_table(cursor) -> None:
     _backfill_department_levels(cursor)
     _drop_legacy_department_column(cursor)
     _migrate_legacy_permission_table(cursor)
+    _migrate_module_permissions(cursor)
     _TABLE_READY = True
 
 
@@ -416,7 +1195,10 @@ def _parse_permission_keys(raw: Any) -> tuple[str, ...] | None:
     if not isinstance(values, list):
         return None
     keys = {str(item).strip() for item in values}
-    return tuple(sorted((key for key in keys if key in MODULE_ORDER), key=MODULE_ORDER.get))
+    order = module_order_map()
+    return tuple(
+        sorted((key for key in keys if key in order), key=order.get)
+    )
 
 
 def _parse_json_list(raw: Any) -> list[str]:
@@ -440,10 +1222,11 @@ def _load_permissions_json(raw: Any, role: str = "business") -> tuple[str, ...]:
 
 def _normalize_permission_keys(values: list[str]) -> tuple[str, ...]:
     keys = {str(item).strip() for item in values if str(item).strip()}
-    unknown = sorted(keys - set(MODULE_KEYS))
+    unknown = sorted(keys - module_key_set())
     if unknown:
         raise UserPermissionValidationError(f"未知的子模块权限：{', '.join(unknown)}")
-    return tuple(sorted(keys, key=MODULE_ORDER.get))
+    order = module_order_map()
+    return tuple(sorted(keys, key=order.get))
 
 
 def _row_to_record(row: dict, oa_user_id: int | None = None) -> dict:
@@ -982,10 +1765,11 @@ def update_user_permission(
     permissions: list[str],
     union_id: str = "",
 ) -> dict:
+    order = module_order_map()
     normalized = tuple(
         sorted(
             set(_normalize_permission_keys(permissions)) | {"dashboard"},
-            key=MODULE_ORDER.get,
+            key=lambda key: order.get(key, 9999),
         )
     )
     current_key = (current_union_id or "").strip()
@@ -1261,7 +2045,10 @@ def review_permission_request(
                     _parse_permission_keys(request_row.get("permissions_json")) or ()
                 )
                 merged.update(requested)
-                normalized = tuple(sorted(merged, key=MODULE_ORDER.get))
+                order = module_order_map()
+                normalized = tuple(
+                    sorted(merged, key=lambda key: order.get(key, 9999))
+                )
                 cursor.execute(
                     f"""
                     UPDATE {permission_table}
@@ -1306,9 +2093,12 @@ def review_permission_request(
 
 def _fallback_access_profile(user: dict, *, default_permissions: bool) -> dict[str, Any]:
     role = str(user.get("role") or "business")
-    permissions = (
-        new_user_permissions() if default_permissions else permission_defaults(role)
-    )
+    if role == "admin":
+        permissions = permission_defaults("admin")
+    elif default_permissions:
+        permissions = new_user_permissions()
+    else:
+        permissions = permission_defaults(role)
     return {
         "role": role,
         "permissions": list(permissions),

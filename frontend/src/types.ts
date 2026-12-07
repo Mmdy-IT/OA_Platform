@@ -6,7 +6,13 @@ export type PermissionKey =
   | "parties"
   | "reviews"
   | "templates"
-  | "approval_flows";
+  | "approval_flows"
+  | "approvals_launch"
+  | "approvals_center"
+  | "approvals_data"
+  | "approvals_catalog"
+  | "approvals_handover"
+  | "procurement";
 
 export interface User {
   id: number;
@@ -24,6 +30,24 @@ export interface PermissionModule {
   label: string;
   group: string;
   description: string;
+}
+
+export interface PermissionModuleRecord {
+  module_key: string;
+  parent_key: string;
+  label: string;
+  group_name: string;
+  kind: "group" | "page";
+  description: string;
+  menu_path: string;
+  icon: string;
+  sort_order: number;
+  configurable: boolean;
+  admin_only: boolean;
+  visible_scope: "all" | "permission" | "admin";
+  permission_key: string;
+  default_roles: Role[];
+  status: "enabled" | "disabled";
 }
 
 export interface UserPermissionRecord {

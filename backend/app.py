@@ -68,6 +68,7 @@ from .schemas import (
     PermissionRequestCreate,
     PermissionRequestReview,
     PermissionUpdate,
+    PermissionModulePayload,
     ReviewRequest,
     TemplatePayload,
     normalize_field_values,
@@ -3573,6 +3574,71 @@ def contract_pdf(
     return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
 
 
+@app.get("/api/permission-modules")
+def list_permission_modules(
+    scope: str = "enabled",
+    user: dict = Depends(get_current_user),
+):
+    if scope == "all" and user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="仅管理员可查看全部模块")
+    try:
+        items = user_permissions.list_permission_modules(
+            include_disabled=scope == "all"
+        )
+    except user_permissions.UserPermissionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"items": items}
+
+
+@app.post("/api/permission-modules", status_code=status.HTTP_201_CREATED)
+def create_permission_module(
+    payload: PermissionModulePayload,
+    _user: dict = Depends(require_roles("admin")),
+):
+    try:
+        item = user_permissions.create_permission_module(payload.model_dump())
+    except user_permissions.UserPermissionValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except user_permissions.UserPermissionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except user_permissions.UserPermissionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return item
+
+
+@app.put("/api/permission-modules/{module_key}")
+def update_permission_module(
+    module_key: str,
+    payload: PermissionModulePayload,
+    _user: dict = Depends(require_roles("admin")),
+):
+    try:
+        item = user_permissions.update_permission_module(
+            module_key, payload.model_dump()
+        )
+    except user_permissions.UserPermissionNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except user_permissions.UserPermissionValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except user_permissions.UserPermissionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return item
+
+
+@app.delete("/api/permission-modules/{module_key}")
+def disable_permission_module(
+    module_key: str,
+    _user: dict = Depends(require_roles("admin")),
+):
+    try:
+        item = user_permissions.disable_permission_module(module_key)
+    except user_permissions.UserPermissionNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except user_permissions.UserPermissionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"ok": True, "item": item}
+
+
 @app.get("/api/admin/permissions")
 def list_permission_records(_user: dict = Depends(require_roles("admin"))):
     try:
@@ -3595,7 +3661,7 @@ def list_permission_records(_user: dict = Depends(require_roles("admin"))):
             )
         )
     return {
-        "modules": user_permissions.CONFIGURABLE_MODULES,
+        "modules": user_permissions.configurable_modules(),
         "items": items,
         "approval_groups": approval_groups,
     }
@@ -3612,7 +3678,7 @@ def list_permission_requests(user: dict = Depends(get_current_user)):
         access = _approval_access_for_user(conn, user["id"], user.get("role", ""))
     return {
         "items": items,
-        "modules": user_permissions.CONFIGURABLE_MODULES,
+        "modules": user_permissions.configurable_modules(),
         "can_approve": user.get("role") == "admin",
         "approval_groups": approval_groups,
         "my_approval_access": {
