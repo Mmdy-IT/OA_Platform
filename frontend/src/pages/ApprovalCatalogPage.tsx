@@ -30,6 +30,7 @@ import type { ColumnsType } from "antd/es/table";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api";
+import { ApprovalPhonePreview } from "../components/ApprovalPhonePreview";
 import { PageHeader } from "../components/PageHeader";
 import type {
   ApprovalCatalogItem,
@@ -531,7 +532,7 @@ export function ApprovalCatalogPage() {
         open={open}
         title={editing ? "编辑审批" : "新增审批"}
         onCancel={() => setOpen(false)}
-        width={980}
+        width={1180}
         footer={
           <div className="approval-editor-footer">
             <Button onClick={() => setPreviewOpen(true)}>预览</Button>
@@ -762,6 +763,18 @@ export function ApprovalCatalogPage() {
                       />
                     )}
                   </div>
+                  <aside className="approval-phone-panel">
+                    <div className="approval-phone-panel-head">
+                      <span>手机预览</span>
+                      <small>实时同步</small>
+                    </div>
+                    <ApprovalPhonePreview
+                      name={form.name}
+                      description={form.description}
+                      category={form.category}
+                      fields={form.form_schema}
+                    />
+                  </aside>
                 </div>
                 ),
             },
@@ -891,44 +904,16 @@ export function ApprovalCatalogPage() {
         open={previewOpen}
         title={`预览 · ${form.name || "未命名审批"}`}
         footer={null}
-        width={560}
+        width={430}
         onCancel={() => setPreviewOpen(false)}
       >
-        <div className="approval-preview-form">
-          <h3>{form.name || "未命名审批"}</h3>
-          <p>{form.description || "暂无审批说明"}</p>
-          {form.form_schema.length ? (
-            form.form_schema.map((field) => (
-              <label key={field.key}>
-                <span>
-                  {field.label}
-                  {field.required && <em>*</em>}
-                </span>
-                {field.type === "description" ? (
-                  <small>{field.placeholder}</small>
-                ) : field.type === "textarea" ? (
-                  <Input.TextArea rows={3} placeholder={field.placeholder} />
-                ) : field.type === "select" ||
-                  field.type === "multi_select" ? (
-                  <Select
-                    mode={field.type === "multi_select" ? "multiple" : undefined}
-                    placeholder={field.placeholder}
-                    options={field.options.map((option) => ({
-                      label: option,
-                      value: option,
-                    }))}
-                  />
-                ) : (
-                  <Input placeholder={field.placeholder} />
-                )}
-              </label>
-            ))
-          ) : (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description="尚未设计表单字段"
-            />
-          )}
+        <div className="approval-preview-phone-wrap">
+          <ApprovalPhonePreview
+            name={form.name}
+            description={form.description}
+            category={form.category}
+            fields={form.form_schema}
+          />
         </div>
       </Modal>
 

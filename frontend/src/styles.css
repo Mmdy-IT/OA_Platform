@@ -8676,7 +8676,8 @@ button.template-card:hover {
 .approval-form-designer {
   display: grid;
   min-height: 520px;
-  grid-template-columns: 150px minmax(0, 1fr);
+  grid-template-columns: 140px minmax(0, 1fr) 300px;
+  align-items: start;
   gap: 14px;
 }
 
@@ -8736,6 +8737,34 @@ button.template-card:hover {
 }
 
 .approval-field-canvas-head span {
+  color: var(--palette-sage-soft);
+  font-size: 9px;
+}
+
+.approval-phone-panel {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.approval-phone-panel-head {
+  display: flex;
+  width: 100%;
+  padding: 0 4px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.approval-phone-panel-head span {
+  color: var(--palette-sage);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.approval-phone-panel-head small {
   color: var(--palette-sage-soft);
   font-size: 9px;
 }
@@ -8866,6 +8895,433 @@ button.template-card:hover {
 .approval-preview-form label small {
   color: var(--palette-sage-soft);
   font-size: 10px;
+}
+
+.approval-preview-phone-wrap {
+  display: flex;
+  padding: 4px 0 8px;
+  justify-content: center;
+}
+
+.approval-phone-preview {
+  position: relative;
+  width: 276px;
+  height: 552px;
+  padding: 7px;
+  border-radius: 38px;
+  background: #20251d;
+  box-shadow: 0 18px 40px rgba(31, 36, 29, 0.22);
+}
+
+.approval-phone-preview::before {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  left: 50%;
+  width: 70px;
+  height: 15px;
+  border-radius: 999px;
+  background: #20251d;
+  transform: translateX(-50%);
+}
+
+.approval-phone-screen {
+  display: flex;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid rgba(70, 81, 50, 0.12);
+  border-radius: 32px;
+  background: #f2f4ed;
+  flex-direction: column;
+}
+
+.approval-phone-status {
+  display: flex;
+  height: 24px;
+  padding: 7px 17px 0;
+  align-items: center;
+  justify-content: space-between;
+  color: #3b4532;
+}
+
+.approval-phone-time {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.approval-phone-status-icons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.approval-phone-signal {
+  display: flex;
+  height: 8px;
+  align-items: flex-end;
+  gap: 1.5px;
+}
+
+.approval-phone-signal i {
+  display: block;
+  width: 2.5px;
+  border-radius: 1px;
+  background: #3b4532;
+}
+
+.approval-phone-signal i:nth-child(1) {
+  height: 3px;
+}
+
+.approval-phone-signal i:nth-child(2) {
+  height: 5px;
+}
+
+.approval-phone-signal i:nth-child(3) {
+  height: 7px;
+}
+
+.approval-phone-wifi {
+  display: block;
+  width: 9px;
+  height: 7px;
+  border-top: 2px solid #3b4532;
+  border-radius: 50%;
+}
+
+.approval-phone-battery {
+  position: relative;
+  display: block;
+  width: 15px;
+  height: 7px;
+  border: 1px solid #3b4532;
+  border-radius: 2px;
+}
+
+.approval-phone-battery::before {
+  content: "";
+  position: absolute;
+  top: 1px;
+  right: 4px;
+  bottom: 1px;
+  left: 1px;
+  border-radius: 1px;
+  background: #3b4532;
+}
+
+.approval-phone-battery::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  right: -3px;
+  width: 2px;
+  height: 3px;
+  border-radius: 0 1px 1px 0;
+  background: #3b4532;
+}
+
+.approval-phone-nav {
+  display: grid;
+  height: 36px;
+  padding: 0 13px;
+  align-items: center;
+  color: var(--palette-sage);
+  grid-template-columns: 18px 1fr 18px;
+}
+
+.approval-phone-nav .anticon {
+  font-size: 10px;
+}
+
+.approval-phone-nav strong {
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.approval-phone-nav .anticon:last-child {
+  justify-self: end;
+}
+
+.approval-phone-scroll {
+  flex: 1;
+  padding: 8px 10px 12px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.approval-phone-hero {
+  padding: 12px;
+  border: 1px solid #dde3d3;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #e7ecd9 0%, #f7f8f2 100%);
+}
+
+.approval-phone-kicker {
+  display: block;
+  color: #75805f;
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.approval-phone-hero h3 {
+  margin: 4px 0 5px;
+  color: #38432b;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.approval-phone-hero p {
+  color: #6b755c;
+  font-size: 8.5px;
+  line-height: 1.6;
+}
+
+.approval-phone-submitter {
+  display: flex;
+  margin-top: 10px;
+  padding-top: 9px;
+  align-items: center;
+  gap: 7px;
+  border-top: 1px dashed #cdd5c2;
+}
+
+.approval-phone-avatar {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: #fcfcfb;
+  background: #465132;
+  font-size: 9px;
+  place-items: center;
+}
+
+.approval-phone-submitter small {
+  display: block;
+  color: #7c876d;
+  font-size: 7.5px;
+  line-height: 1.2;
+}
+
+.approval-phone-submitter strong {
+  display: block;
+  margin-top: 1px;
+  color: #465132;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.approval-phone-submit-time {
+  margin-left: auto;
+  color: #8a947c;
+  font-size: 7.5px;
+}
+
+.approval-phone-form-card {
+  margin-top: 10px;
+  padding: 2px 11px;
+  border: 1px solid #e3e8dc;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 4px 12px rgba(70, 81, 50, 0.04);
+}
+
+.approval-phone-card-title {
+  display: flex;
+  padding: 9px 0 7px;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #eef1e9;
+  color: #465132;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.approval-phone-card-title small {
+  color: #8a947c;
+  font-size: 7.5px;
+  font-weight: 400;
+}
+
+.approval-phone-field {
+  display: flex;
+  min-height: 37px;
+  padding: 7px 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid #f0f2ec;
+}
+
+.approval-phone-field:last-child {
+  border-bottom: 0;
+}
+
+.approval-phone-field.is-block {
+  align-items: stretch;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.approval-phone-label {
+  max-width: 46%;
+  color: #4c5740;
+  font-size: 8.5px;
+  line-height: 1.45;
+}
+
+.approval-phone-label em {
+  margin-left: 2px;
+  color: #b35345;
+  font-style: normal;
+}
+
+.approval-phone-value {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  color: #9aa38d;
+  font-size: 8.5px;
+  text-align: right;
+}
+
+.approval-phone-value span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.approval-phone-value .anticon {
+  color: #aab2a0;
+  font-size: 7.5px;
+}
+
+.approval-phone-textarea {
+  min-height: 42px;
+  padding: 8px 9px;
+  border: 1px solid #e6eadf;
+  border-radius: 7px;
+  color: #a0a895;
+  background: #f7f9f4;
+  font-size: 8.5px;
+  line-height: 1.5;
+}
+
+.approval-phone-upload {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px dashed #cdd5c2;
+  border-radius: 8px;
+  color: #7c876d;
+  background: #fbfcf8;
+  font-size: 8.5px;
+}
+
+.approval-phone-upload .anticon {
+  font-size: 9px;
+}
+
+.approval-phone-description {
+  margin: 8px 0;
+  padding: 8px 9px;
+  border-radius: 7px;
+  color: #7c876d;
+  background: #f4f6ef;
+  font-size: 8px;
+  line-height: 1.55;
+}
+
+.approval-phone-empty {
+  padding: 18px 0;
+  color: #9aa38d;
+  font-size: 8.5px;
+  text-align: center;
+}
+
+.approval-phone-tip {
+  margin: 10px 4px 0;
+  color: #8a947c;
+  font-size: 7.5px;
+  text-align: center;
+}
+
+.approval-phone-footer {
+  display: flex;
+  padding: 9px 12px 12px;
+  gap: 8px;
+  border-top: 1px solid #e6eadf;
+  background: rgba(252, 252, 251, 0.96);
+}
+
+.approval-phone-footer button {
+  height: 32px;
+  border: 0;
+  border-radius: 9px;
+  flex: 1;
+  font-size: 9.5px;
+}
+
+.approval-phone-draft {
+  color: #5c6948;
+  background: #eef1e8;
+}
+
+.approval-phone-submit {
+  color: #fcfcfb;
+  background: #465132;
+  box-shadow: 0 4px 10px rgba(70, 81, 50, 0.18);
+}
+
+.approval-phone-preview.is-embedded {
+  width: 100%;
+  height: auto;
+  padding: 0;
+  border-radius: 14px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.approval-phone-preview.is-embedded::before {
+  display: none;
+}
+
+.approval-phone-preview.is-embedded .approval-phone-screen {
+  height: auto;
+  border: 1px solid #e1e6d9;
+  border-radius: 12px;
+}
+
+.approval-phone-preview.is-embedded .approval-phone-status,
+.approval-phone-preview.is-embedded .approval-phone-nav {
+  display: none;
+}
+
+.approval-phone-preview.is-embedded .approval-phone-scroll {
+  overflow: visible;
+}
+
+.approval-phone-preview.is-embedded .approval-phone-footer {
+  border-radius: 0 0 12px 12px;
+}
+
+@media (max-width: 1200px) {
+  .approval-form-designer {
+    grid-template-columns: 120px minmax(0, 1fr);
+  }
+
+  .approval-phone-panel {
+    display: none;
+  }
 }
 
 .approval-handover-panel {
