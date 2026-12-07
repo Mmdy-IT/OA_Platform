@@ -1063,17 +1063,6 @@ export function ApprovalCatalogPage() {
       .map((flow) => [flow.catalog_id as number, flow]),
   );
 
-  const memberNameById = new Map<number, string>();
-  const collectMembers = (nodes: ApprovalDepartmentNode[]) => {
-    nodes.forEach((node) => {
-      node.members.forEach((member) =>
-        memberNameById.set(member.id, member.display_name),
-      );
-      collectMembers(node.children);
-    });
-  };
-  collectMembers(departmentTree);
-
   const submitterDisplay = (settings: ApprovalSettings) => {
     if (settings.submitter_scope === "all") {
       return { short: "全员", full: "全员" };
@@ -1081,21 +1070,26 @@ export function ApprovalCatalogPage() {
     if (settings.submitter_scope === "none") {
       return { short: "均不可提交", full: "均不可提交" };
     }
-    const departments = settings.submitter_departments.map(
-      (path) => path.split("/").filter(Boolean).slice(-1)[0] || path,
+    const departments = Array.from(
+      new Set(
+        settings.submitter_departments
+          .map((path) => path.split("/").filter(Boolean)[0] || path)
+          .filter(Boolean),
+      ),
     );
-    const users = settings.submitter_user_ids.map(
-      (id) => memberNameById.get(id) || `用户 ${id}`,
-    );
-    const names = [...departments, ...users];
-    if (!names.length) {
+    if (!departments.length) {
+      const userCount = settings.submitter_user_ids.length;
+      if (userCount) {
+        const text = `指定人员 ${userCount} 名`;
+        return { short: text, full: text };
+      }
       return { short: "未配置", full: "未配置可提交人员" };
     }
     const short =
-      names.length <= 2
-        ? names.join("、")
-        : `${names.slice(0, 2).join("、")} 等 ${names.length} 项`;
-    return { short, full: names.join("、") };
+      departments.length <= 2
+        ? departments.join("、")
+        : `${departments.slice(0, 2).join("、")} 等 ${departments.length} 个部门`;
+    return { short, full: departments.join("、") };
   };
 
   const submitterCheckedKeys = [
