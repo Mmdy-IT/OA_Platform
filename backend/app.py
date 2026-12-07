@@ -3646,6 +3646,17 @@ def disable_permission_module(
     return {"ok": True, "item": item}
 
 
+@app.post("/api/admin/permissions/sync-employees")
+def sync_employee_permissions(
+    _user: dict = Depends(require_roles("admin")),
+):
+    try:
+        count = user_permissions.sync_employee_permissions()
+    except user_permissions.UserPermissionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"ok": True, "synced": count}
+
+
 @app.get("/api/admin/permissions")
 def list_permission_records(_user: dict = Depends(require_roles("admin"))):
     try:

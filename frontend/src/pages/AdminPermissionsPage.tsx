@@ -104,6 +104,7 @@ export function AdminPermissionsPage() {
   const [moduleEditingKey, setModuleEditingKey] = useState<string | null>(null);
   const [moduleDraft, setModuleDraft] = useState<PermissionModuleRecord>(EMPTY_MODULE);
   const [moduleSaving, setModuleSaving] = useState(false);
+  const [syncingEmployees, setSyncingEmployees] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -135,6 +136,19 @@ export function AdminPermissionsPage() {
   const openModuleManager = () => {
     setModuleOpen(true);
     void loadModules();
+  };
+
+  const syncEmployees = async () => {
+    setSyncingEmployees(true);
+    try {
+      const result = await api.syncEmployees();
+      message.success(`已同步 ${result.synced} 名在职/暂停使用员工`);
+      await load();
+    } catch (caught) {
+      message.error(caught instanceof ApiError ? caught.message : "员工同步失败");
+    } finally {
+      setSyncingEmployees(false);
+    }
   };
 
   const openModuleForm = (record?: PermissionModuleRecord) => {
@@ -422,6 +436,9 @@ export function AdminPermissionsPage() {
         actions={
           <>
             <Button onClick={openModuleManager}>模块管理</Button>
+            <Button loading={syncingEmployees} onClick={() => void syncEmployees()}>
+              同步员工
+            </Button>
             <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
               刷新
             </Button>

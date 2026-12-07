@@ -398,6 +398,7 @@ _IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9_]+$")
 _TABLE_READY = False
 _REQUEST_TABLE_READY = False
 _DEPARTMENT_READY = False
+_EMPLOYEE_SYNC_READY = False
 _CACHE_LOCK = threading.Lock()
 _CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _CACHE_SECONDS = max(float(os.getenv("OA_PERMISSION_CACHE_SECONDS", "0")), 0.0)
@@ -1183,6 +1184,90 @@ def _migrate_contract_approval_permissions(cursor) -> None:
         return
 
 
+def _sync_employee_permissions(cursor, *, force: bool = False) -> int:
+    global _EMPLOYEE_SYNC_READY
+    if _EMPLOYEE_SYNC_READY and not force:
+        return 0
+    table = _full_table()
+    employee_table = _employee_table()
+    try:
+        cursor.execute(
+            f"""
+            SELECT `union_id`, `employee_no`, `name`, `job_title`, `dept_path`
+              FROM {employee_table}
+             WHERE `status` IN (%s, %s)
+               AND `union_id` IS NOT NULL
+               AND `union_id` <> ''
+            """,
+            ("在职", "暂停使用"),
+        )
+        rows = list(cursor.fetchall())
+    except pymysql.MySQLError:
+        return 0
+
+    default_permissions = json.dumps(
+        new_user_permissions(), ensure_ascii=False
+    )
+    params: list[tuple[Any, ...]] = []
+    for row in rows:
+        union_id = str(row.get("union_id") or "").strip()
+        if not union_id or len(union_id) > 64:
+            continue
+        employee_no = str(row.get("employee_no") or "").strip()
+        username = employee_no or f"feishu_{union_id}"
+        display_name = str(row.get("name") or employee_no or username).strip()[:100]
+        job_title = str(row.get("job_title") or "").strip()[:100]
+        levels = _split_department_levels(row.get("dept_path"))
+        params.append(
+            (
+                union_id,
+                username[:64],
+                display_name,
+                *(level[:100] for level in levels),
+                job_title,
+                default_permissions,
+            )
+        )
+
+    if params:
+        cursor.executemany(
+            f"""
+            INSERT INTO {table} (
+                `union_id`, `username`, `display_name`, `role`,
+                `dept_level1`, `dept_level2`, `dept_level3`, `dept_level4`,
+                `job_title`, `avatar_url`, `permissions_json`
+            ) VALUES (%s, %s, %s, 'business', %s, %s, %s, %s, %s, '', %s)
+            ON DUPLICATE KEY UPDATE
+                `username` = IF(`username` = '', VALUES(`username`), `username`),
+                `display_name` = VALUES(`display_name`),
+                `dept_level1` = VALUES(`dept_level1`),
+                `dept_level2` = VALUES(`dept_level2`),
+                `dept_level3` = VALUES(`dept_level3`),
+                `dept_level4` = VALUES(`dept_level4`),
+                `job_title` = VALUES(`job_title`)
+            """,
+            params,
+        )
+    _EMPLOYEE_SYNC_READY = True
+    clear_permission_cache()
+    return len(params)
+
+
+def sync_employee_permissions() -> int:
+    table = _full_table()
+    connection = None
+    try:
+        connection = _connect()
+        with connection.cursor() as cursor:
+            _ensure_table(cursor)
+            return _sync_employee_permissions(cursor, force=True)
+    except pymysql.MySQLError as exc:
+        raise UserPermissionError("员工权限同步失败，请稍后重试") from exc
+    finally:
+        if connection is not None:
+            connection.close()
+
+
 def _ensure_table(cursor) -> None:
     global _TABLE_READY
     if _TABLE_READY:
@@ -1229,6 +1314,7 @@ def _ensure_table(cursor) -> None:
     _migrate_legacy_permission_table(cursor)
     _migrate_module_permissions(cursor)
     _migrate_contract_approval_permissions(cursor)
+    _sync_employee_permissions(cursor)
     _TABLE_READY = True
 
 

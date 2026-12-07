@@ -126,6 +126,11 @@ export const api = {
       items: UserPermissionRecord[];
       approval_groups: ApprovalItemGroup[];
     }>("/admin/permissions"),
+  syncEmployees: () =>
+    request<{ ok: boolean; synced: number }>(
+      "/admin/permissions/sync-employees",
+      { method: "POST" },
+    ),
   permissionModules: (scope: "enabled" | "all" = "enabled") =>
     request<{ items: PermissionModuleRecord[] }>(
       `/permission-modules?scope=${scope}`,
