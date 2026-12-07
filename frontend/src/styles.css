@@ -8702,7 +8702,7 @@ button.template-card:hover {
 .approval-form-designer {
   display: grid;
   min-height: 620px;
-  grid-template-columns: 240px minmax(0, 1fr) 300px;
+  grid-template-columns: 220px minmax(0, 1fr) 340px;
   align-items: start;
   gap: 16px;
 }
@@ -8819,6 +8819,31 @@ button.template-card:hover {
   font-size: 9px;
 }
 
+.approval-preview-panel {
+  display: flex;
+  height: 620px;
+  padding: 12px;
+  overflow: hidden;
+  align-items: center;
+  border: 1px solid var(--palette-moss);
+  border-radius: 10px;
+  background: #f3f5ee;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.approval-preview-panel-body {
+  display: flex;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+}
+
+.approval-preview-panel .approval-phone-preview {
+  flex-shrink: 0;
+}
+
 .approval-form-canvas {
   display: flex;
   max-height: 620px;
@@ -8876,12 +8901,20 @@ button.template-card:hover {
 }
 
 .approval-field-settings {
+  height: 620px;
   max-height: 620px;
   padding: 14px;
   overflow-y: auto;
   border: 1px solid var(--palette-moss);
   border-radius: 10px;
   background: #f8f9f4;
+}
+
+.approval-field-settings-empty {
+  display: grid;
+  height: calc(100% - 52px);
+  color: var(--palette-sage-soft);
+  place-items: center;
 }
 
 .approval-field-settings-head {
@@ -9682,17 +9715,14 @@ button.template-card:hover {
 
 @media (max-width: 1400px) {
   .approval-form-designer {
-    grid-template-columns: 220px minmax(0, 1fr) 280px;
+    grid-template-columns: 200px minmax(0, 1fr) 320px;
   }
 }
 
 @media (max-width: 1200px) {
   .approval-form-designer {
-    grid-template-columns: 200px minmax(0, 1fr);
-  }
-
-  .approval-phone-panel {
-    display: none;
+    grid-template-columns: 170px minmax(0, 1fr) 300px;
+    gap: 10px;
   }
 }
 

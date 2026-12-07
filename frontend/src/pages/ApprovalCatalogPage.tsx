@@ -172,6 +172,7 @@ export function ApprovalCatalogPage() {
   const [form, setForm] = useState<ApprovalCatalogPayload>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState("basic");
+  const [selectedFieldKey, setSelectedFieldKey] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
   const [groupName, setGroupName] = useState("");
@@ -223,6 +224,7 @@ export function ApprovalCatalogPage() {
       settings: normalizeApprovalSettings(),
     });
     setActiveTab("basic");
+    setSelectedFieldKey(null);
     setOpen(true);
   };
 
@@ -238,6 +240,7 @@ export function ApprovalCatalogPage() {
       sort_order: item.sort_order,
     });
     setActiveTab("basic");
+    setSelectedFieldKey(null);
     setOpen(true);
   };
 
@@ -416,6 +419,7 @@ export function ApprovalCatalogPage() {
       ...current,
       form_schema: [...current.form_schema, field],
     }));
+    setSelectedFieldKey(field.key);
   };
 
   const updateField = (index: number, patch: Partial<ApprovalFormField>) => {
@@ -428,12 +432,19 @@ export function ApprovalCatalogPage() {
   };
 
   const removeField = (index: number) => {
+    const removed = form.form_schema[index];
+    const remaining = form.form_schema.filter(
+      (_, fieldIndex) => fieldIndex !== index,
+    );
     setForm((current) => ({
       ...current,
       form_schema: current.form_schema.filter(
         (_, fieldIndex) => fieldIndex !== index,
       ),
     }));
+    if (!removed || removed.key !== selectedFieldKey) return;
+    const nextField = remaining[Math.min(index, remaining.length - 1)];
+    setSelectedFieldKey(nextField?.key ?? null);
   };
 
   const moveField = (index: number, direction: -1 | 1) => {
@@ -1057,6 +1068,12 @@ export function ApprovalCatalogPage() {
     return !keyword || `${item.name} ${item.category} ${item.description}`.toLowerCase().includes(keyword);
   });
 
+  const selectedFieldIndex = form.form_schema.findIndex(
+    (field) => field.key === selectedFieldKey,
+  );
+  const selectedField =
+    selectedFieldIndex >= 0 ? form.form_schema[selectedFieldIndex] : null;
+
   const flowByCatalog = new Map(
     flows
       .filter((flow) => flow.catalog_id)
@@ -1512,95 +1529,111 @@ export function ApprovalCatalogPage() {
                       </div>
                     ))}
                   </aside>
-                  <div className="approval-field-canvas">
-                    <div className="approval-field-canvas-head">
-                      <strong>{form.name || "未命名审批"}</strong>
-                      <span>{form.form_schema.length} 个控件</span>
+                  <div className="approval-preview-panel">
+                    <div className="approval-phone-panel-head">
+                      <span>表单预览</span>
+                      <small>点击控件编辑 · 可滚动</small>
                     </div>
-                    {form.form_schema.length ? (
-                      form.form_schema.map((field, index) => (
-                        <div className="approval-field-card" key={field.key}>
-                          <div className="approval-field-card-head">
-                            <div className="approval-field-card-title">
-                              <span>控件 {index + 1}</span>
-                              <Select
-                                size="small"
-                                value={field.type}
-                                onChange={(value) =>
-                                  changeFieldType(
-                                    index,
-                                    value as ApprovalFieldType,
-                                  )
-                                }
-                                options={APPROVAL_FIELD_TYPES.map((item) => ({
-                                  label: item.label,
-                                  value: item.type,
-                                }))}
-                                style={{ width: 150 }}
-                              />
-                            </div>
-                            <div>
-                              <Button
-                                type="text"
-                                size="small"
-                                icon={<ArrowUpOutlined />}
-                                disabled={index === 0}
-                                onClick={() => moveField(index, -1)}
-                              />
-                              <Button
-                                type="text"
-                                size="small"
-                                icon={<ArrowDownOutlined />}
-                                disabled={
-                                  index === form.form_schema.length - 1
-                                }
-                                onClick={() => moveField(index, 1)}
-                              />
-                              <Button
-                                type="text"
-                                size="small"
-                                danger
-                                icon={<DeleteOutlined />}
-                                onClick={() => removeField(index)}
-                              />
-                            </div>
-                          </div>
-                          <Tabs
+                    <div className="approval-preview-panel-body">
+                      <ApprovalPhonePreview
+                        name={form.name}
+                        description={form.description}
+                        category={form.category}
+                        fields={form.form_schema}
+                        interactive
+                        selectedKey={selectedFieldKey}
+                        onSelectField={setSelectedFieldKey}
+                      />
+                    </div>
+                  </div>
+                  <aside className="approval-field-settings">
+                    <div className="approval-field-settings-head">
+                      <div>
+                        <span className="panel-eyebrow">PROPERTIES</span>
+                        <h4>{selectedField ? "控件设置" : "控件属性"}</h4>
+                      </div>
+                      {selectedField && (
+                        <div className="approval-field-settings-actions">
+                          <Button
+                            type="text"
                             size="small"
-                            defaultActiveKey="base"
-                            items={[
-                              {
-                                key: "base",
-                                label: "基础设置",
-                                children: renderBaseSettings(field, index),
-                              },
-                              {
-                                key: "visibility",
-                                label: "显隐设置",
-                                children: renderVisibilitySettings(field, index),
-                              },
-                            ]}
+                            icon={<ArrowUpOutlined />}
+                            disabled={selectedFieldIndex === 0}
+                            onClick={() =>
+                              moveField(selectedFieldIndex, -1)
+                            }
+                          />
+                          <Button
+                            type="text"
+                            size="small"
+                            icon={<ArrowDownOutlined />}
+                            disabled={
+                              selectedFieldIndex ===
+                              form.form_schema.length - 1
+                            }
+                            onClick={() =>
+                              moveField(selectedFieldIndex, 1)
+                            }
+                          />
+                          <Button
+                            type="text"
+                            size="small"
+                            danger
+                            icon={<DeleteOutlined />}
+                            onClick={() => removeField(selectedFieldIndex)}
                           />
                         </div>
-                      ))
-                    ) : (
-                      <Empty
-                        image={Empty.PRESENTED_IMAGE_SIMPLE}
-                        description="从左侧添加控件开始设计表单"
-                      />
-                    )}
-                  </div>
-                  <aside className="approval-phone-panel">
-                    <div className="approval-phone-panel-head">
-                      <span>手机预览</span>
-                      <small>实时同步</small>
+                      )}
                     </div>
-                    <ApprovalPhonePreview
-                      name={form.name}
-                      description={form.description}
-                      category={form.category}
-                      fields={form.form_schema}
-                    />
+                    {selectedField ? (
+                      <>
+                        <label className="approval-settings-field approval-settings-type">
+                          <span>控件类型</span>
+                          <Select
+                            value={selectedField.type}
+                            onChange={(value) =>
+                              changeFieldType(
+                                selectedFieldIndex,
+                                value as ApprovalFieldType,
+                              )
+                            }
+                            options={APPROVAL_FIELD_TYPES.map((item) => ({
+                              label: item.label,
+                              value: item.type,
+                            }))}
+                            style={{ width: "100%" }}
+                          />
+                        </label>
+                        <Tabs
+                          size="small"
+                          items={[
+                            {
+                              key: "base",
+                              label: "基础设置",
+                              children: renderBaseSettings(
+                                selectedField,
+                                selectedFieldIndex,
+                              ),
+                            },
+                            {
+                              key: "visibility",
+                              label: "显隐设置",
+                              children: renderVisibilitySettings(
+                                selectedField,
+                                selectedFieldIndex,
+                              ),
+                            },
+                          ]}
+                        />
+                      </>
+                    ) : (
+                      <div className="approval-field-settings-empty">
+                        <Empty
+                          image={Empty.PRESENTED_IMAGE_SIMPLE}
+                          description="点击中间预览中的控件开始编辑"
+                        />
+                      </div>
+                    )}
                   </aside>
                 </div>
                 ),
