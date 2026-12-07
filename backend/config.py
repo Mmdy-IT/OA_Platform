@@ -12,7 +12,6 @@ DEFAULT_CONFIG_PATH = BASE_DIR / "config.ini"
 
 DEFAULT_DB_NAME = "mmdy_db"
 DEFAULT_DB_BACKEND = "mysql"
-DEFAULT_REDIS_SESSION_PREFIX = "oa_session:"
 
 
 @lru_cache(maxsize=1)
@@ -85,43 +84,11 @@ def get_database_name() -> str:
     return str(get_database_settings()["database"])
 
 
-def get_redis_settings() -> dict[str, object]:
-    return {
-        "host": get_setting("redis", "host", "OA_REDIS_HOST", "127.0.0.1"),
-        "port": int(get_setting("redis", "port", "OA_REDIS_PORT", "6379")),
-        "password": get_setting("redis", "password", "OA_REDIS_PASSWORD", ""),
-        "db": int(get_setting("redis", "db", "OA_REDIS_DB", "0")),
-        "session_prefix": get_setting(
-            "redis",
-            "session_prefix",
-            "OA_REDIS_SESSION_PREFIX",
-            DEFAULT_REDIS_SESSION_PREFIX,
-        ),
-    }
-
-
-def get_session_settings() -> dict[str, object]:
-    backend = (
-        os.getenv("OA_SESSION_BACKEND")
-        or get_setting("session", "backend", None, "redis")
-    ).strip().lower()
-    if backend not in {"redis", "memory"}:
-        raise RuntimeError("session.backend 只能是 redis 或 memory")
-    return {
-        "backend": backend,
-        "ttl_hours": int(
-            os.getenv("OA_SESSION_HOURS")
-            or get_setting("session", "ttl_hours", "OA_SESSION_HOURS", "8")
-        ),
-        "allow_memory_fallback": _as_bool(
-            get_setting(
-                "session",
-                "allow_memory_fallback",
-                "OA_SESSION_ALLOW_MEMORY_FALLBACK",
-                "false",
-            )
-        ),
-    }
+def get_session_ttl_hours() -> int:
+    value = os.getenv("OA_SESSION_HOURS") or get_setting(
+        "session", "ttl_hours", "OA_SESSION_HOURS", "8"
+    )
+    return max(int(value), 1)
 
 
 def get_table_name(key: str, env_name: str, default: str) -> str:

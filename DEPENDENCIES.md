@@ -15,12 +15,10 @@
 | 中文字体 | Windows 自带宋体、仿宋、黑体 | PDF 中文渲染 |
 | SQLite | Python 内置 | 仅本地开发和自动化测试使用 |
 | MySQL | 8.0.13 或更高 | 公司 `mmdy_db` 数据库 |
-| Redis / Memurai | Redis 6.2+；Windows 可使用 Memurai | 保存 OA 登录会话 |
 
 说明：
 
 - 服务器不需要单独安装 MySQL 客户端，项目使用纯 Python 的 `PyMySQL` 连接数据库。
-- Windows 服务器可使用 Memurai 提供 Redis 兼容服务，默认监听 `127.0.0.1:6379`；生产环境不要开启内存会话降级。
 - PDF 默认使用 Windows 字体；当前配置可使用 `C:\Windows\Fonts\simfang.ttf`。
 - 直接使用 `0.0.0.0:9650` 时不需要 Nginx 或 IIS。
 
@@ -40,7 +38,6 @@
 | pytest | 9.2.0 | 自动化测试 |
 | httpx | 0.28.1 | HTTP 客户端、接口测试及后续飞书接口调用 |
 | pymysql | 1.2.4 | 连接 `mmdy_db` MySQL |
-| redis | 6.4.0 | Redis 会话存储 |
 
 安装命令：
 
@@ -81,7 +78,6 @@ pypdf==7.1.1
 pytest==9.2.0
 python-docx==1.2.0
 python-multipart==0.0.34
-redis==6.4.0
 reportlab==5.1.0
 starlette==1.10.0
 typing-inspection==0.4.5
@@ -143,7 +139,6 @@ npm run build
 | 名称 | 说明 |
 | --- | --- |
 | MySQL `mmdy_db` | OA 业务数据：`oa_users`、`oa_templates`、`oa_contracts`、审批流程、审批目录、附件记录等 |
-| Redis | OA 登录会话；键前缀由 `redis.session_prefix` 配置 |
 | SQLite | 仅 `OA_DB_BACKEND=sqlite` 时用于本地开发/测试，或作为迁移源文件 |
 | `mmdy_party_info` | 甲方/乙方主体信息 |
 | `mmdy_warehouse_info` | 仓库简称和地址 |
@@ -151,6 +146,7 @@ npm run build
 | `oa_user_permission` | 人员子模块权限和飞书 `union_id` |
 | `oa_contracts` / `oa_templates` | OA 合同与合同模板 |
 | `oa_approval_flows` / `oa_approval_catalog` | 审批流程与审批目录 |
+| `oa_sessions` | OA 登录会话，按 token 哈希存储 |
 
 数据库连接统一配置在：
 
@@ -159,34 +155,6 @@ D:\OA_Platform\config.ini
 ```
 
 不要把真实数据库密码提交到 Git。
-
-### Redis / Memurai（Windows）
-
-1. 安装 Memurai（或 Redis 6.2+），保持默认监听 `127.0.0.1:6379`。
-2. 确认服务已启动：
-
-```powershell
-Get-Service Memurai
-Test-NetConnection 127.0.0.1 -Port 6379
-```
-
-3. 在 `config.ini` 中确认：
-
-```ini
-[redis]
-host = 127.0.0.1
-port = 6379
-password =
-db = 0
-session_prefix = oa_session:
-
-[session]
-backend = redis
-ttl_hours = 8
-allow_memory_fallback = false
-```
-
-生产环境必须保持 `allow_memory_fallback = false`，避免 Redis 故障时静默退回单进程会话。只有本地开发在没有 Redis 时才可临时设为 `true`。
 
 ## 6. 可选软件
 

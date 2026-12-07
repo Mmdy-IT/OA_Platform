@@ -24,6 +24,20 @@ MYSQL_SCHEMA_STATEMENTS: tuple[str, ...] = (
     ) {TABLE_OPTIONS}
     """,
     f"""
+    CREATE TABLE IF NOT EXISTS oa_sessions (
+        token VARCHAR(64) NOT NULL,
+        user_id BIGINT NOT NULL,
+        created_at VARCHAR(40) NOT NULL,
+        expires_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (token),
+        KEY idx_oa_sessions_expires (expires_at),
+        KEY idx_oa_sessions_user (user_id),
+        CONSTRAINT fk_oa_sessions_user
+            FOREIGN KEY (user_id) REFERENCES oa_users(id)
+            ON DELETE CASCADE
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
     CREATE TABLE IF NOT EXISTS oa_approval_flows (
         id BIGINT NOT NULL AUTO_INCREMENT,
         name VARCHAR(255) NOT NULL,

@@ -9,7 +9,6 @@ from backend import (
     feishu_notify,
     party_db,
     security,
-    session_store,
     user_permissions,
 )
 from backend.app import app
@@ -19,9 +18,7 @@ from backend.app import app
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("OA_PASSWORD_LOGIN_ENABLED", "true")
     monkeypatch.setenv("OA_DB_BACKEND", "sqlite")
-    monkeypatch.setenv("OA_SESSION_BACKEND", "memory")
     monkeypatch.setattr(db, "BACKEND", "sqlite")
-    session_store.reset_for_tests()
     monkeypatch.setattr(db, "DATA_DIR", tmp_path)
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "oa.db")
     monkeypatch.setattr(contract_archive, "sync_contract_record", lambda **_: None)

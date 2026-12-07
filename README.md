@@ -40,16 +40,14 @@
 
 ## 技术方案
 
-- 后端：FastAPI + MySQL + Redis + ReportLab
+- 后端：FastAPI + MySQL + ReportLab
 - 前端：React 18 + TypeScript + Vite + Ant Design 5
-- 鉴权：Redis 服务端会话、HttpOnly + SameSite Cookie、PBKDF2-SHA256 密码哈希
+- 鉴权：MySQL 服务端会话、HttpOnly + SameSite Cookie、PBKDF2-SHA256 密码哈希
 - 权限：`mmdy_db.oa_user_permission` 按人员保存子模块权限，接入飞书后使用 `union_id` 匹配身份
-- 数据：业务数据统一保存在 `mmdy_db` 的 `oa_*` 表；Redis 只保存登录会话
-- 测试：自动化测试使用临时 SQLite 和内存会话，不依赖 MySQL/Redis
+- 数据：业务数据和登录会话统一保存在 `mmdy_db` 的 `oa_*` 表
+- 测试：自动化测试使用临时 SQLite，不依赖 MySQL
 
 ## 本地启动
-
-本地开发如果没有 Redis，可先把 `config.ini` 的 `session.allow_memory_fallback` 设为 `true`，Redis 不可用时自动降级为进程内会话；生产环境必须使用 Redis。
 
 ```powershell
 cd D:\OA平台
@@ -76,17 +74,8 @@ user = your-mysql-user
 password = your-mysql-password
 name = mmdy_db
 
-[redis]
-host = 127.0.0.1
-port = 6379
-password =
-db = 0
-session_prefix = oa_session:
-
 [session]
-backend = redis
 ttl_hours = 8
-allow_memory_fallback = false
 
 [tables]
 party = mmdy_party_info
@@ -117,11 +106,7 @@ $env:OA_PARTY_DB_USER = "your-mysql-user"
 $env:OA_PARTY_DB_PASSWORD = "your-mysql-password"
 $env:OA_PARTY_DB_NAME = "mmdy_db"
 $env:OA_DB_BACKEND = "mysql"
-$env:OA_REDIS_HOST = "127.0.0.1"
-$env:OA_REDIS_PORT = "6379"
-$env:OA_REDIS_PASSWORD = ""
-$env:OA_REDIS_DB = "0"
-$env:OA_SESSION_BACKEND = "redis"
+$env:OA_SESSION_HOURS = "8"
 ```
 
 ## 数据迁移
@@ -140,7 +125,7 @@ D:\OA_Platform\.venv\Scripts\python.exe D:\OA_Platform\scripts\migrate_sqlite_to
 - 自动创建 `mmdy_db` 中的 `oa_*` 业务表；
 - 按外键顺序复制用户、模板、合同、附件、审批流程、审批目录、权限等数据；
 - 保留原主键 ID，并通过 `ON DUPLICATE KEY UPDATE` 支持重复执行；
-- 跳过旧的 `sessions` 表，登录会话改由 Redis 保存。
+- 不迁移旧登录会话，迁移后用户重新登录即可。
 
 迁移完成后启动服务即可。SQLite 文件只作为迁移来源保留，不再参与正式读写。
 
@@ -258,7 +243,7 @@ Vite 会把 `/api` 代理到 `http://127.0.0.1:8000`，因此后端仍需同时�
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-测试使用临时 SQLite 数据库和内存会话，覆盖登录鉴权、子模块权限、人员权限管理接口、合同创建与提交、甲方主体编号与当日流水编号、必填校验、法务审核、合同状态同步、流水号归档、PDF 下载、合同表格行调整、模板 CRUD/归档/已归档删除、Word 导入、中文占位符、自动版本号、甲方/乙方主体库接口与合同包规则。
+测试使用临时 SQLite 数据库，覆盖登录鉴权、会话落库、子模块权限、人员权限管理接口、合同创建与提交、甲方主体编号与当日流水编号、必填校验、法务审核、合同状态同步、流水号归档、PDF 下载、合同表格行调整、模板 CRUD/归档/已归档删除、Word 导入、中文占位符、自动版本号、甲方/乙方主体库接口与合同包规则。
 
 ## 部署注意事项
 
@@ -266,7 +251,7 @@ Vite 会把 `/api` 代理到 `http://127.0.0.1:8000`，因此后端仍需同时�
 
 - 接入飞书鉴权，并使用 `oa_user_permission.union_id` 匹配人员；同时移除演示账号。
 - 使用 HTTPS，并设置 `OA_SECURE_COOKIE=true`。
-- 为 MySQL `mmdy_db` 和 Redis 配置定期备份与监控；生产环境不要开启内存会话降级。
+- 为 MySQL `mmdy_db` 配置定期备份与监控。
 - 增加 CSRF 防护、登录限流、密码修改与账号停用能力。
 - 按公司制度接入电子签章、水印、合同编号规则和归档系统。
 - PDF 中文渲染默认读取 Windows 的宋体、黑体、仿宋、楷体、微软雅黑字体；Linux 部署需安装对应中文字体，未匹配到的字体将回退到默认中文字体。

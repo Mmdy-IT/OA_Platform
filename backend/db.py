@@ -22,6 +22,7 @@ IntegrityError = (sqlite3.IntegrityError, pymysql.err.IntegrityError)
 
 TABLE_MAP = {
     "users": "oa_users",
+    "sessions": "oa_sessions",
     "templates": "oa_templates",
     "contract_bundles": "oa_contract_bundles",
     "contract_bundle_rules": "oa_contract_bundle_rules",
