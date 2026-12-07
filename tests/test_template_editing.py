@@ -4,13 +4,20 @@ from io import BytesIO
 
 from docx import Document
 
+from backend import db
+from backend.app import _sync_existing_template_approvals
 from backend.richtext import extract_placeholders, fields_from_placeholders, next_version
 
 
-def _payload(content: str, fields: list[dict], name: str = "中文占位符模板") -> dict:
+def _payload(
+    content: str,
+    fields: list[dict],
+    name: str = "中文占位符模板",
+    category: str = "采购类",
+) -> dict:
     return {
         "name": name,
-        "category": "采购类",
+        "category": category,
         "description": "验证中文占位符与自动版本号",
         "instructions": "请按实际业务填写。",
         "content": content,
@@ -175,6 +182,52 @@ def test_new_template_creates_linked_approval_without_duplicate_launch_entry(
     assert not any(
         item["name"] == f"{name}审批" for item in payload["catalog"]
     )
+
+
+def test_general_template_skips_approval_and_existing_main_templates_are_backfilled(
+    client, login_as
+):
+    login_as(client, "legal", "Legal@123")
+    general = client.post(
+        "/api/templates",
+        json=_payload(
+            "<p>甲方：{{甲方}}</p>",
+            [{"key": "甲方", "label": "甲方"}],
+            name="合同包配套通用模板",
+            category="通用类",
+        ),
+    )
+    assert general.status_code == 201, general.text
+    general_id = general.json()["id"]
+    catalog = client.get("/api/approval-catalog").json()["items"]
+    assert not any(item["template_id"] == general_id for item in catalog)
+
+    main = client.post(
+        "/api/templates",
+        json=_payload(
+            "<p>甲方：{{甲方}}</p>",
+            [{"key": "甲方", "label": "甲方"}],
+            name="历史主合同模板",
+        ),
+    )
+    assert main.status_code == 201, main.text
+    main_id = main.json()["id"]
+    with db.db_cursor(commit=True) as conn:
+        conn.execute(
+            "DELETE FROM oa_approval_catalog WHERE template_id = ?", (main_id,)
+        )
+    assert not any(
+        item["template_id"] == main_id
+        for item in client.get("/api/approval-catalog").json()["items"]
+    )
+
+    _sync_existing_template_approvals()
+
+    catalog = client.get("/api/approval-catalog").json()["items"]
+    synced = [item for item in catalog if item["template_id"] == main_id]
+    assert len(synced) == 1
+    assert synced[0]["name"] == "历史主合同模板审批"
+    assert synced[0]["status"] == "active"
 
 
 def test_docx_import_extracts_chinese_placeholders_and_table(client, login_as):

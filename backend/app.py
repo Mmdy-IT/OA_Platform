@@ -131,11 +131,109 @@ ATTACHMENT_EXTENSIONS = {
 }
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 MAX_ATTACHMENTS_PER_CONTRACT = 30
+TEMPLATE_APPROVAL_CATEGORY = "合同及用章"
+
+
+def _template_approval_settings() -> dict:
+    return {
+        "allow_withdraw": True,
+        "allow_edit": True,
+        "notify_approver": True,
+        "submitter_scope": "all",
+        "submitter_departments": [],
+        "submitter_user_ids": [],
+    }
+
+
+def _sync_template_approval(
+    conn, template_id: int, *, created_by: int | None = None
+) -> None:
+    template = conn.execute(
+        """
+        SELECT name, category, description, status
+          FROM templates
+         WHERE id = ?
+        """,
+        (template_id,),
+    ).fetchone()
+    if not template:
+        return
+    now = utcnow()
+    existing = conn.execute(
+        "SELECT id FROM oa_approval_catalog WHERE template_id = ?",
+        (template_id,),
+    ).fetchone()
+    if str(template["category"] or "").strip() == "通用类":
+        if existing:
+            conn.execute(
+                """
+                UPDATE oa_approval_catalog
+                   SET status = 'disabled', updated_at = ?
+                 WHERE id = ?
+                """,
+                (now, existing["id"]),
+            )
+        return
+    if template["status"] != "active" and not existing:
+        return
+    approval_name = f"{template['name']}审批"[:120]
+    description = str(template["description"] or "").strip()[:500]
+    if existing:
+        conn.execute(
+            """
+            UPDATE oa_approval_catalog
+               SET name = ?, category = ?, description = ?,
+                   status = CASE WHEN ? = 'active' THEN status ELSE 'disabled' END,
+                   updated_at = ?
+             WHERE id = ?
+            """,
+            (
+                approval_name,
+                TEMPLATE_APPROVAL_CATEGORY,
+                description,
+                template["status"],
+                now,
+                existing["id"],
+            ),
+        )
+        return
+    sort_row = conn.execute(
+        "SELECT COALESCE(MAX(sort_order), 0) + 1 AS next_order FROM oa_approval_catalog"
+    ).fetchone()
+    next_sort_order = int(sort_row["next_order"] or 1) if sort_row else 1
+    conn.execute(
+        """
+        INSERT INTO oa_approval_catalog(
+            template_id, name, category, description, form_schema_json,
+            settings_json, status, sort_order, created_by, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            template_id,
+            approval_name,
+            TEMPLATE_APPROVAL_CATEGORY,
+            description,
+            json.dumps(_template_approval_settings(), ensure_ascii=False),
+            "active" if template["status"] == "active" else "disabled",
+            next_sort_order,
+            created_by,
+            now,
+            now,
+        ),
+    )
+
+
+def _sync_existing_template_approvals() -> None:
+    with db_cursor(commit=True) as conn:
+        rows = conn.execute("SELECT id FROM templates ORDER BY id ASC").fetchall()
+        for row in rows:
+            _sync_template_approval(conn, int(row["id"]))
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    _sync_existing_template_approvals()
     yield
 
 
@@ -2518,39 +2616,7 @@ def create_template(
             ),
         )
         template_id = cursor.lastrowid
-        sort_row = conn.execute(
-            "SELECT COALESCE(MAX(sort_order), 0) + 1 AS next_order FROM oa_approval_catalog"
-        ).fetchone()
-        next_sort_order = int(sort_row["next_order"] or 1) if sort_row else 1
-        approval_name = f"{data['name']}审批"[:120]
-        approval_settings = {
-            "allow_withdraw": True,
-            "allow_edit": True,
-            "notify_approver": True,
-            "submitter_scope": "all",
-            "submitter_departments": [],
-            "submitter_user_ids": [],
-        }
-        conn.execute(
-            """
-            INSERT INTO oa_approval_catalog(
-                template_id, name, category, description, form_schema_json, settings_json,
-                status, sort_order, created_by, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)
-            """,
-            (
-                template_id,
-                approval_name,
-                "合同及用章",
-                data["description"].strip()[:500],
-                "[]",
-                json.dumps(approval_settings, ensure_ascii=False),
-                next_sort_order,
-                user["id"],
-                now,
-                now,
-            ),
-        )
+        _sync_template_approval(conn, int(template_id), created_by=user["id"])
         return _fetch_template(conn, template_id, user)
 
 
@@ -2593,6 +2659,7 @@ def update_template(
                 template_id,
             ),
         )
+        _sync_template_approval(conn, template_id, created_by=user["id"])
         return _fetch_template(conn, template_id, user)
 
 
