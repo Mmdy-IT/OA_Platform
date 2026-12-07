@@ -232,6 +232,15 @@ class ApprovalFlowPayload(BaseModel):
         return self
 
 
+class ApprovalVisibility(BaseModel):
+    action: Literal["show", "hide"] = "show"
+    field_key: str = Field(default="", max_length=80)
+    operator: Literal[
+        "eq", "ne", "contains", "not_empty", "empty", "gt", "gte", "lt", "lte"
+    ] = "eq"
+    value: str = Field(default="", max_length=200)
+
+
 class ApprovalFormField(BaseModel):
     key: str = Field(min_length=1, max_length=80)
     label: str = Field(min_length=1, max_length=120)
@@ -240,15 +249,31 @@ class ApprovalFormField(BaseModel):
         "textarea",
         "number",
         "amount",
+        "formula",
         "date",
+        "date_range",
         "select",
         "multi_select",
         "attachment",
         "description",
+        "table",
+        "image",
+        "department",
+        "contact",
+        "related_approval",
+        "address",
+        "location",
+        "bank_account",
+        "phone",
+        "serial_number",
+        "bitable",
     ] = "text"
     required: bool = True
     placeholder: str = Field(default="", max_length=200)
     options: list[str] = Field(default_factory=list, max_length=100)
+    default_value: str = Field(default="", max_length=2000)
+    settings: dict[str, Any] = Field(default_factory=dict)
+    visibility: ApprovalVisibility | None = None
 
     @model_validator(mode="after")
     def normalize(self):
@@ -263,7 +288,35 @@ class ApprovalSettings(BaseModel):
     allow_withdraw: bool = True
     allow_edit: bool = True
     notify_approver: bool = True
-    submitter_scope: Literal["all", "permission"] = "all"
+    submitter_scope: Literal["all", "custom", "none"] = "all"
+    submitter_departments: list[str] = Field(default_factory=list, max_length=200)
+    submitter_user_ids: list[int] = Field(default_factory=list, max_length=2000)
+
+    @model_validator(mode="after")
+    def normalize_submitter_scope(self):
+        self.submitter_departments = sorted(
+            {
+                "/".join(
+                    part.strip()
+                    for part in str(item).split("/")
+                    if part.strip()
+                )
+                for item in self.submitter_departments
+                if str(item).strip()
+            }
+        )
+        self.submitter_user_ids = sorted(
+            {
+                int(item)
+                for item in self.submitter_user_ids
+                if int(item) > 0
+            }
+        )
+        if self.submitter_scope == "custom" and not (
+            self.submitter_departments or self.submitter_user_ids
+        ):
+            raise ValueError("请选择可提交的部门或人员")
+        return self
 
 
 class ApprovalCatalogPayload(BaseModel):

@@ -7,6 +7,21 @@ import pytest
 from backend import security, user_permissions
 
 
+def test_department_levels_split_dept_path():
+    assert user_permissions._split_department_levels(
+        "供应链中心 / 采购部 / 采购一组 / 华东组 / 额外层级"
+    ) == ("供应链中心", "采购部", "采购一组", "华东组")
+    assert user_permissions._split_department_levels("") == ("", "", "", "")
+    assert user_permissions._department_text(
+        {
+            "dept_level1": "供应链中心",
+            "dept_level2": "采购部",
+            "dept_level3": "",
+            "dept_level4": "",
+        }
+    ) == "供应链中心/采购部"
+
+
 class _FakeCursor:
     def __init__(self, row):
         self.row = row

@@ -8675,14 +8675,16 @@ button.template-card:hover {
 
 .approval-form-designer {
   display: grid;
-  min-height: 520px;
-  grid-template-columns: 140px minmax(0, 1fr) 300px;
+  min-height: 620px;
+  grid-template-columns: 240px minmax(0, 1fr) 300px;
   align-items: start;
-  gap: 14px;
+  gap: 16px;
 }
 
 .approval-field-palette {
+  max-height: 620px;
   padding: 14px 10px;
+  overflow-y: auto;
   border: 1px solid var(--palette-moss);
   border-radius: 10px;
   background: #f8f9f4;
@@ -8697,19 +8699,41 @@ button.template-card:hover {
 .approval-field-palette button {
   display: block;
   width: 100%;
-  margin-bottom: 6px;
-  padding: 7px 9px;
+  margin-bottom: 0;
+  padding: 7px 5px;
   border: 1px solid #e1e5d9;
   border-radius: 7px;
   color: var(--palette-sage);
   background: var(--palette-paper);
-  font-size: 10px;
-  text-align: left;
+  font-size: 9.5px;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .approval-field-palette button:hover {
   border-color: var(--palette-sage-soft);
   background: #eef2e6;
+}
+
+.approval-field-group {
+  margin-bottom: 10px;
+}
+
+.approval-field-group-title {
+  display: block;
+  margin: 7px 0 5px;
+  color: var(--palette-sage-soft);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.approval-field-group-items {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
 }
 
 .approval-field-canvas {
@@ -8769,6 +8793,163 @@ button.template-card:hover {
   font-size: 9px;
 }
 
+.approval-form-canvas {
+  display: flex;
+  max-height: 620px;
+  padding: 14px;
+  overflow-y: auto;
+  align-items: center;
+  border: 1px solid var(--palette-moss);
+  border-radius: 10px;
+  background: #f3f5ee;
+  flex-direction: column;
+}
+
+.approval-form-canvas-head {
+  display: flex;
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 9px;
+  background: var(--palette-paper);
+}
+
+.approval-form-canvas-head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.approval-form-canvas-head strong {
+  color: var(--palette-sage);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.approval-form-canvas-head span {
+  color: var(--palette-sage-soft);
+  font-size: 9px;
+}
+
+.approval-field-count {
+  flex-shrink: 0;
+}
+
+.approval-form-canvas-body {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+}
+
+.approval-form-drop-tip {
+  margin-top: 10px;
+  color: var(--palette-sage-soft);
+  font-size: 9px;
+}
+
+.approval-field-settings {
+  max-height: 620px;
+  padding: 14px;
+  overflow-y: auto;
+  border: 1px solid var(--palette-moss);
+  border-radius: 10px;
+  background: #f8f9f4;
+}
+
+.approval-field-settings-head {
+  display: flex;
+  margin-bottom: 10px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.approval-field-settings-head h4 {
+  margin: 3px 0 0;
+  color: var(--palette-sage);
+  font-size: 13px;
+}
+
+.approval-field-settings-actions {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.approval-field-settings .ant-tabs-nav {
+  margin-bottom: 12px;
+}
+
+.approval-field-settings .ant-tabs-tab {
+  font-size: 10px;
+}
+
+.approval-settings-type {
+  margin-bottom: 12px;
+}
+
+.approval-settings-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.approval-settings-field {
+  display: flex;
+  color: var(--palette-sage-soft);
+  flex-direction: column;
+  gap: 6px;
+  font-size: 10px;
+}
+
+.approval-settings-field > span {
+  color: var(--palette-sage);
+  font-size: 10px;
+}
+
+.approval-settings-field em {
+  margin-left: 2px;
+  color: #b35345;
+  font-style: normal;
+}
+
+.approval-settings-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--palette-sage);
+  font-size: 10px;
+}
+
+.approval-settings-section-title {
+  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px solid #e3e7dc;
+  color: var(--palette-sage-soft);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.approval-visibility-note {
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: 8px;
+  color: var(--palette-sage-soft);
+  background: #eef2e6;
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.approval-settings-empty {
+  padding: 12px;
+  border: 1px dashed #d5dace;
+  border-radius: 8px;
+  color: var(--palette-sage-soft);
+  font-size: 9px;
+  text-align: center;
+}
+
 .approval-field-card {
   margin-bottom: 10px;
   padding: 12px;
@@ -8787,6 +8968,26 @@ button.template-card:hover {
 .approval-field-card-head > span {
   color: var(--palette-sage-soft);
   font-size: 9px;
+}
+
+.approval-field-card-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.approval-field-card-title > span {
+  color: var(--palette-sage-soft);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.approval-field-card .ant-tabs-nav {
+  margin-bottom: 10px;
+}
+
+.approval-field-card .ant-tabs-tab {
+  font-size: 10px;
 }
 
 .approval-field-grid {
@@ -8842,6 +9043,60 @@ button.template-card:hover {
 .approval-editor-flow-actions {
   display: flex;
   gap: 8px;
+}
+
+.approval-submitter-scope {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.approval-submitter-scope > label {
+  display: flex;
+  color: var(--palette-sage-soft);
+  flex-direction: column;
+  gap: 7px;
+  font-size: 10.5px;
+}
+
+.approval-submitter-tree {
+  padding: 10px;
+  border: 1px solid #e3e7dc;
+  border-radius: 10px;
+  background: #f8f9f4;
+}
+
+.approval-submitter-tree-body {
+  max-height: 240px;
+  margin-top: 8px;
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid #e3e7dc;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.approval-submitter-selected {
+  margin-top: 7px;
+  color: var(--palette-sage-soft);
+  font-size: 9px;
+}
+
+.approval-submitter-empty {
+  padding: 16px;
+  color: var(--palette-sage-soft);
+  font-size: 9px;
+  text-align: center;
+}
+
+.approval-submitter-summary-cell {
+  display: inline-block;
+  max-width: 170px;
+  overflow: hidden;
+  color: var(--palette-sage);
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
 }
 
 .approval-editor-settings {
@@ -9149,6 +9404,7 @@ button.template-card:hover {
 }
 
 .approval-phone-field {
+  position: relative;
   display: flex;
   min-height: 37px;
   padding: 7px 0;
@@ -9166,6 +9422,43 @@ button.template-card:hover {
   align-items: stretch;
   flex-direction: column;
   gap: 6px;
+}
+
+.approval-phone-field.is-selectable {
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.approval-phone-field.is-selectable:hover {
+  background: #f7f9f2;
+}
+
+.approval-phone-field.is-selected {
+  background: #eef3e4;
+  outline: 1px solid #9fae8c;
+  outline-offset: -1px;
+}
+
+.approval-phone-field-badge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  z-index: 1;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: #5c6948;
+  background: #e7ecd9;
+  font-size: 6.5px;
+  line-height: 1.4;
+}
+
+.approval-phone-field-badge.is-hide {
+  color: #9c5f50;
+  background: #f3e5df;
+}
+
+.approval-phone-field:has(.approval-phone-field-badge) {
+  padding-right: 28px;
 }
 
 .approval-phone-label {
@@ -9229,6 +9522,53 @@ button.template-card:hover {
 
 .approval-phone-upload .anticon {
   font-size: 9px;
+}
+
+.approval-phone-table {
+  overflow: hidden;
+  border: 1px solid #e6eadf;
+  border-radius: 7px;
+}
+
+.approval-phone-table-row {
+  display: grid;
+  gap: 1px;
+  background: #eef1e9;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.approval-phone-table-row span {
+  padding: 5px 4px;
+  overflow: hidden;
+  color: #9aa38d;
+  background: #ffffff;
+  font-size: 7.5px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.approval-phone-table-row.is-head span {
+  color: #5c6948;
+  background: #f5f7f0;
+  font-weight: 600;
+}
+
+.approval-phone-location {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #7c876d;
+  font-size: 8px;
+}
+
+.approval-phone-location-dot {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #5c6948;
+  box-shadow: 0 0 0 2px #d5dace;
 }
 
 .approval-phone-description {
@@ -9314,9 +9654,15 @@ button.template-card:hover {
   border-radius: 0 0 12px 12px;
 }
 
+@media (max-width: 1400px) {
+  .approval-form-designer {
+    grid-template-columns: 220px minmax(0, 1fr) 280px;
+  }
+}
+
 @media (max-width: 1200px) {
   .approval-form-designer {
-    grid-template-columns: 120px minmax(0, 1fr);
+    grid-template-columns: 200px minmax(0, 1fr);
   }
 
   .approval-phone-panel {

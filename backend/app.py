@@ -1470,6 +1470,40 @@ def _approval_catalog_dict(row) -> dict:
     }
 
 
+def _can_submit_catalog(settings: dict, user: dict) -> bool:
+    scope = str(settings.get("submitter_scope") or "all")
+    if scope in {"all", "permission"}:
+        return True
+    if scope == "none":
+        return False
+
+    user_id = user.get("id")
+    selected_users = {
+        int(item)
+        for item in (settings.get("submitter_user_ids") or [])
+        if str(item).isdigit()
+    }
+    if user_id is not None and int(user_id) in selected_users:
+        return True
+
+    selected_departments = {
+        str(item).strip()
+        for item in (settings.get("submitter_departments") or [])
+        if str(item).strip()
+    }
+    if not selected_departments:
+        return False
+    levels = [
+        str(level).strip()
+        for level in (user.get("department_levels") or [])
+        if str(level).strip()
+    ]
+    for index in range(1, len(levels) + 1):
+        if "/".join(levels[:index]) in selected_departments:
+            return True
+    return False
+
+
 def _approval_item_groups(conn) -> list[dict]:
     catalog_rows = conn.execute(
         """
@@ -1660,6 +1694,16 @@ def list_approval_catalog(
     }
 
 
+@app.get("/api/approval-catalog/departments")
+def list_approval_catalog_departments(
+    _user: dict = Depends(require_roles("admin")),
+):
+    try:
+        return {"items": user_permissions.department_tree()}
+    except user_permissions.UserPermissionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 @app.get("/api/approval-launch-data")
 def approval_launch_data(user: dict = Depends(get_current_user)):
     with db_cursor() as conn:
@@ -1674,7 +1718,7 @@ def approval_launch_data(user: dict = Depends(get_current_user)):
         )
         catalog_rows = conn.execute(
             """
-            SELECT id, name, category
+            SELECT id, name, category, settings_json
               FROM oa_approval_catalog
              WHERE status = 'active'
              ORDER BY sort_order ASC, id ASC
@@ -1688,15 +1732,19 @@ def approval_launch_data(user: dict = Depends(get_current_user)):
              ORDER BY id ASC
             """
         ).fetchall()
-    catalog = [
-        {
-            "id": int(row["id"]),
-            "name": str(row["name"]),
-            "category": str(row["category"]),
-        }
-        for row in catalog_rows
-        if not allowed or f"catalog:{int(row['id'])}" in allowed
-    ]
+    catalog = []
+    for row in catalog_rows:
+        if allowed and f"catalog:{int(row['id'])}" not in allowed:
+            continue
+        if not _can_submit_catalog(_load_json(row["settings_json"], {}), user):
+            continue
+        catalog.append(
+            {
+                "id": int(row["id"]),
+                "name": str(row["name"]),
+                "category": str(row["category"]),
+            }
+        )
     templates = [
         {
             "id": int(row["id"]),

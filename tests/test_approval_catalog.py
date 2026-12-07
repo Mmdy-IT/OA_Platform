@@ -70,6 +70,64 @@ def test_business_can_only_read_active_catalog(client, login_as):
     assert forbidden.status_code == 403
 
 
+def test_catalog_field_settings_and_visibility_are_persisted(client, login_as):
+    login_as(client, "admin", "Admin@123")
+
+    response = client.post(
+        "/api/approval-catalog",
+        json={
+            "name": "设置持久化测试",
+            "category": "财务与资金",
+            "description": "",
+            "form_schema": [
+                {
+                    "key": "amount",
+                    "label": "金额",
+                    "type": "amount",
+                    "required": True,
+                    "placeholder": "请输入金额",
+                    "options": [],
+                    "default_value": "100",
+                    "settings": {"currency": "CNY", "uppercase": True},
+                },
+                {
+                    "key": "reason",
+                    "label": "说明",
+                    "type": "text",
+                    "required": False,
+                    "placeholder": "请输入说明",
+                    "options": [],
+                    "default_value": "",
+                    "settings": {"max_length": 200, "print": False},
+                    "visibility": {
+                        "action": "show",
+                        "field_key": "amount",
+                        "operator": "gt",
+                        "value": "1000",
+                    },
+                },
+            ],
+            "settings": {
+                "allow_withdraw": True,
+                "allow_edit": True,
+                "notify_approver": True,
+                "submitter_scope": "all",
+            },
+            "status": "active",
+            "sort_order": 20,
+        },
+    )
+    assert response.status_code == 201, response.text
+    item = response.json()
+    reason = item["form_schema"][1]
+    assert reason["settings"]["max_length"] == 200
+    assert reason["visibility"]["field_key"] == "amount"
+    assert reason["visibility"]["operator"] == "gt"
+    assert item["form_schema"][0]["settings"]["uppercase"] is True
+
+    client.delete(f"/api/approval-catalog/{item['id']}")
+
+
 def test_admin_can_toggle_approval_access(client, login_as):
     login_as(client, "business", "Business@123")
     business_id = client.get("/api/auth/me").json()["user"]["id"]
@@ -262,7 +320,9 @@ def test_approval_form_schema_is_saved(client, login_as):
                 "allow_withdraw": False,
                 "allow_edit": True,
                 "notify_approver": True,
-                "submitter_scope": "permission",
+                "submitter_scope": "custom",
+                "submitter_departments": ["采购部/采购一组"],
+                "submitter_user_ids": [],
             },
         },
     )
@@ -270,7 +330,8 @@ def test_approval_form_schema_is_saved(client, login_as):
     item = created.json()
     assert item["form_schema"][0]["label"] == "申请金额"
     assert item["settings"]["allow_withdraw"] is False
-    assert item["settings"]["submitter_scope"] == "permission"
+    assert item["settings"]["submitter_scope"] == "custom"
+    assert item["settings"]["submitter_departments"] == ["采购部/采购一组"]
 
 
 def test_approval_handover_history(client, login_as):

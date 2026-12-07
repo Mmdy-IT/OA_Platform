@@ -6,6 +6,7 @@ import type {
   ApprovalFlowUser,
   ApprovalCatalogItem,
   ApprovalCatalogPayload,
+  ApprovalDepartmentNode,
   ApprovalAccessUser,
   ApprovalItemGroup,
   ApprovalGroup,
@@ -192,6 +193,10 @@ export const api = {
   approvalCatalog: (scope: "active" | "all" = "active") =>
     request<{ categories: string[]; items: ApprovalCatalogItem[] }>(
       `/approval-catalog?scope=${scope}`,
+    ),
+  approvalCatalogDepartments: () =>
+    request<{ items: ApprovalDepartmentNode[] }>(
+      "/approval-catalog/departments",
     ),
   approvalLaunchData: () =>
     request<{

@@ -143,7 +143,7 @@ npm run build
 | `mmdy_party_info` | 甲方/乙方主体信息 |
 | `mmdy_warehouse_info` | 仓库简称和地址 |
 | `oa_contract_info` | 合同归档信息 |
-| `oa_user_permission` | 人员子模块权限和飞书 `union_id` |
+| `oa_user_permission` | 人员子模块权限、飞书 `union_id`，以及从 `dept_path` 拆分的四级部门 |
 | `oa_contracts` / `oa_templates` | OA 合同与合同模板 |
 | `oa_approval_flows` / `oa_approval_catalog` | 审批流程与审批目录 |
 | `oa_sessions` | OA 登录会话，按 token 哈希存储 |

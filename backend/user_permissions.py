@@ -99,9 +99,17 @@ NEW_USER_PERMISSIONS: tuple[str, ...] = ROLE_DEFAULT_PERMISSIONS["business"]
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z0-9_]+$")
 _TABLE_READY = False
 _REQUEST_TABLE_READY = False
+_DEPARTMENT_READY = False
 _CACHE_LOCK = threading.Lock()
 _CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _CACHE_SECONDS = max(float(os.getenv("OA_PERMISSION_CACHE_SECONDS", "0")), 0.0)
+
+DEPARTMENT_LEVEL_COLUMNS = (
+    ("dept_level1", "一级部门"),
+    ("dept_level2", "二级部门"),
+    ("dept_level3", "三级部门"),
+    ("dept_level4", "四级部门"),
+)
 
 
 def permission_defaults(role: str) -> tuple[str, ...]:
@@ -144,6 +152,124 @@ def _connect():
     return pymysql.connect(**connection_config())
 
 
+def _split_department_levels(value: str | None) -> tuple[str, str, str, str]:
+    parts = [part.strip() for part in str(value or "").split("/") if part.strip()]
+    parts = parts[:4]
+    parts.extend([""] * (4 - len(parts)))
+    return tuple(parts)  # type: ignore[return-value]
+
+
+def _department_text(row: dict) -> str:
+    levels = [
+        str(row.get(f"dept_level{index}") or "").strip()
+        for index in range(1, 5)
+    ]
+    return "/".join(level for level in levels if level) or str(
+        row.get("department") or ""
+    )
+
+
+def _ensure_department_columns(cursor) -> None:
+    table = _full_table()
+    cursor.execute(f"SHOW COLUMNS FROM {table}")
+    columns = {str(row.get("Field") or "") for row in cursor.fetchall()}
+    previous = "department" if "department" in columns else "role"
+    for column, label in DEPARTMENT_LEVEL_COLUMNS:
+        if column not in columns:
+            cursor.execute(
+                f"ALTER TABLE {table} "
+                f"ADD COLUMN `{column}` VARCHAR(100) NOT NULL DEFAULT '' "
+                f"COMMENT '{label}' AFTER `{previous}`"
+            )
+        previous = column
+
+
+def _backfill_department_levels(cursor) -> None:
+    global _DEPARTMENT_READY
+    if _DEPARTMENT_READY:
+        return
+    table = _full_table()
+    employee_table = _employee_table()
+    rows: list[dict] = []
+    try:
+        cursor.execute(
+            f"""
+            SELECT `union_id`, `dept_path`
+              FROM {employee_table}
+             WHERE `union_id` IS NOT NULL
+               AND `union_id` <> ''
+               AND `dept_path` IS NOT NULL
+               AND `dept_path` <> ''
+            """
+        )
+        rows = list(cursor.fetchall())
+    except pymysql.MySQLError:
+        rows = []
+
+    if rows:
+        params = []
+        for row in rows:
+            union_id = str(row.get("union_id") or "").strip()
+            if not union_id:
+                continue
+            levels = _split_department_levels(row.get("dept_path"))
+            params.append((*levels, union_id))
+        if params:
+            cursor.executemany(
+                f"""
+                UPDATE {table}
+                   SET `dept_level1` = %s,
+                       `dept_level2` = %s,
+                       `dept_level3` = %s,
+                       `dept_level4` = %s
+                 WHERE `union_id` = %s
+                """,
+                params,
+            )
+    _DEPARTMENT_READY = True
+
+
+def _drop_legacy_department_column(cursor) -> None:
+    table = _full_table()
+    cursor.execute(f"SHOW COLUMNS FROM {table}")
+    columns = {str(row.get("Field") or "") for row in cursor.fetchall()}
+    if "department" not in columns:
+        return
+
+    cursor.execute(
+        f"""
+        SELECT `id`, `department`
+          FROM {table}
+         WHERE `department` IS NOT NULL
+           AND `department` <> ''
+           AND `dept_level1` = ''
+           AND `dept_level2` = ''
+           AND `dept_level3` = ''
+           AND `dept_level4` = ''
+        """
+    )
+    rows = list(cursor.fetchall())
+    if rows:
+        cursor.executemany(
+            f"""
+            UPDATE {table}
+               SET `dept_level1` = %s,
+                   `dept_level2` = %s,
+                   `dept_level3` = %s,
+                   `dept_level4` = %s
+             WHERE `id` = %s
+            """,
+            [
+                (*_split_department_levels(row.get("department")), row["id"])
+                for row in rows
+            ],
+        )
+    try:
+        cursor.execute(f"ALTER TABLE {table} DROP COLUMN `department`")
+    except pymysql.MySQLError:
+        pass
+
+
 def _ensure_table(cursor) -> None:
     global _TABLE_READY
     if _TABLE_READY:
@@ -158,7 +284,10 @@ def _ensure_table(cursor) -> None:
           `username` VARCHAR(64) NOT NULL DEFAULT '' COMMENT 'OA 登录账号',
           `display_name` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '人员姓名',
           `role` VARCHAR(20) NOT NULL DEFAULT 'business' COMMENT '系统角色：admin/legal/business',
-          `department` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '所属部门',
+          `dept_level1` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '一级部门',
+          `dept_level2` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '二级部门',
+          `dept_level3` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '三级部门',
+          `dept_level4` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '四级部门',
           `job_title` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '岗位',
           `avatar_url` VARCHAR(1000) NOT NULL DEFAULT '' COMMENT '飞书头像地址',
           `permissions_json` TEXT NOT NULL COMMENT '已开通的子模块权限 JSON 数组',
@@ -177,7 +306,7 @@ def _ensure_table(cursor) -> None:
         cursor.execute(
             f"ALTER TABLE {table} "
             "ADD COLUMN `job_title` VARCHAR(100) NOT NULL DEFAULT '' "
-            "COMMENT '岗位' AFTER `department`"
+            "COMMENT '岗位'"
         )
     if "avatar_url" not in columns:
         cursor.execute(
@@ -185,6 +314,9 @@ def _ensure_table(cursor) -> None:
             "ADD COLUMN `avatar_url` VARCHAR(1000) NOT NULL DEFAULT '' "
             "COMMENT '飞书头像地址' AFTER `job_title`"
         )
+    _ensure_department_columns(cursor)
+    _backfill_department_levels(cursor)
+    _drop_legacy_department_column(cursor)
     _TABLE_READY = True
 
 
@@ -247,16 +379,13 @@ def _sync_local_users(cursor) -> None:
         cursor.execute(
             f"""
             INSERT INTO {table} (
-                `oa_user_id`, `username`, `display_name`, `role`, `department`, `permissions_json`
-            ) VALUES (%s, %s, %s, %s, %s, %s)
+                `oa_user_id`, `username`, `display_name`, `role`, `permissions_json`
+            ) VALUES (%s, %s, %s, %s, %s)
             ON DUPLICATE KEY UPDATE
                 `oa_user_id` = COALESCE(`oa_user_id`, VALUES(`oa_user_id`)),
                 `username` = IF(`username` = '', VALUES(`username`), `username`),
                 `display_name` = IF(
                     `display_name` = '', VALUES(`display_name`), `display_name`
-                ),
-                `department` = IF(
-                    `department` = '', VALUES(`department`), `department`
                 )
             """,
             (
@@ -264,7 +393,6 @@ def _sync_local_users(cursor) -> None:
                 user["username"],
                 user["display_name"],
                 user["role"],
-                user["department"],
                 defaults,
             ),
         )
@@ -322,9 +450,13 @@ def _row_to_record(row: dict) -> dict:
         "username": str(row.get("username") or ""),
         "display_name": str(row.get("display_name") or ""),
         "role": role,
-        "department": str(row.get("department") or ""),
+        "department": _department_text(row),
         "job_title": str(row.get("job_title") or ""),
         "avatar_url": str(row.get("avatar_url") or ""),
+        "dept_level1": str(row.get("dept_level1") or ""),
+        "dept_level2": str(row.get("dept_level2") or ""),
+        "dept_level3": str(row.get("dept_level3") or ""),
+        "dept_level4": str(row.get("dept_level4") or ""),
         "permissions": [
             key
             for key in _load_permissions_json(row.get("permissions_json"), role)
@@ -339,7 +471,8 @@ def _select_by_union_id(cursor, union_id: str) -> dict | None:
     cursor.execute(
         f"""
         SELECT `id`, `oa_user_id`, `union_id`, `username`, `display_name`,
-               `role`, `department`, `job_title`, `avatar_url`,
+               `role`, `dept_level1`, `dept_level2`,
+               `dept_level3`, `dept_level4`, `job_title`, `avatar_url`,
                `permissions_json`, `updated_at`
           FROM {table}
          WHERE `union_id` = %s
@@ -479,6 +612,7 @@ def ensure_feishu_user(
                 (open_id or "").strip(),
             )
             employee_department = str(employee.get("dept_path") or "").strip()
+            employee_levels = _split_department_levels(employee_department)
             employee_job_title = str(employee.get("job_title") or "").strip()
 
             local_user = None
@@ -516,7 +650,10 @@ def ensure_feishu_user(
                        SET `oa_user_id` = %s,
                            `username` = %s,
                            `display_name` = %s,
-                           `department` = IF(`department` = '', %s, `department`),
+                           `dept_level1` = COALESCE(NULLIF(%s, ''), `dept_level1`),
+                           `dept_level2` = COALESCE(NULLIF(%s, ''), `dept_level2`),
+                           `dept_level3` = COALESCE(NULLIF(%s, ''), `dept_level3`),
+                           `dept_level4` = COALESCE(NULLIF(%s, ''), `dept_level4`),
                            `job_title` = IF(`job_title` = '', %s, `job_title`),
                            `avatar_url` = %s
                      WHERE `id` = %s
@@ -525,7 +662,7 @@ def ensure_feishu_user(
                         local_user["id"],
                         local_user["username"],
                         local_user["display_name"],
-                        employee_department or local_user["department"],
+                        *employee_levels,
                         str(record.get("job_title") or "").strip()
                         or employee_job_title,
                         avatar_value,
@@ -537,9 +674,10 @@ def ensure_feishu_user(
                     f"""
                     INSERT INTO {table} (
                         `oa_user_id`, `union_id`, `username`, `display_name`,
-                        `role`, `department`, `job_title`, `avatar_url`,
+                        `role`, `dept_level1`, `dept_level2`,
+                        `dept_level3`, `dept_level4`, `job_title`, `avatar_url`,
                         `permissions_json`
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         local_user["id"],
@@ -547,7 +685,7 @@ def ensure_feishu_user(
                         local_user["username"],
                         local_user["display_name"],
                         local_user["role"],
-                        employee_department or local_user["department"],
+                        *employee_levels,
                         employee_job_title,
                         avatar_url.strip(),
                         json.dumps(new_user_permissions(), ensure_ascii=False),
@@ -570,7 +708,8 @@ def _select_record(cursor, record_id: int) -> dict | None:
     cursor.execute(
         f"""
         SELECT `id`, `oa_user_id`, `union_id`, `username`, `display_name`,
-               `role`, `department`, `job_title`, `avatar_url`,
+               `role`, `dept_level1`, `dept_level2`,
+               `dept_level3`, `dept_level4`, `job_title`, `avatar_url`,
                `permissions_json`, `updated_at`
           FROM {table}
          WHERE `id` = %s
@@ -591,7 +730,8 @@ def list_user_permissions() -> list[dict]:
             cursor.execute(
                 f"""
                 SELECT `id`, `oa_user_id`, `union_id`, `username`, `display_name`,
-                       `role`, `department`, `job_title`, `avatar_url`,
+                       `role`, `dept_level1`, `dept_level2`, `dept_level3`,
+                       `dept_level4`, `job_title`, `avatar_url`,
                        `permissions_json`, `updated_at`
                   FROM {table}
                  ORDER BY FIELD(`role`, 'admin', 'legal', 'business'), `display_name` ASC, `id` ASC
@@ -616,7 +756,8 @@ def list_approval_flow_users() -> list[dict]:
             cursor.execute(
                 f"""
                 SELECT `oa_user_id`, `union_id`, `username`, `display_name`,
-                       `role`, `department`, `job_title`, `avatar_url`
+                       `role`, `dept_level1`, `dept_level2`, `dept_level3`,
+                       `dept_level4`, `job_title`, `avatar_url`
                   FROM {table}
                  WHERE `oa_user_id` IS NOT NULL
                    AND `display_name` <> ''
@@ -636,12 +777,104 @@ def list_approval_flow_users() -> list[dict]:
             "display_name": str(row.get("display_name") or row.get("username") or ""),
             "username": str(row.get("username") or ""),
             "role": str(row.get("role") or "business"),
-            "department": str(row.get("department") or ""),
+            "department": _department_text(row),
             "job_title": str(row.get("job_title") or ""),
             "avatar_url": str(row.get("avatar_url") or ""),
         }
         for row in rows
     ]
+
+
+def department_tree() -> list[dict]:
+    table = _full_table()
+    connection = None
+    try:
+        connection = _connect()
+        with connection.cursor() as cursor:
+            _ensure_table(cursor)
+            cursor.execute(
+                f"""
+                SELECT `oa_user_id`, `union_id`, `username`, `display_name`,
+                       `role`, `dept_level1`, `dept_level2`, `dept_level3`,
+                       `dept_level4`, `job_title`, `avatar_url`
+                  FROM {table}
+                 WHERE `oa_user_id` IS NOT NULL
+                   AND `display_name` <> ''
+                 ORDER BY `display_name` ASC, `id` ASC
+                """
+            )
+            rows = cursor.fetchall()
+    except pymysql.MySQLError as exc:
+        raise UserPermissionError("人员权限表连接失败，请稍后重试") from exc
+    finally:
+        if connection is not None:
+            connection.close()
+
+    nodes: dict[str, dict] = {}
+    roots: list[dict] = []
+    unassigned: list[dict] = []
+
+    for row in rows:
+        levels = [
+            str(row.get(f"dept_level{index}") or "").strip()
+            for index in range(1, 5)
+        ]
+        member = {
+            "id": int(row["oa_user_id"]),
+            "display_name": str(row.get("display_name") or row.get("username") or ""),
+            "username": str(row.get("username") or ""),
+            "role": str(row.get("role") or "business"),
+            "department": _department_text(row),
+            "job_title": str(row.get("job_title") or ""),
+            "avatar_url": str(row.get("avatar_url") or ""),
+        }
+        path_parts = [level for level in levels if level]
+        if not path_parts:
+            unassigned.append(member)
+            continue
+
+        parent = roots
+        parts: list[str] = []
+        for level in path_parts:
+            parts.append(level)
+            key = "/".join(parts)
+            node = nodes.get(key)
+            if node is None:
+                node = {
+                    "key": f"dept:{key}",
+                    "title": level,
+                    "value": key,
+                    "children": [],
+                    "members": [],
+                }
+                nodes[key] = node
+                parent.append(node)
+            parent = node["children"]
+        nodes["/".join(path_parts)]["members"].append(member)
+
+    if unassigned:
+        roots.append(
+            {
+                "key": "dept:__unassigned__",
+                "title": "未分配部门",
+                "value": "",
+                "children": [],
+                "members": unassigned,
+            }
+        )
+
+    def sort_node(node: dict) -> None:
+        node["children"].sort(key=lambda item: str(item.get("title") or ""))
+        node["members"].sort(
+            key=lambda item: str(item.get("display_name") or "")
+        )
+        for child in node["children"]:
+            sort_node(child)
+
+    for node in roots:
+        sort_node(node)
+    roots.sort(key=lambda item: str(item.get("title") or ""))
+    return roots
 
 
 def list_feishu_recipients(role: str) -> list[dict]:
@@ -1025,6 +1258,7 @@ def _fallback_access_profile(user: dict, *, default_permissions: bool) -> dict[s
         "role": role,
         "permissions": list(permissions),
         "department": str(user.get("department") or ""),
+        "department_levels": ["", "", "", ""],
         "job_title": str(user.get("job_title") or ""),
         "avatar_url": str(user.get("avatar_url") or ""),
     }
@@ -1056,7 +1290,8 @@ def _fetch_access_profile_for_user(user: dict) -> dict[str, Any]:
             _ensure_table(cursor)
             cursor.execute(
                 f"""
-                SELECT `role`, `department`, `job_title`, `avatar_url`,
+                SELECT `role`, `dept_level1`, `dept_level2`, `dept_level3`,
+                       `dept_level4`, `job_title`, `avatar_url`,
                        `permissions_json`
                   FROM {table}
                  WHERE {' OR '.join(clauses)}
@@ -1078,7 +1313,11 @@ def _fetch_access_profile_for_user(user: dict) -> dict[str, Any]:
         "permissions": list(
             _load_permissions_json(row.get("permissions_json"), role)
         ),
-        "department": str(row.get("department") or user.get("department") or ""),
+        "department": _department_text(row) or str(user.get("department") or ""),
+        "department_levels": [
+            str(row.get(f"dept_level{index}") or "")
+            for index in range(1, 5)
+        ],
         "job_title": str(row.get("job_title") or ""),
         "avatar_url": str(row.get("avatar_url") or user.get("avatar_url") or ""),
     }

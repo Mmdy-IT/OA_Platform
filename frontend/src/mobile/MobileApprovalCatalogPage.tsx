@@ -19,6 +19,10 @@ import {
   message,
 } from "antd";
 import { useEffect, useState } from "react";
+import {
+  APPROVAL_FIELD_TYPES,
+  createApprovalField,
+} from "../approvalFields";
 import { api, ApiError } from "../api";
 import type {
   ApprovalCatalogItem,
@@ -38,22 +42,23 @@ const EMPTY: ApprovalCatalogPayload = {
     allow_edit: true,
     notify_approver: true,
     submitter_scope: "all",
+    submitter_departments: [],
+    submitter_user_ids: [],
   },
   status: "disabled",
   sort_order: 0,
 };
 
-const FIELD_TYPES: { type: ApprovalFieldType; label: string }[] = [
-  { type: "text", label: "单行文本" },
-  { type: "textarea", label: "多行文本" },
-  { type: "number", label: "数字" },
-  { type: "amount", label: "金额" },
-  { type: "date", label: "日期" },
-  { type: "select", label: "单选" },
-  { type: "multi_select", label: "多选" },
-  { type: "attachment", label: "附件" },
-  { type: "description", label: "说明" },
-];
+function normalizeSettings(
+  settings?: Partial<ApprovalCatalogPayload["settings"]> | null,
+) {
+  return {
+    ...EMPTY.settings,
+    ...(settings || {}),
+    submitter_departments: settings?.submitter_departments || [],
+    submitter_user_ids: settings?.submitter_user_ids || [],
+  };
+}
 
 export function MobileApprovalCatalogPage() {
   const [items, setItems] = useState<ApprovalCatalogItem[]>([]);
@@ -99,7 +104,11 @@ export function MobileApprovalCatalogPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ ...EMPTY, category: categories[0] || EMPTY.category });
+    setForm({
+      ...EMPTY,
+      category: categories[0] || EMPTY.category,
+      settings: normalizeSettings(),
+    });
     setActiveTab("basic");
     setEditorOpen(true);
   };
@@ -111,7 +120,7 @@ export function MobileApprovalCatalogPage() {
       category: item.category,
       description: item.description,
       form_schema: item.form_schema || [],
-      settings: item.settings || EMPTY.settings,
+      settings: normalizeSettings(item.settings),
       status: item.status,
       sort_order: item.sort_order,
     });
@@ -146,23 +155,10 @@ export function MobileApprovalCatalogPage() {
   };
 
   const addField = (type: ApprovalFieldType) => {
-    const label = FIELD_TYPES.find((item) => item.type === type)?.label || "字段";
+    const field = createApprovalField(type);
     setForm((current) => ({
       ...current,
-      form_schema: [
-        ...current.form_schema,
-        {
-          key: `field_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-          label,
-          type,
-          required: type !== "description",
-          placeholder: type === "description" ? "填写说明文字" : "请输入",
-          options:
-            type === "select" || type === "multi_select"
-              ? ["选项一", "选项二"]
-              : [],
-        },
-      ],
+      form_schema: [...current.form_schema, field],
     }));
   };
 
@@ -351,6 +347,32 @@ export function MobileApprovalCatalogPage() {
                       }
                     />
                   </label>
+                  <label className="mobile-permission-reason">
+                    <span>谁可以提交该审批</span>
+                    <Select
+                      value={form.settings.submitter_scope}
+                      onChange={(value) =>
+                        setForm((current) => ({
+                          ...current,
+                          settings: {
+                            ...current.settings,
+                            submitter_scope: value,
+                          },
+                        }))
+                      }
+                      options={[
+                        { label: "全员", value: "all" },
+                        { label: "指定人员", value: "custom" },
+                        { label: "均不可提交", value: "none" },
+                      ]}
+                    />
+                    {form.settings.submitter_scope === "custom" && (
+                      <small>
+                        已选 {form.settings.submitter_departments.length} 个部门、
+                        {form.settings.submitter_user_ids.length} 名人员；部门树请在桌面端配置。
+                      </small>
+                    )}
+                  </label>
                 </div>
               ),
             },
@@ -367,7 +389,7 @@ export function MobileApprovalCatalogPage() {
               ) : (
                 <div className="mobile-form-designer">
                   <div className="mobile-field-palette">
-                    {FIELD_TYPES.map((item) => (
+                    {APPROVAL_FIELD_TYPES.map((item) => (
                       <button
                         type="button"
                         key={item.type}
@@ -421,7 +443,7 @@ export function MobileApprovalCatalogPage() {
                                 type: value as ApprovalFieldType,
                               })
                             }
-                            options={FIELD_TYPES.map((item) => ({
+                            options={APPROVAL_FIELD_TYPES.map((item) => ({
                               label: item.label,
                               value: item.type,
                             }))}
@@ -542,25 +564,6 @@ export function MobileApprovalCatalogPage() {
               label: "更多设置",
               children: (
                 <div className="mobile-permission-form">
-                  <label className="mobile-permission-reason">
-                    <span>可提交范围</span>
-                    <Select
-                      value={form.settings.submitter_scope}
-                      onChange={(value) =>
-                        setForm((current) => ({
-                          ...current,
-                          settings: {
-                            ...current.settings,
-                            submitter_scope: value,
-                          },
-                        }))
-                      }
-                      options={[
-                        { label: "全员可提交", value: "all" },
-                        { label: "按审批权限申请", value: "permission" },
-                      ]}
-                    />
-                  </label>
                   {[
                     ["allow_withdraw", "允许撤回"],
                     ["allow_edit", "允许修改"],

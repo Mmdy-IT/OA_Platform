@@ -441,11 +441,44 @@ export type ApprovalFieldType =
   | "textarea"
   | "number"
   | "amount"
+  | "formula"
   | "date"
+  | "date_range"
   | "select"
   | "multi_select"
   | "attachment"
-  | "description";
+  | "description"
+  | "table"
+  | "image"
+  | "department"
+  | "contact"
+  | "related_approval"
+  | "address"
+  | "location"
+  | "bank_account"
+  | "phone"
+  | "serial_number"
+  | "bitable";
+
+export type ApprovalVisibilityAction = "show" | "hide";
+
+export type ApprovalVisibilityOperator =
+  | "eq"
+  | "ne"
+  | "contains"
+  | "not_empty"
+  | "empty"
+  | "gt"
+  | "gte"
+  | "lt"
+  | "lte";
+
+export interface ApprovalVisibility {
+  action: ApprovalVisibilityAction;
+  field_key: string;
+  operator: ApprovalVisibilityOperator;
+  value: string;
+}
 
 export interface ApprovalFormField {
   key: string;
@@ -454,13 +487,36 @@ export interface ApprovalFormField {
   required: boolean;
   placeholder: string;
   options: string[];
+  default_value?: string;
+  settings?: Record<string, unknown>;
+  visibility?: ApprovalVisibility | null;
 }
 
 export interface ApprovalSettings {
   allow_withdraw: boolean;
   allow_edit: boolean;
   notify_approver: boolean;
-  submitter_scope: "all" | "permission";
+  submitter_scope: "all" | "custom" | "none";
+  submitter_departments: string[];
+  submitter_user_ids: number[];
+}
+
+export interface ApprovalDepartmentMember {
+  id: number;
+  display_name: string;
+  username: string;
+  role: Role;
+  department: string;
+  job_title: string;
+  avatar_url: string;
+}
+
+export interface ApprovalDepartmentNode {
+  key: string;
+  title: string;
+  value: string;
+  children: ApprovalDepartmentNode[];
+  members: ApprovalDepartmentMember[];
 }
 
 export interface ApprovalGroup {

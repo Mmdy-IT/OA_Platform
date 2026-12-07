@@ -5,7 +5,7 @@ import {
   PlusOutlined,
   RightOutlined,
 } from "@ant-design/icons";
-import type { ApprovalFormField } from "../types";
+import type { ApprovalFieldType, ApprovalFormField } from "../types";
 
 interface ApprovalPhonePreviewProps {
   name: string;
@@ -13,19 +13,51 @@ interface ApprovalPhonePreviewProps {
   category?: string;
   fields: ApprovalFormField[];
   variant?: "phone" | "embedded";
+  interactive?: boolean;
+  selectedKey?: string | null;
+  onSelectField?: (key: string) => void;
 }
 
-const PLACEHOLDERS: Record<ApprovalFormField["type"], string> = {
+const PLACEHOLDERS: Record<ApprovalFieldType, string> = {
   text: "请输入",
   textarea: "请输入",
   number: "请输入数字",
   amount: "请输入金额",
+  formula: "自动计算",
   date: "请选择日期",
+  date_range: "请选择日期区间",
   select: "请选择",
   multi_select: "请选择（可多选）",
   attachment: "上传附件",
   description: "",
+  table: "填写明细",
+  image: "上传图片/视频",
+  department: "请选择部门",
+  contact: "请选择联系人",
+  related_approval: "请选择关联审批",
+  address: "请选择地址",
+  location: "获取定位",
+  bank_account: "请填写收款账户",
+  phone: "请输入电话",
+  serial_number: "系统自动生成",
+  bitable: "选择多维表格",
 };
+
+const CHEVRON_TYPES: ApprovalFieldType[] = [
+  "date",
+  "date_range",
+  "address",
+  "location",
+  "bitable",
+];
+
+const DOWN_TYPES: ApprovalFieldType[] = [
+  "select",
+  "multi_select",
+  "department",
+  "contact",
+  "related_approval",
+];
 
 function FieldLabel({ field }: { field: ApprovalFormField }) {
   return (
@@ -36,47 +68,128 @@ function FieldLabel({ field }: { field: ApprovalFormField }) {
   );
 }
 
-function PhoneField({ field }: { field: ApprovalFormField }) {
-  const placeholder = field.placeholder || PLACEHOLDERS[field.type];
+function VisibilityBadge({ field }: { field: ApprovalFormField }) {
+  if (!field.visibility?.field_key) return null;
+  return (
+    <span
+      className={`approval-phone-field-badge ${
+        field.visibility.action === "hide" ? "is-hide" : ""
+      }`}
+    >
+      {field.visibility.action === "hide" ? "隐藏" : "显示"}
+    </span>
+  );
+}
+
+function PhoneField({
+  field,
+  interactive,
+  selected,
+  onSelectField,
+}: {
+  field: ApprovalFormField;
+  interactive?: boolean;
+  selected?: boolean;
+  onSelectField?: (key: string) => void;
+}) {
+  const placeholder = (
+    field.default_value?.trim() ||
+    field.placeholder ||
+    PLACEHOLDERS[field.type]
+  ).trim();
+  const className = [
+    "approval-phone-field",
+    interactive ? "is-selectable" : "",
+    selected ? "is-selected" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const handleClick = interactive ? () => onSelectField?.(field.key) : undefined;
 
   if (field.type === "description") {
     return (
-      <div className="approval-phone-description">
-        {placeholder || "填写说明"}
+      <div className={className} onClick={handleClick}>
+        <VisibilityBadge field={field} />
+        <div className="approval-phone-description">
+          {placeholder || "填写说明"}
+        </div>
       </div>
     );
   }
 
   if (field.type === "textarea") {
     return (
-      <div className="approval-phone-field is-block">
+      <div className={`${className} is-block`} onClick={handleClick}>
+        <VisibilityBadge field={field} />
         <FieldLabel field={field} />
         <div className="approval-phone-textarea">{placeholder}</div>
       </div>
     );
   }
 
-  if (field.type === "attachment") {
+  if (field.type === "attachment" || field.type === "image") {
     return (
-      <div className="approval-phone-field is-block">
+      <div className={`${className} is-block`} onClick={handleClick}>
+        <VisibilityBadge field={field} />
         <FieldLabel field={field} />
         <div className="approval-phone-upload">
           <PlusOutlined />
-          <span>上传附件</span>
+          <span>{field.type === "image" ? "上传图片/视频" : "上传附件"}</span>
         </div>
       </div>
     );
   }
 
-  const isSelect = field.type === "select" || field.type === "multi_select";
-  const isDate = field.type === "date";
+  if (field.type === "table") {
+    const columns = String(field.settings?.columns || "名称、数量、金额")
+      .split(/[、,]/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .slice(0, 3);
+    return (
+      <div className={`${className} is-block`} onClick={handleClick}>
+        <VisibilityBadge field={field} />
+        <FieldLabel field={field} />
+        <div className="approval-phone-table">
+          <div className="approval-phone-table-row is-head">
+            {columns.map((column) => (
+              <span key={column}>{column}</span>
+            ))}
+          </div>
+          <div className="approval-phone-table-row">
+            {columns.map((column) => (
+              <span key={column}>—</span>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (field.type === "location") {
+    return (
+      <div className={className} onClick={handleClick}>
+        <VisibilityBadge field={field} />
+        <FieldLabel field={field} />
+        <span className="approval-phone-location">
+          <span className="approval-phone-location-dot" />
+          获取定位
+        </span>
+      </div>
+    );
+  }
 
   return (
-    <div className="approval-phone-field">
+    <div className={className} onClick={handleClick}>
+      <VisibilityBadge field={field} />
       <FieldLabel field={field} />
-      <span className={`approval-phone-value ${isSelect ? "is-select" : ""}`}>
+      <span className="approval-phone-value">
         <span>{placeholder}</span>
-        {isSelect ? <DownOutlined /> : isDate ? <RightOutlined /> : null}
+        {DOWN_TYPES.includes(field.type) ? (
+          <DownOutlined />
+        ) : CHEVRON_TYPES.includes(field.type) ? (
+          <RightOutlined />
+        ) : null}
       </span>
     </div>
   );
@@ -88,6 +201,9 @@ export function ApprovalPhonePreview({
   category,
   fields,
   variant = "phone",
+  interactive,
+  selectedKey,
+  onSelectField,
 }: ApprovalPhonePreviewProps) {
   return (
     <div
@@ -138,9 +254,19 @@ export function ApprovalPhonePreview({
               <small>{fields.length} 项</small>
             </div>
             {fields.length ? (
-              fields.map((field) => <PhoneField key={field.key} field={field} />)
+              fields.map((field) => (
+                <PhoneField
+                  key={field.key}
+                  field={field}
+                  interactive={interactive}
+                  selected={selectedKey === field.key}
+                  onSelectField={onSelectField}
+                />
+              ))
             ) : (
-              <div className="approval-phone-empty">暂无表单字段</div>
+              <div className="approval-phone-empty">
+                点击左侧控件添加到表单
+              </div>
             )}
           </section>
 

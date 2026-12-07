@@ -19,26 +19,39 @@ import {
   Input,
   InputNumber,
   Modal,
+  Radio,
   Select,
   Switch,
   Table,
   Tag,
   Tabs,
+  Tooltip,
+  Tree,
   message,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
+import type { DataNode } from "antd/es/tree";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import {
+  APPROVAL_FIELD_GROUPS,
+  APPROVAL_FIELD_TYPES,
+  createApprovalField,
+} from "../approvalFields";
 import { api, ApiError } from "../api";
 import { ApprovalPhonePreview } from "../components/ApprovalPhonePreview";
 import { PageHeader } from "../components/PageHeader";
 import type {
   ApprovalCatalogItem,
   ApprovalCatalogPayload,
+  ApprovalDepartmentNode,
+  ApprovalDepartmentMember,
   ApprovalFieldType,
   ApprovalFormField,
   ApprovalFlowSummary,
   ApprovalGroup,
+  ApprovalSettings,
+  ApprovalVisibility,
 } from "../types";
 
 const EMPTY_FORM: ApprovalCatalogPayload = {
@@ -51,28 +64,105 @@ const EMPTY_FORM: ApprovalCatalogPayload = {
     allow_edit: true,
     notify_approver: true,
     submitter_scope: "all",
+    submitter_departments: [],
+    submitter_user_ids: [],
   },
   status: "disabled",
   sort_order: 0,
 };
 
-const FIELD_TYPES: { type: ApprovalFieldType; label: string }[] = [
-  { type: "text", label: "单行文本" },
-  { type: "textarea", label: "多行文本" },
-  { type: "number", label: "数字" },
-  { type: "amount", label: "金额" },
-  { type: "date", label: "日期" },
-  { type: "select", label: "单选" },
-  { type: "multi_select", label: "多选" },
-  { type: "attachment", label: "附件" },
-  { type: "description", label: "说明" },
+const VISIBILITY_OPERATORS = [
+  { value: "eq", label: "等于" },
+  { value: "ne", label: "不等于" },
+  { value: "contains", label: "包含" },
+  { value: "not_empty", label: "不为空" },
+  { value: "empty", label: "为空" },
+  { value: "gt", label: "大于" },
+  { value: "gte", label: "大于等于" },
+  { value: "lt", label: "小于" },
+  { value: "lte", label: "小于等于" },
 ];
+
+const DEFAULT_VALUE_TYPES: ApprovalFieldType[] = [
+  "text",
+  "textarea",
+  "number",
+  "amount",
+  "select",
+  "multi_select",
+  "date",
+  "date_range",
+  "phone",
+];
+
+function normalizeApprovalSettings(
+  settings?: Partial<ApprovalSettings> | null,
+): ApprovalSettings {
+  return {
+    ...EMPTY_FORM.settings,
+    ...(settings || {}),
+    submitter_departments: settings?.submitter_departments || [],
+    submitter_user_ids: settings?.submitter_user_ids || [],
+  };
+}
+
+function departmentNodesToTree(nodes: ApprovalDepartmentNode[]): DataNode[] {
+  return nodes.map((node) => ({
+    key: node.key,
+    title: node.title,
+    children: [
+      ...departmentNodesToTree(node.children),
+      ...node.members.map((member) => ({
+        key: `user:${member.id}`,
+        title: member.job_title
+          ? `${member.display_name} · ${member.job_title}`
+          : member.display_name,
+        isLeaf: true,
+      })),
+    ],
+  }));
+}
+
+function filterDepartmentTree(
+  nodes: ApprovalDepartmentNode[],
+  keyword: string,
+): ApprovalDepartmentNode[] {
+  const query = keyword.trim().toLowerCase();
+  if (!query) return nodes;
+
+  const filterNode = (
+    node: ApprovalDepartmentNode,
+  ): ApprovalDepartmentNode | null => {
+    const children = node.children
+      .map(filterNode)
+      .filter((item): item is ApprovalDepartmentNode => Boolean(item));
+    const members = node.members.filter((member: ApprovalDepartmentMember) => {
+      const text = `${member.display_name} ${member.job_title} ${member.department}`.toLowerCase();
+      return text.includes(query);
+    });
+    if (
+      node.title.toLowerCase().includes(query) ||
+      children.length > 0 ||
+      members.length > 0
+    ) {
+      return { ...node, children, members };
+    }
+    return null;
+  };
+
+  return nodes
+    .map(filterNode)
+    .filter((item): item is ApprovalDepartmentNode => Boolean(item));
+}
 
 export function ApprovalCatalogPage() {
   const navigate = useNavigate();
   const [items, setItems] = useState<ApprovalCatalogItem[]>([]);
   const [flows, setFlows] = useState<ApprovalFlowSummary[]>([]);
   const [groups, setGroups] = useState<ApprovalGroup[]>([]);
+  const [departmentTree, setDepartmentTree] = useState<ApprovalDepartmentNode[]>([]);
+  const [departmentLoading, setDepartmentLoading] = useState(false);
+  const [departmentSearch, setDepartmentSearch] = useState("");
   const [categories, setCategories] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
@@ -104,6 +194,15 @@ export function ApprovalCatalogPage() {
       } catch {
         setFlows([]);
       }
+      setDepartmentLoading(true);
+      try {
+        const departmentResult = await api.approvalCatalogDepartments();
+        setDepartmentTree(departmentResult.items);
+      } catch {
+        setDepartmentTree([]);
+      } finally {
+        setDepartmentLoading(false);
+      }
     } catch (caught) {
       message.error(caught instanceof ApiError ? caught.message : "审批目录加载失败");
     } finally {
@@ -118,7 +217,11 @@ export function ApprovalCatalogPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ ...EMPTY_FORM, category: categories[0] || EMPTY_FORM.category });
+    setForm({
+      ...EMPTY_FORM,
+      category: categories[0] || EMPTY_FORM.category,
+      settings: normalizeApprovalSettings(),
+    });
     setActiveTab("basic");
     setOpen(true);
   };
@@ -130,7 +233,7 @@ export function ApprovalCatalogPage() {
       category: item.category,
       description: item.description,
       form_schema: item.form_schema || [],
-      settings: item.settings || EMPTY_FORM.settings,
+      settings: normalizeApprovalSettings(item.settings),
       status: item.status,
       sort_order: item.sort_order,
     });
@@ -141,6 +244,14 @@ export function ApprovalCatalogPage() {
   const save = async (publish = false) => {
     if (!form.name.trim()) {
       message.error("请填写审批名称");
+      return;
+    }
+    if (
+      form.settings.submitter_scope === "custom" &&
+      !form.settings.submitter_departments.length &&
+      !form.settings.submitter_user_ids.length
+    ) {
+      message.error("请选择可提交该审批的部门或人员");
       return;
     }
     const payload: ApprovalCatalogPayload = {
@@ -203,7 +314,7 @@ export function ApprovalCatalogPage() {
         category: item.category,
         description: item.description,
         form_schema: item.form_schema || [],
-        settings: item.settings || EMPTY_FORM.settings,
+        settings: normalizeApprovalSettings(item.settings),
         status: nextStatus,
         sort_order: item.sort_order,
       });
@@ -300,15 +411,7 @@ export function ApprovalCatalogPage() {
   };
 
   const addField = (type: ApprovalFieldType) => {
-    const label = FIELD_TYPES.find((item) => item.type === type)?.label || "字段";
-    const field: ApprovalFormField = {
-      key: `field_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-      label,
-      type,
-      required: type !== "description",
-      placeholder: type === "description" ? "填写说明文字" : "请输入",
-      options: type === "select" || type === "multi_select" ? ["选项一", "选项二"] : [],
-    };
+    const field = createApprovalField(type);
     setForm((current) => ({
       ...current,
       form_schema: [...current.form_schema, field],
@@ -327,7 +430,9 @@ export function ApprovalCatalogPage() {
   const removeField = (index: number) => {
     setForm((current) => ({
       ...current,
-      form_schema: current.form_schema.filter((_, fieldIndex) => fieldIndex !== index),
+      form_schema: current.form_schema.filter(
+        (_, fieldIndex) => fieldIndex !== index,
+      ),
     }));
   };
 
@@ -337,6 +442,613 @@ export function ApprovalCatalogPage() {
     const fields = [...form.form_schema];
     [fields[index], fields[target]] = [fields[target], fields[index]];
     setForm((current) => ({ ...current, form_schema: fields }));
+  };
+
+  const changeFieldType = (index: number, type: ApprovalFieldType) => {
+    const current = form.form_schema[index];
+    if (!current || current.type === type) return;
+    const fresh = createApprovalField(type);
+    updateField(index, {
+      ...fresh,
+      key: current.key,
+      label: current.label,
+      required: current.required,
+    });
+  };
+
+  const renderTypeSettings = (field: ApprovalFormField, index: number) => {
+    const setting = (key: string, fallback: unknown) =>
+      field.settings?.[key] ?? fallback;
+    const setSetting = (key: string, value: unknown) =>
+      updateField(index, {
+        settings: { ...(field.settings || {}), [key]: value },
+      });
+
+    switch (field.type) {
+      case "text":
+        return (
+          <>
+            <label className="approval-settings-field">
+              <span>最大字数</span>
+              <InputNumber
+                min={1}
+                max={2000}
+                value={Number(setting("max_length", 200))}
+                onChange={(value) => setSetting("max_length", Number(value || 0))}
+                style={{ width: "100%" }}
+              />
+            </label>
+            <label className="approval-settings-field">
+              <span>格式校验</span>
+              <Select
+                value={String(setting("format", "none"))}
+                onChange={(value) => setSetting("format", value)}
+                options={[
+                  { value: "none", label: "不校验" },
+                  { value: "email", label: "邮箱" },
+                  { value: "phone", label: "手机号" },
+                  { value: "url", label: "网址" },
+                ]}
+              />
+            </label>
+          </>
+        );
+      case "textarea":
+        return (
+          <>
+            <label className="approval-settings-field">
+              <span>最大字数</span>
+              <InputNumber
+                min={1}
+                max={10000}
+                value={Number(setting("max_length", 2000))}
+                onChange={(value) => setSetting("max_length", Number(value || 0))}
+                style={{ width: "100%" }}
+              />
+            </label>
+            <label className="approval-settings-field">
+              <span>显示行数</span>
+              <InputNumber
+                min={2}
+                max={12}
+                value={Number(setting("rows", 3))}
+                onChange={(value) => setSetting("rows", Number(value || 0))}
+                style={{ width: "100%" }}
+              />
+            </label>
+          </>
+        );
+      case "number":
+        return (
+          <>
+            <label className="approval-settings-field">
+              <span>小数位数</span>
+              <InputNumber
+                min={0}
+                max={6}
+                value={Number(setting("precision", 0))}
+                onChange={(value) => setSetting("precision", Number(value || 0))}
+                style={{ width: "100%" }}
+              />
+            </label>
+            <label className="approval-settings-field">
+              <span>单位</span>
+              <Input
+                value={String(setting("unit", ""))}
+                onChange={(event) => setSetting("unit", event.target.value)}
+                placeholder="如：个、台、箱"
+              />
+            </label>
+            <label className="approval-settings-field">
+              <span>最小值</span>
+              <InputNumber
+                value={setting("min", null) as number | null}
+                onChange={(value) => setSetting("min", value)}
+                placeholder="不限"
+                style={{ width: "100%" }}
+              />
+            </label>
+            <label className="approval-settings-field">
+              <span>最大值</span>
+              <InputNumber
+                value={setting("max", null) as number | null}
+                onChange={(value) => setSetting("max", value)}
+                placeholder="不限"
+                style={{ width: "100%" }}
+              />
+            </label>
+          </>
+        );
+      case "amount":
+        return (
+          <>
+            <label className="approval-settings-field">
+              <span>币种</span>
+              <Select
+                value={String(setting("currency", "CNY"))}
+                onChange={(value) => setSetting("currency", value)}
+                options={[
+                  { value: "CNY", label: "人民币 CNY" },
+                  { value: "USD", label: "美元 USD" },
+                  { value: "EUR", label: "欧元 EUR" },
+                  { value: "HKD", label: "港币 HKD" },
+                ]}
+              />
+            </label>
+            <div className="approval-settings-line">
+              <span>显示大写金额</span>
+              <Switch
+                checked={Boolean(setting("uppercase", false))}
+                onChange={(checked) => setSetting("uppercase", checked)}
+              />
+            </div>
+          </>
+        );
+      case "formula":
+        return (
+          <label className="approval-settings-field">
+            <span>计算公式</span>
+            <Input.TextArea
+              rows={2}
+              value={String(setting("expression", ""))}
+              onChange={(event) => setSetting("expression", event.target.value)}
+              placeholder="例如：金额 * 数量"
+            />
+          </label>
+        );
+      case "select":
+      case "multi_select":
+        return (
+          <>
+            <label className="approval-settings-field">
+              <span>选项（用顿号或换行分隔）</span>
+              <Input.TextArea
+                rows={3}
+                value={field.options.join("、")}
+                onChange={(event) =>
+                  updateField(index, {
+                    options: event.target.value
+                      .split(/[、,\n]/)
+                      .map((item) => item.trim())
+                      .filter(Boolean),
+                  })
+                }
+              />
+            </label>
+            <label className="approval-settings-field">
+              <span>排列方式</span>
+              <Radio.Group
+                value={String(setting("layout", "vertical"))}
+                onChange={(event) => setSetting("layout", event.target.value)}
+              >
+                <Radio value="vertical">纵向</Radio>
+                <Radio value="horizontal">横向</Radio>
+              </Radio.Group>
+            </label>
+            <div className="approval-settings-line">
+              <span>允许其他选项</span>
+              <Switch
+                checked={Boolean(setting("allow_other", false))}
+                onChange={(checked) => setSetting("allow_other", checked)}
+              />
+            </div>
+          </>
+        );
+      case "date":
+      case "date_range":
+        return (
+          <>
+            <label className="approval-settings-field">
+              <span>日期格式</span>
+              <Select
+                value={String(setting("format", "YYYY-MM-DD"))}
+                onChange={(value) => setSetting("format", value)}
+                options={[
+                  { value: "YYYY-MM-DD", label: "YYYY-MM-DD" },
+                  { value: "YYYY年MM月DD日", label: "YYYY年MM月DD日" },
+                ]}
+              />
+            </label>
+            <label className="approval-settings-field">
+              <span>可选范围</span>
+              <Select
+                value={String(setting("range", "all"))}
+                onChange={(value) => setSetting("range", value)}
+                options={[
+                  { value: "all", label: "不限" },
+                  { value: "future", label: "今天以后" },
+                  { value: "past", label: "今天以前" },
+                ]}
+              />
+            </label>
+          </>
+        );
+      case "attachment":
+      case "image":
+        return (
+          <>
+            <label className="approval-settings-field">
+              <span>最多上传数量</span>
+              <InputNumber
+                min={1}
+                max={50}
+                value={Number(setting("max_count", 9))}
+                onChange={(value) => setSetting("max_count", Number(value || 0))}
+                style={{ width: "100%" }}
+              />
+            </label>
+            <label className="approval-settings-field">
+              <span>文件类型</span>
+              <Input
+                value={String(setting("accept", field.type === "image" ? "image/*,video/*" : ""))}
+                onChange={(event) => setSetting("accept", event.target.value)}
+                placeholder={field.type === "image" ? "image/*,video/*" : ".pdf,.docx,.xlsx"}
+              />
+            </label>
+          </>
+        );
+      case "department":
+        return (
+          <>
+            <label className="approval-settings-field">
+              <span>可选数量</span>
+              <Radio.Group
+                value={Boolean(setting("multiple", false))}
+                onChange={(event) => setSetting("multiple", event.target.value)}
+              >
+                <Radio value={false}>可选一个部门</Radio>
+                <Radio value={true}>可选多个部门</Radio>
+              </Radio.Group>
+            </label>
+            <label className="approval-settings-field">
+              <span>展示设置</span>
+              <Radio.Group
+                value={String(setting("level", "leaf"))}
+                onChange={(event) => setSetting("level", event.target.value)}
+              >
+                <Radio value="leaf">只展示末级部门</Radio>
+                <Radio value="all">展示全部层级</Radio>
+              </Radio.Group>
+            </label>
+            <div className="approval-settings-line">
+              <span>默认值设置</span>
+              <Switch
+                checked={Boolean(setting("use_default", false))}
+                onChange={(checked) => setSetting("use_default", checked)}
+              />
+            </div>
+            {Boolean(setting("use_default", false)) && (
+              <label className="approval-settings-field">
+                <span>默认部门</span>
+                <Input
+                  value={String(setting("default_department", ""))}
+                  onChange={(event) =>
+                    setSetting("default_department", event.target.value)
+                  }
+                  placeholder="输入默认部门名称"
+                />
+              </label>
+            )}
+          </>
+        );
+      case "contact":
+        return (
+          <>
+            <label className="approval-settings-field">
+              <span>可选数量</span>
+              <Radio.Group
+                value={Boolean(setting("multiple", false))}
+                onChange={(event) => setSetting("multiple", event.target.value)}
+              >
+                <Radio value={false}>可选一个联系人</Radio>
+                <Radio value={true}>可选多个联系人</Radio>
+              </Radio.Group>
+            </label>
+            <label className="approval-settings-field">
+              <span>展示字段</span>
+              <Select
+                mode="multiple"
+                value={(setting("fields", ["name", "phone"]) as string[])}
+                onChange={(value) => setSetting("fields", value)}
+                options={[
+                  { value: "name", label: "姓名" },
+                  { value: "phone", label: "手机号" },
+                  { value: "email", label: "邮箱" },
+                ]}
+              />
+            </label>
+          </>
+        );
+      case "related_approval":
+        return (
+          <label className="approval-settings-field">
+            <span>关联审批编码</span>
+            <Input
+              value={String(setting("approval_code", ""))}
+              onChange={(event) => setSetting("approval_code", event.target.value)}
+              placeholder="输入需要关联的审批编码"
+            />
+          </label>
+        );
+      case "address":
+        return (
+          <label className="approval-settings-field">
+            <span>地址级别</span>
+            <Select
+              value={String(setting("level", "detail"))}
+              onChange={(value) => setSetting("level", value)}
+              options={[
+                { value: "city", label: "省市区" },
+                { value: "detail", label: "省市区 + 详细地址" },
+              ]}
+            />
+          </label>
+        );
+      case "location":
+        return (
+          <label className="approval-settings-field">
+            <span>定位精度</span>
+            <Select
+              value={String(setting("precision", "normal"))}
+              onChange={(value) => setSetting("precision", value)}
+              options={[
+                { value: "normal", label: "标准定位" },
+                { value: "high", label: "高精度定位" },
+              ]}
+            />
+          </label>
+        );
+      case "bank_account":
+        return (
+          <div className="approval-settings-line">
+            <span>开户支行必填</span>
+            <Switch
+              checked={Boolean(setting("require_branch", true))}
+              onChange={(checked) => setSetting("require_branch", checked)}
+            />
+          </div>
+        );
+      case "phone":
+        return (
+          <label className="approval-settings-field">
+            <span>电话格式</span>
+            <Select
+              value={String(setting("format", "mobile"))}
+              onChange={(value) => setSetting("format", value)}
+              options={[
+                { value: "mobile", label: "手机号" },
+                { value: "landline", label: "固定电话" },
+                { value: "any", label: "不限" },
+              ]}
+            />
+          </label>
+        );
+      case "serial_number":
+        return (
+          <>
+            <label className="approval-settings-field">
+              <span>编号前缀</span>
+              <Input
+                value={String(setting("prefix", ""))}
+                onChange={(event) => setSetting("prefix", event.target.value)}
+                placeholder="如：CG"
+              />
+            </label>
+            <label className="approval-settings-field">
+              <span>流水位数</span>
+              <InputNumber
+                min={3}
+                max={12}
+                value={Number(setting("digits", 4))}
+                onChange={(value) => setSetting("digits", Number(value || 0))}
+                style={{ width: "100%" }}
+              />
+            </label>
+            <div className="approval-settings-line">
+              <span>包含日期</span>
+              <Switch
+                checked={Boolean(setting("include_date", true))}
+                onChange={(checked) => setSetting("include_date", checked)}
+              />
+            </div>
+          </>
+        );
+      case "table":
+        return (
+          <>
+            <label className="approval-settings-field">
+              <span>列名（用顿号或换行分隔）</span>
+              <Input.TextArea
+                rows={3}
+                value={String(setting("columns", "名称、数量、金额"))}
+                onChange={(event) => setSetting("columns", event.target.value)}
+              />
+            </label>
+            <div className="approval-settings-line">
+              <span>允许新增行</span>
+              <Switch
+                checked={Boolean(setting("allow_add", true))}
+                onChange={(checked) => setSetting("allow_add", checked)}
+              />
+            </div>
+          </>
+        );
+      case "bitable":
+        return (
+          <label className="approval-settings-field">
+            <span>多维表格链接</span>
+            <Input
+              value={String(setting("link", ""))}
+              onChange={(event) => setSetting("link", event.target.value)}
+              placeholder="粘贴飞书链接"
+            />
+          </label>
+        );
+      default:
+        return null;
+    }
+  };
+
+  const renderBaseSettings = (field: ApprovalFormField, index: number) => (
+    <div className="approval-settings-stack">
+      <label className="approval-settings-field">
+        <span>
+          标题 <em>*</em>
+        </span>
+        <Input
+          value={field.label}
+          onChange={(event) => updateField(index, { label: event.target.value })}
+          maxLength={120}
+        />
+      </label>
+      {field.type !== "description" && (
+        <label className="approval-settings-field">
+          <span>默认提示</span>
+          <Input
+            value={field.placeholder}
+            onChange={(event) =>
+              updateField(index, { placeholder: event.target.value })
+            }
+            maxLength={200}
+          />
+        </label>
+      )}
+      {field.type === "description" && (
+        <label className="approval-settings-field">
+          <span>说明内容</span>
+          <Input.TextArea
+            rows={3}
+            value={field.placeholder}
+            onChange={(event) =>
+              updateField(index, { placeholder: event.target.value })
+            }
+          />
+        </label>
+      )}
+      {DEFAULT_VALUE_TYPES.includes(field.type) && (
+        <label className="approval-settings-field">
+          <span>默认值</span>
+          <Input
+            value={field.default_value || ""}
+            onChange={(event) =>
+              updateField(index, { default_value: event.target.value })
+            }
+            placeholder="选填"
+          />
+        </label>
+      )}
+      {renderTypeSettings(field, index)}
+      <div className="approval-settings-section-title">其他可选</div>
+      <div className="approval-settings-line">
+        <span>打印</span>
+        <Switch
+          checked={Boolean(field.settings?.print ?? true)}
+          onChange={(checked) =>
+            updateField(index, {
+              settings: { ...(field.settings || {}), print: checked },
+            })
+          }
+        />
+      </div>
+      {!["description", "formula", "serial_number"].includes(field.type) && (
+        <div className="approval-settings-line">
+          <span>必填</span>
+          <Switch
+            checked={field.required}
+            onChange={(checked) => updateField(index, { required: checked })}
+          />
+        </div>
+      )}
+    </div>
+  );
+
+  const renderVisibilitySettings = (field: ApprovalFormField, index: number) => {
+    const visibility: ApprovalVisibility = field.visibility || {
+      action: "show",
+      field_key: "",
+      operator: "eq",
+      value: "",
+    };
+    const otherFields = form.form_schema.filter(
+      (item) => item.key !== field.key && item.type !== "description",
+    );
+    const updateVisibility = (patch: Partial<ApprovalVisibility>) =>
+      updateField(index, { visibility: { ...visibility, ...patch } });
+
+    return (
+      <div className="approval-settings-stack">
+        <p className="approval-visibility-note">
+          设置该控件的显示或隐藏条件。条件未满足时，发起审批将不展示该控件。
+        </p>
+        <label className="approval-settings-field">
+          <span>执行动作</span>
+          <Radio.Group
+            value={visibility.action}
+            onChange={(event) =>
+              updateVisibility({ action: event.target.value })
+            }
+          >
+            <Radio value="show">满足条件时显示</Radio>
+            <Radio value="hide">满足条件时隐藏</Radio>
+          </Radio.Group>
+        </label>
+        <label className="approval-settings-field">
+          <span>条件字段</span>
+          <Select
+            allowClear
+            value={visibility.field_key || undefined}
+            placeholder="请选择字段"
+            options={otherFields.map((item) => ({
+              value: item.key,
+              label: item.label,
+            }))}
+            onChange={(value) =>
+              updateField(index, {
+                visibility: value
+                  ? { ...visibility, field_key: value }
+                  : null,
+              })
+            }
+          />
+        </label>
+        <label className="approval-settings-field">
+          <span>判断条件</span>
+          <Select
+            value={visibility.operator}
+            options={VISIBILITY_OPERATORS}
+            onChange={(value) =>
+              updateVisibility({ operator: value as ApprovalVisibility["operator"] })
+            }
+          />
+        </label>
+        {!["empty", "not_empty"].includes(visibility.operator) && (
+          <label className="approval-settings-field">
+            <span>条件值</span>
+            <Input
+              value={visibility.value}
+              onChange={(event) =>
+                updateVisibility({ value: event.target.value })
+              }
+              placeholder="请输入用于判断的值"
+            />
+          </label>
+        )}
+        {field.visibility?.field_key && (
+          <Button
+            danger
+            size="small"
+            onClick={() => updateField(index, { visibility: null })}
+          >
+            清除条件
+          </Button>
+        )}
+        {!otherFields.length && (
+          <div className="approval-settings-empty">
+            暂无其他控件可作为条件字段
+          </div>
+        )}
+      </div>
+    );
   };
 
   const filtered = items.filter((item) => {
@@ -350,6 +1062,68 @@ export function ApprovalCatalogPage() {
       .filter((flow) => flow.catalog_id)
       .map((flow) => [flow.catalog_id as number, flow]),
   );
+
+  const memberNameById = new Map<number, string>();
+  const collectMembers = (nodes: ApprovalDepartmentNode[]) => {
+    nodes.forEach((node) => {
+      node.members.forEach((member) =>
+        memberNameById.set(member.id, member.display_name),
+      );
+      collectMembers(node.children);
+    });
+  };
+  collectMembers(departmentTree);
+
+  const submitterDisplay = (settings: ApprovalSettings) => {
+    if (settings.submitter_scope === "all") {
+      return { short: "全员", full: "全员" };
+    }
+    if (settings.submitter_scope === "none") {
+      return { short: "均不可提交", full: "均不可提交" };
+    }
+    const departments = settings.submitter_departments.map(
+      (path) => path.split("/").filter(Boolean).slice(-1)[0] || path,
+    );
+    const users = settings.submitter_user_ids.map(
+      (id) => memberNameById.get(id) || `用户 ${id}`,
+    );
+    const names = [...departments, ...users];
+    if (!names.length) {
+      return { short: "未配置", full: "未配置可提交人员" };
+    }
+    const short =
+      names.length <= 2
+        ? names.join("、")
+        : `${names.slice(0, 2).join("、")} 等 ${names.length} 项`;
+    return { short, full: names.join("、") };
+  };
+
+  const submitterCheckedKeys = [
+    ...form.settings.submitter_departments.map((path) => `dept:${path}`),
+    ...form.settings.submitter_user_ids.map((id) => `user:${id}`),
+  ];
+
+  const handleSubmitterCheck = (checked: unknown) => {
+    const keys: string[] = Array.isArray(checked)
+      ? (checked as string[])
+      : ((checked as { checked?: string[] })?.checked || []);
+    const departments = keys
+      .filter((key) => key.startsWith("dept:"))
+      .map((key) => key.slice(5))
+      .filter((path) => path && path !== "__unassigned__");
+    const userIds = keys
+      .filter((key) => key.startsWith("user:"))
+      .map((key) => Number(key.slice(5)))
+      .filter((id) => Number.isFinite(id) && id > 0);
+    setForm((current) => ({
+      ...current,
+      settings: {
+        ...current.settings,
+        submitter_departments: departments,
+        submitter_user_ids: userIds,
+      },
+    }));
+  };
 
   const columns: ColumnsType<ApprovalCatalogItem> = [
     {
@@ -387,6 +1161,23 @@ export function ApprovalCatalogPage() {
             {flow.status === "active" ? "已发布" : "草稿"}
             {flow.current_version ? ` · ${flow.current_version}` : ""}
           </Tag>
+        );
+      },
+    },
+    {
+      title: "可见人员",
+      key: "submitters",
+      width: 190,
+      render: (_, item) => {
+        const display = submitterDisplay(
+          normalizeApprovalSettings(item.settings),
+        );
+        return (
+          <Tooltip title={display.full}>
+            <span className="approval-submitter-summary-cell">
+              {display.short}
+            </span>
+          </Tooltip>
         );
       },
     },
@@ -532,7 +1323,7 @@ export function ApprovalCatalogPage() {
         open={open}
         title={editing ? "编辑审批" : "新增审批"}
         onCancel={() => setOpen(false)}
-        width={1180}
+        width={1240}
         footer={
           <div className="approval-editor-footer">
             <Button onClick={() => setPreviewOpen(true)}>预览</Button>
@@ -599,6 +1390,70 @@ export function ApprovalCatalogPage() {
                       maxLength={500}
                     />
                   </label>
+                  <div className="approval-submitter-scope">
+                    <label>
+                      谁可以提交该审批
+                      <Select
+                        value={form.settings.submitter_scope}
+                        onChange={(value) =>
+                          setForm((current) => ({
+                            ...current,
+                            settings: {
+                              ...current.settings,
+                              submitter_scope:
+                                value as ApprovalSettings["submitter_scope"],
+                            },
+                          }))
+                        }
+                        options={[
+                          { label: "全员", value: "all" },
+                          { label: "指定人员", value: "custom" },
+                          { label: "均不可提交", value: "none" },
+                        ]}
+                      />
+                    </label>
+                    {form.settings.submitter_scope === "custom" && (
+                      <div className="approval-submitter-tree">
+                        <Input.Search
+                          allowClear
+                          value={departmentSearch}
+                          onChange={(event) =>
+                            setDepartmentSearch(event.target.value)
+                          }
+                          placeholder="搜索部门或成员姓名"
+                        />
+                        <div className="approval-submitter-tree-body">
+                          {departmentLoading ? (
+                            <div className="approval-submitter-empty">
+                              部门加载中…
+                            </div>
+                          ) : departmentTree.length ? (
+                            <Tree
+                              checkable
+                              blockNode
+                              showLine
+                              treeData={departmentNodesToTree(
+                                filterDepartmentTree(
+                                  departmentTree,
+                                  departmentSearch,
+                                ),
+                              )}
+                              checkedKeys={submitterCheckedKeys}
+                              onCheck={handleSubmitterCheck}
+                            />
+                          ) : (
+                            <div className="approval-submitter-empty">
+                              暂无部门数据，请先同步人员权限
+                            </div>
+                          )}
+                        </div>
+                        <div className="approval-submitter-selected">
+                          已选 {form.settings.submitter_departments.length} 个部门、
+                          {form.settings.submitter_user_ids.length} 名人员
+                        </div>
+                      </div>
+                    )}
+                  </div>
                   <label>
                     排序
                     <InputNumber
@@ -642,28 +1497,54 @@ export function ApprovalCatalogPage() {
                 ) : (
                 <div className="approval-form-designer">
                   <aside className="approval-field-palette">
-                    <span className="panel-eyebrow">FIELD TYPES</span>
+                    <span className="panel-eyebrow">CONTROLS</span>
                     <h4>控件</h4>
-                    {FIELD_TYPES.map((item) => (
-                      <button
-                        type="button"
-                        key={item.type}
-                        onClick={() => addField(item.type)}
-                      >
-                        {item.label}
-                      </button>
+                    {APPROVAL_FIELD_GROUPS.map((group) => (
+                      <div className="approval-field-group" key={group.name}>
+                        <span className="approval-field-group-title">
+                          {group.name}
+                        </span>
+                        <div className="approval-field-group-items">
+                          {group.items.map((item) => (
+                            <button
+                              type="button"
+                              key={item.type}
+                              onClick={() => addField(item.type)}
+                            >
+                              {item.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     ))}
                   </aside>
                   <div className="approval-field-canvas">
                     <div className="approval-field-canvas-head">
                       <strong>{form.name || "未命名审批"}</strong>
-                      <span>{form.form_schema.length} 个字段</span>
+                      <span>{form.form_schema.length} 个控件</span>
                     </div>
                     {form.form_schema.length ? (
                       form.form_schema.map((field, index) => (
                         <div className="approval-field-card" key={field.key}>
                           <div className="approval-field-card-head">
-                            <span>字段 {index + 1}</span>
+                            <div className="approval-field-card-title">
+                              <span>控件 {index + 1}</span>
+                              <Select
+                                size="small"
+                                value={field.type}
+                                onChange={(value) =>
+                                  changeFieldType(
+                                    index,
+                                    value as ApprovalFieldType,
+                                  )
+                                }
+                                options={APPROVAL_FIELD_TYPES.map((item) => ({
+                                  label: item.label,
+                                  value: item.type,
+                                }))}
+                                style={{ width: 150 }}
+                              />
+                            </div>
                             <div>
                               <Button
                                 type="text"
@@ -676,7 +1557,9 @@ export function ApprovalCatalogPage() {
                                 type="text"
                                 size="small"
                                 icon={<ArrowDownOutlined />}
-                                disabled={index === form.form_schema.length - 1}
+                                disabled={
+                                  index === form.form_schema.length - 1
+                                }
                                 onClick={() => moveField(index, 1)}
                               />
                               <Button
@@ -688,72 +1571,22 @@ export function ApprovalCatalogPage() {
                               />
                             </div>
                           </div>
-                          <div className="approval-field-grid">
-                            <label>
-                              字段名称
-                              <Input
-                                value={field.label}
-                                onChange={(event) =>
-                                  updateField(index, {
-                                    label: event.target.value,
-                                  })
-                                }
-                              />
-                            </label>
-                            <label>
-                              控件类型
-                              <Select
-                                value={field.type}
-                                onChange={(value) =>
-                                  updateField(index, {
-                                    type: value as ApprovalFieldType,
-                                  })
-                                }
-                                options={FIELD_TYPES.map((item) => ({
-                                  label: item.label,
-                                  value: item.type,
-                                }))}
-                              />
-                            </label>
-                            <label>
-                              占位提示
-                              <Input
-                                value={field.placeholder}
-                                onChange={(event) =>
-                                  updateField(index, {
-                                    placeholder: event.target.value,
-                                  })
-                                }
-                              />
-                            </label>
-                            <label className="approval-field-required">
-                              必填
-                              <Switch
-                                checked={field.required}
-                                onChange={(checked) =>
-                                  updateField(index, { required: checked })
-                                }
-                              />
-                            </label>
-                          </div>
-                          {(field.type === "select" ||
-                            field.type === "multi_select") && (
-                            <label className="approval-field-options">
-                              选项（用顿号或换行分隔）
-                              <Input.TextArea
-                                rows={2}
-                                value={field.options.join("、")}
-                                onChange={(event) =>
-                                  updateField(index, {
-                                    options: event.target.value
-                                      .split(/[、,\n]/)
-                                      .map((item) => item.trim())
-                                      .filter(Boolean),
-                                  })
-                                }
-                              />
-                            </label>
-                          )}
+                          <Tabs
+                            size="small"
+                            defaultActiveKey="base"
+                            items={[
+                              {
+                                key: "base",
+                                label: "基础设置",
+                                children: renderBaseSettings(field, index),
+                              },
+                              {
+                                key: "visibility",
+                                label: "显隐设置",
+                                children: renderVisibilitySettings(field, index),
+                              },
+                            ]}
+                          />
                         </div>
                       ))
                     ) : (
@@ -829,25 +1662,6 @@ export function ApprovalCatalogPage() {
               label: "更多设置",
               children: (
                 <div className="approval-editor-settings">
-                  <label>
-                    可提交范围
-                    <Select
-                      value={form.settings.submitter_scope}
-                      onChange={(value) =>
-                        setForm((current) => ({
-                          ...current,
-                          settings: {
-                            ...current.settings,
-                            submitter_scope: value,
-                          },
-                        }))
-                      }
-                      options={[
-                        { label: "全员可提交", value: "all" },
-                        { label: "按审批权限申请", value: "permission" },
-                      ]}
-                    />
-                  </label>
                   <label className="approval-catalog-switch">
                     允许撤回
                     <Switch
