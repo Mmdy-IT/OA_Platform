@@ -99,7 +99,7 @@ def require_approval_flow_access(
     if user.get("role") == "admin":
         return user
     granted = set(user.get("permissions") or [])
-    if granted.intersection({"approval_flows", "templates"}):
+    if granted.intersection({"approval_flows", "templates", "approvals_catalog"}):
         return user
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
@@ -1677,7 +1677,10 @@ def list_approval_catalog(
     scope: str = "active",
     user: dict = Depends(get_current_user),
 ):
-    if scope == "all" and user.get("role") != "admin":
+    can_manage = user.get("role") == "admin" or "approvals_catalog" in set(
+        user.get("permissions") or []
+    )
+    if scope == "all" and not can_manage:
         raise HTTPException(status_code=403, detail="仅管理员可查看全部审批目录")
     with db_cursor() as conn:
         where = "" if scope == "all" else "WHERE status = 'active'"
@@ -1697,7 +1700,7 @@ def list_approval_catalog(
 
 @app.get("/api/approval-catalog/departments")
 def list_approval_catalog_departments(
-    _user: dict = Depends(require_roles("admin")),
+    _user: dict = Depends(require_permission("approvals_catalog")),
 ):
     try:
         return {"items": user_permissions.department_tree()}
@@ -1770,7 +1773,7 @@ def approval_launch_data(user: dict = Depends(get_current_user)):
 @app.post("/api/approval-catalog", status_code=status.HTTP_201_CREATED)
 def create_approval_catalog(
     payload: ApprovalCatalogPayload,
-    user: dict = Depends(require_roles("admin")),
+    user: dict = Depends(require_permission("approvals_catalog")),
 ):
     now = utcnow()
     payload_data = payload.model_dump()
@@ -1803,7 +1806,9 @@ def create_approval_catalog(
 
 
 @app.get("/api/approval-groups")
-def list_approval_groups(_user: dict = Depends(require_roles("admin"))):
+def list_approval_groups(
+    _user: dict = Depends(require_permission("approvals_catalog")),
+):
     with db_cursor() as conn:
         rows = conn.execute(
             """
@@ -1830,7 +1835,7 @@ def list_approval_groups(_user: dict = Depends(require_roles("admin"))):
 @app.post("/api/approval-groups", status_code=status.HTTP_201_CREATED)
 def create_approval_group(
     payload: ApprovalGroupPayload,
-    _user: dict = Depends(require_roles("admin")),
+    _user: dict = Depends(require_permission("approvals_catalog")),
 ):
     with db_cursor(commit=True) as conn:
         exists = conn.execute(
@@ -1855,7 +1860,7 @@ def create_approval_group(
 @app.put("/api/approval-groups/order")
 def reorder_approval_groups(
     payload: ApprovalOrderPayload,
-    _user: dict = Depends(require_roles("admin")),
+    _user: dict = Depends(require_permission("approvals_catalog")),
 ):
     now = utcnow()
     with db_cursor(commit=True) as conn:
@@ -1871,7 +1876,7 @@ def reorder_approval_groups(
 def update_approval_group(
     group_id: int,
     payload: ApprovalGroupPayload,
-    _user: dict = Depends(require_roles("admin")),
+    _user: dict = Depends(require_permission("approvals_catalog")),
 ):
     with db_cursor(commit=True) as conn:
         current = conn.execute(
@@ -1898,7 +1903,9 @@ def update_approval_group(
 
 
 @app.get("/api/approval-handover/users")
-def approval_handover_users(_user: dict = Depends(require_roles("admin"))):
+def approval_handover_users(
+    _user: dict = Depends(require_permission("approvals_handover")),
+):
     try:
         users = user_permissions.list_approval_flow_users()
     except user_permissions.UserPermissionError:
@@ -1924,7 +1931,7 @@ def approval_handover_users(_user: dict = Depends(require_roles("admin"))):
 def approval_handover_summary(
     target_user_id: int,
     approval_names: str = "",
-    _user: dict = Depends(require_roles("admin")),
+    _user: dict = Depends(require_permission("approvals_handover")),
 ):
     selected = {
         item.strip() for item in approval_names.split(",") if item.strip()
@@ -2010,7 +2017,7 @@ def _replace_user_in_definition(
 @app.post("/api/approval-handover", status_code=status.HTTP_201_CREATED)
 def create_approval_handover(
     payload: ApprovalHandoverPayload,
-    user: dict = Depends(require_roles("admin")),
+    user: dict = Depends(require_permission("approvals_handover")),
 ):
     if payload.source_user_id == payload.target_user_id:
         raise HTTPException(status_code=422, detail="被交接人和交接人不能相同")
@@ -2174,7 +2181,7 @@ def create_approval_handover(
 
 @app.get("/api/approval-handover/history")
 def list_approval_handover_history(
-    _user: dict = Depends(require_roles("admin")),
+    _user: dict = Depends(require_permission("approvals_handover")),
 ):
     with db_cursor() as conn:
         rows = conn.execute(
@@ -2208,7 +2215,7 @@ def list_approval_handover_history(
 @app.delete("/api/approval-groups/{group_id}")
 def delete_approval_group(
     group_id: int,
-    _user: dict = Depends(require_roles("admin")),
+    _user: dict = Depends(require_permission("approvals_catalog")),
 ):
     with db_cursor(commit=True) as conn:
         row = conn.execute(
@@ -2229,7 +2236,7 @@ def delete_approval_group(
 @app.put("/api/approval-catalog/order")
 def reorder_approval_catalog(
     payload: ApprovalOrderPayload,
-    _user: dict = Depends(require_roles("admin")),
+    _user: dict = Depends(require_permission("approvals_catalog")),
 ):
     now = utcnow()
     with db_cursor(commit=True) as conn:
@@ -2244,7 +2251,7 @@ def reorder_approval_catalog(
 @app.post("/api/approval-catalog/{item_id}/copy", status_code=status.HTTP_201_CREATED)
 def copy_approval_catalog(
     item_id: int,
-    _user: dict = Depends(require_roles("admin")),
+    _user: dict = Depends(require_permission("approvals_catalog")),
 ):
     now = utcnow()
     with db_cursor(commit=True) as conn:
@@ -2294,7 +2301,7 @@ def copy_approval_catalog(
 def update_approval_catalog(
     item_id: int,
     payload: ApprovalCatalogPayload,
-    _user: dict = Depends(require_roles("admin")),
+    _user: dict = Depends(require_permission("approvals_catalog")),
 ):
     payload_data = payload.model_dump()
     with db_cursor(commit=True) as conn:
@@ -2332,7 +2339,7 @@ def update_approval_catalog(
 @app.delete("/api/approval-catalog/{item_id}")
 def delete_approval_catalog(
     item_id: int,
-    _user: dict = Depends(require_roles("admin")),
+    _user: dict = Depends(require_permission("approvals_catalog")),
 ):
     with db_cursor(commit=True) as conn:
         existing = conn.execute(

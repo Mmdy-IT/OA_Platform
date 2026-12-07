@@ -124,14 +124,14 @@ DEFAULT_MODULES: list[dict[str, Any]] = [
     {
         "module_key": "reviews",
         "parent_key": "contract-management",
-        "label": "合同审核",
+        "label": "合同审核（内部）",
         "group_name": "合同管理",
         "kind": "page",
-        "description": "查看全部合同并执行法务审核、驳回与留痕。",
+        "description": "合同详情、审核与 PDF 下载的内部权限，不在功能权限中单独展示。",
         "menu_path": "",
         "icon": "AuditOutlined",
         "sort_order": 40,
-        "configurable": 1,
+        "configurable": 0,
         "admin_only": 0,
         "visible_scope": "permission",
         "permission_key": "reviews",
@@ -165,10 +165,10 @@ DEFAULT_MODULES: list[dict[str, Any]] = [
         "menu_path": "/bundle-rules",
         "icon": "LinkOutlined",
         "sort_order": 60,
-        "configurable": 0,
+        "configurable": 1,
         "admin_only": 0,
         "visible_scope": "permission",
-        "permission_key": "templates",
+        "permission_key": "bundle_rules",
         "default_roles": ["admin", "legal"],
         "status": "enabled",
     },
@@ -267,9 +267,9 @@ DEFAULT_MODULES: list[dict[str, Any]] = [
         "menu_path": "/approvals/catalog",
         "icon": "CheckSquareOutlined",
         "sort_order": 50,
-        "configurable": 0,
-        "admin_only": 1,
-        "visible_scope": "admin",
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
         "permission_key": "approvals_catalog",
         "default_roles": ["admin"],
         "status": "enabled",
@@ -284,9 +284,9 @@ DEFAULT_MODULES: list[dict[str, Any]] = [
         "menu_path": "/approvals/handover",
         "icon": "SwapOutlined",
         "sort_order": 60,
-        "configurable": 0,
-        "admin_only": 1,
-        "visible_scope": "admin",
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
         "permission_key": "approvals_handover",
         "default_roles": ["admin"],
         "status": "enabled",
@@ -372,7 +372,7 @@ V2_MODULE_KEYS = frozenset(
     }
 )
 
-INTERNAL_PERMISSION_KEYS = frozenset({"dashboard", "contracts"})
+INTERNAL_PERMISSION_KEYS = frozenset({"dashboard", "contracts", "reviews"})
 
 ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
     "admin": (
@@ -516,6 +516,34 @@ def _ensure_permission_module_table(cursor) -> None:
                `description` = '合同创建、查看、提交和下载的内部权限，不在功能权限中单独展示。',
                `configurable` = 0
          WHERE `module_key` = 'contracts' AND `configurable` = 1
+        """
+    )
+    cursor.execute(
+        f"""
+        UPDATE {table}
+           SET `label` = '合同审核（内部）',
+               `description` = '合同详情、审核与 PDF 下载的内部权限，不在功能权限中单独展示。',
+               `configurable` = 0
+         WHERE `module_key` = 'reviews' AND `configurable` = 1
+        """
+    )
+    cursor.execute(
+        f"""
+        UPDATE {table}
+           SET `configurable` = 1,
+               `admin_only` = 0,
+               `visible_scope` = 'permission',
+               `permission_key` = 'bundle_rules'
+         WHERE `module_key` = 'bundle_rules'
+        """
+    )
+    cursor.execute(
+        f"""
+        UPDATE {table}
+           SET `configurable` = 1,
+               `admin_only` = 0,
+               `visible_scope` = 'permission'
+         WHERE `module_key` IN ('approvals_catalog', 'approvals_handover')
         """
     )
     if total:
@@ -1099,6 +1127,62 @@ def _migrate_module_permissions(cursor) -> None:
         return
 
 
+def _migrate_contract_approval_permissions(cursor) -> None:
+    table = _full_table()
+    try:
+        cursor.execute(
+            "SELECT value FROM oa_app_settings "
+            "WHERE setting_key = 'permission_contract_approval_v1'"
+        )
+        seeded = cursor.fetchone()
+        if seeded and str(seeded.get("value")) == "1":
+            return
+
+        cursor.execute(
+            f"SELECT `union_id`, `role`, `permissions_json` FROM {table}"
+        )
+        rows = cursor.fetchall()
+        order = module_order_map()
+        for row in rows:
+            existing = set(
+                _parse_permission_keys(row.get("permissions_json")) or ()
+            )
+            changed = False
+            if "templates" in existing and "bundle_rules" not in existing:
+                existing.add("bundle_rules")
+                changed = True
+            if str(row.get("role") or "") == "admin":
+                for key in ("approvals_catalog", "approvals_handover"):
+                    if key not in existing:
+                        existing.add(key)
+                        changed = True
+            if not changed:
+                continue
+            normalized = tuple(
+                sorted(existing, key=lambda key: order.get(key, 9999))
+            )
+            cursor.execute(
+                f"UPDATE {table} SET `permissions_json` = %s "
+                "WHERE `union_id` = %s",
+                (
+                    json.dumps(normalized, ensure_ascii=False),
+                    row["union_id"],
+                ),
+            )
+        cursor.execute(
+            """
+            INSERT INTO oa_app_settings (setting_key, value, updated_at)
+            VALUES ('permission_contract_approval_v1', '1', %s)
+            ON DUPLICATE KEY UPDATE
+                value = '1',
+                updated_at = VALUES(updated_at)
+            """,
+            (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),),
+        )
+    except pymysql.MySQLError:
+        return
+
+
 def _ensure_table(cursor) -> None:
     global _TABLE_READY
     if _TABLE_READY:
@@ -1144,6 +1228,7 @@ def _ensure_table(cursor) -> None:
     _drop_legacy_department_column(cursor)
     _migrate_legacy_permission_table(cursor)
     _migrate_module_permissions(cursor)
+    _migrate_contract_approval_permissions(cursor)
     _TABLE_READY = True
 
 
@@ -1778,14 +1863,6 @@ def update_user_permission(
     permissions: list[str],
     union_id: str = "",
 ) -> dict:
-    order = module_order_map()
-    normalized = tuple(
-        sorted(
-            set(_normalize_permission_keys(permissions))
-            | set(INTERNAL_PERMISSION_KEYS),
-            key=lambda key: order.get(key, 9999),
-        )
-    )
     current_key = (current_union_id or "").strip()
     if not current_key or len(current_key) > 64:
         raise UserPermissionValidationError("飞书 union_id 不正确")
@@ -1801,6 +1878,21 @@ def update_user_permission(
             existing = _select_record(cursor, current_key)
             if not existing:
                 raise UserPermissionNotFound("人员权限记录不存在")
+            existing_keys = set(
+                _parse_permission_keys(existing.get("permissions_json")) or ()
+            )
+            preserved_internal = existing_keys & (
+                INTERNAL_PERMISSION_KEYS - {"dashboard"}
+            )
+            order = module_order_map()
+            normalized = tuple(
+                sorted(
+                    set(_normalize_permission_keys(permissions))
+                    | preserved_internal
+                    | {"dashboard"},
+                    key=lambda key: order.get(key, 9999),
+                )
+            )
             try:
                 cursor.execute(
                     f"""

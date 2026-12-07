@@ -6,6 +6,7 @@ export type PermissionKey =
   | "parties"
   | "reviews"
   | "templates"
+  | "bundle_rules"
   | "approval_flows"
   | "approvals_launch"
   | "approvals_center"

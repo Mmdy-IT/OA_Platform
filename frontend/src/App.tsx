@@ -213,17 +213,17 @@ export default function App() {
                 <Route
                   path="/approvals/handover"
                   element={
-                    <RequireRole roles={["admin"]}>
+                    <RequirePermission permissions={["approvals_handover"]}>
                       <ApprovalHandoverPage />
-                    </RequireRole>
+                    </RequirePermission>
                   }
                 />
                 <Route
                   path="/approvals/catalog"
                   element={
-                    <RequireRole roles={["admin"]}>
+                    <RequirePermission permissions={["approvals_catalog"]}>
                       <ApprovalCatalogPage />
-                    </RequireRole>
+                    </RequirePermission>
                   }
                 />
                 <Route
@@ -305,7 +305,7 @@ export default function App() {
                 <Route
                   path="/bundle-rules"
                   element={
-                    <RequirePermission permissions={["templates"]}>
+                    <RequirePermission permissions={["bundle_rules"]}>
                       <BundleRulesPage />
                     </RequirePermission>
                   }
@@ -382,17 +382,17 @@ export default function App() {
                   <Route
                     path="/approvals/catalog"
                     element={
-                      <RequireRole roles={["admin"]}>
+                      <RequirePermission permissions={["approvals_catalog"]}>
                         <MobileApprovalCatalogPage />
-                      </RequireRole>
+                      </RequirePermission>
                     }
                   />
                   <Route
                     path="/approvals/handover"
                     element={
-                      <RequireRole roles={["admin"]}>
+                      <RequirePermission permissions={["approvals_handover"]}>
                         <MobileApprovalHandoverPage />
-                      </RequireRole>
+                      </RequirePermission>
                     }
                   />
                   <Route
@@ -422,7 +422,7 @@ export default function App() {
                   <Route
                     path="/bundle-rules"
                     element={
-                      <RequirePermission permissions={["templates"]}>
+                      <RequirePermission permissions={["bundle_rules"]}>
                         <MobileBundleRulesPage />
                       </RequirePermission>
                     }

@@ -134,6 +134,7 @@ def test_login_returns_module_permissions(client, login_as):
         "parties",
         "reviews",
         "templates",
+        "bundle_rules",
         "approval_flows",
         "approvals_launch",
         "approvals_center",
@@ -438,12 +439,14 @@ def test_permission_management_endpoints(client, login_as, monkeypatch):
     assert [item["key"] for item in payload["modules"]] == [
         "party_a",
         "parties",
-        "reviews",
         "templates",
+        "bundle_rules",
         "approval_flows",
         "approvals_launch",
         "approvals_center",
         "approvals_data",
+        "approvals_catalog",
+        "approvals_handover",
         "procurement",
     ]
 
