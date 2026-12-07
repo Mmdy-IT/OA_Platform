@@ -448,8 +448,18 @@ def _identifier(value: str, label: str) -> str:
 
 def _full_table() -> str:
     database = get_database_name()
-    table = get_table_name("user_permission", "OA_USER_PERMISSION_TABLE", "oa_user_permission")
-    return f"{_identifier(database, '人员权限数据库')}.{_identifier(table, '人员权限数据表')}"
+    table = get_table_name("users", "OA_USERS_TABLE", "oa_users")
+    return f"{_identifier(database, '人员数据库')}.{_identifier(table, '人员数据表')}"
+
+
+def _legacy_permission_table() -> str:
+    database = get_database_name()
+    table = get_table_name(
+        "user_permission",
+        "OA_USER_PERMISSION_TABLE",
+        "oa_user_permission",
+    )
+    return f"{_identifier(database, '旧人员权限数据库')}.{_identifier(table, '旧人员权限数据表')}"
 
 
 def _employee_table() -> str:
@@ -994,47 +1004,6 @@ def _backfill_department_levels(cursor) -> None:
     _DEPARTMENT_READY = True
 
 
-def _drop_legacy_department_column(cursor) -> None:
-    table = _full_table()
-    cursor.execute(f"SHOW COLUMNS FROM {table}")
-    columns = {str(row.get("Field") or "") for row in cursor.fetchall()}
-    if "department" not in columns:
-        return
-
-    cursor.execute(
-        f"""
-        SELECT `id`, `department`
-          FROM {table}
-         WHERE `department` IS NOT NULL
-           AND `department` <> ''
-           AND `dept_level1` = ''
-           AND `dept_level2` = ''
-           AND `dept_level3` = ''
-           AND `dept_level4` = ''
-        """
-    )
-    rows = list(cursor.fetchall())
-    if rows:
-        cursor.executemany(
-            f"""
-            UPDATE {table}
-               SET `dept_level1` = %s,
-                   `dept_level2` = %s,
-                   `dept_level3` = %s,
-                   `dept_level4` = %s
-             WHERE `id` = %s
-            """,
-            [
-                (*_split_department_levels(row.get("department")), row["id"])
-                for row in rows
-            ],
-        )
-    try:
-        cursor.execute(f"ALTER TABLE {table} DROP COLUMN `department`")
-    except pymysql.MySQLError:
-        pass
-
-
 def _table_indexes(cursor, table: str) -> set[str]:
     cursor.execute(f"SHOW INDEX FROM {table}")
     return {
@@ -1044,33 +1013,127 @@ def _table_indexes(cursor, table: str) -> set[str]:
     }
 
 
-def _migrate_legacy_permission_table(cursor) -> None:
-    table = _full_table()
-    cursor.execute(f"SHOW COLUMNS FROM {table}")
-    columns = {str(row.get("Field") or "") for row in cursor.fetchall()}
-    if "id" not in columns and "oa_user_id" not in columns:
+def _merge_legacy_permission_table(cursor) -> None:
+    """Move the old permission table into oa_users, then remove it."""
+    users_table = _full_table()
+    legacy_table = _legacy_permission_table()
+    legacy_name = legacy_table.rsplit(".", 1)[-1].strip("`")
+    cursor.execute("SHOW TABLES LIKE %s", (legacy_name,))
+    if not cursor.fetchone():
         return
 
-    cursor.execute(
-        f"DELETE FROM {table} WHERE `union_id` IS NULL OR `union_id` = ''"
-    )
-    indexes = _table_indexes(cursor, table)
-    for index_name in ("uk_oa_user_id", "uk_union_id"):
-        if index_name in indexes:
-            cursor.execute(f"ALTER TABLE {table} DROP INDEX `{index_name}`")
+    cursor.execute(f"SELECT * FROM {legacy_table}")
+    rows = list(cursor.fetchall())
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    for row in rows:
+        union_id = str(row.get("union_id") or "").strip()
+        username = str(row.get("username") or "").strip()
+        if not union_id and not username:
+            continue
+        role = str(row.get("role") or "business")
+        if role not in {"admin", "legal", "business"}:
+            role = "business"
+        display_name = str(row.get("display_name") or "").strip()
+        department = str(row.get("department") or "").strip()
+        levels = [
+            str(row.get(f"dept_level{index}") or "").strip()
+            for index in range(1, 5)
+        ]
+        if not any(levels):
+            levels = list(_split_department_levels(department))
+            department = "/".join(level for level in levels if level)
+        job_title = str(row.get("job_title") or "").strip()
+        avatar_url = str(row.get("avatar_url") or "").strip()
+        permissions_json = row.get("permissions_json")
+        if permissions_json is None or str(permissions_json).strip() == "":
+            permissions_json = json.dumps(
+                permission_defaults(role),
+                ensure_ascii=False,
+            )
 
-    if "id" in columns:
-        cursor.execute(f"ALTER TABLE {table} MODIFY `id` BIGINT UNSIGNED NOT NULL")
-        if "PRIMARY" in indexes:
-            cursor.execute(f"ALTER TABLE {table} DROP PRIMARY KEY")
-        cursor.execute(f"ALTER TABLE {table} DROP COLUMN `id`")
-    if "oa_user_id" in columns:
-        cursor.execute(f"ALTER TABLE {table} DROP COLUMN `oa_user_id`")
+        existing = None
+        clauses: list[str] = []
+        params: list[Any] = []
+        if username:
+            clauses.append("`username` = %s")
+            params.append(username)
+        if union_id:
+            clauses.append("`union_id` = %s")
+            params.append(union_id)
+        cursor.execute(
+            f"""
+            SELECT `id`
+              FROM {users_table}
+             WHERE {' OR '.join(clauses)}
+             LIMIT 1
+            """,
+            params,
+        )
+        existing = cursor.fetchone()
 
-    cursor.execute(f"ALTER TABLE {table} MODIFY `union_id` VARCHAR(64) NOT NULL")
-    indexes = _table_indexes(cursor, table)
-    if "PRIMARY" not in indexes:
-        cursor.execute(f"ALTER TABLE {table} ADD PRIMARY KEY (`union_id`)")
+        if existing:
+            cursor.execute(
+                f"""
+                UPDATE {users_table}
+                   SET `union_id` = COALESCE(NULLIF(%s, ''), `union_id`),
+                       `display_name` = COALESCE(NULLIF(%s, ''), `display_name`),
+                       `role` = %s,
+                       `department` = COALESCE(NULLIF(%s, ''), `department`),
+                       `dept_level1` = %s,
+                       `dept_level2` = %s,
+                       `dept_level3` = %s,
+                       `dept_level4` = %s,
+                       `job_title` = COALESCE(NULLIF(%s, ''), `job_title`),
+                       `avatar_url` = COALESCE(NULLIF(%s, ''), `avatar_url`),
+                       `permissions_json` = %s,
+                       `updated_at` = %s
+                 WHERE `id` = %s
+                """,
+                (
+                    union_id,
+                    display_name,
+                    role,
+                    department,
+                    *levels,
+                    job_title,
+                    avatar_url,
+                    permissions_json,
+                    now,
+                    int(existing["id"]),
+                ),
+            )
+            continue
+
+        fallback_username = username or (
+            f"feishu_{union_id}" if union_id else ""
+        )
+        if not fallback_username:
+            continue
+        cursor.execute(
+            f"""
+            INSERT INTO {users_table} (
+                `union_id`, `username`, `password_hash`, `display_name`,
+                `role`, `department`, `dept_level1`, `dept_level2`,
+                `dept_level3`, `dept_level4`, `job_title`, `avatar_url`,
+                `permissions_json`, `created_at`, `updated_at`
+            ) VALUES (%s, %s, '!', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                union_id or None,
+                fallback_username,
+                display_name or fallback_username,
+                role,
+                department,
+                *levels,
+                job_title,
+                avatar_url,
+                permissions_json,
+                now,
+                now,
+            ),
+        )
+
+    cursor.execute(f"DROP TABLE {legacy_table}")
 
 
 def _migrate_module_permissions(cursor) -> None:
@@ -1095,7 +1158,11 @@ def _migrate_module_permissions(cursor) -> None:
             return
 
         cursor.execute(
-            f"SELECT `union_id`, `role`, `permissions_json` FROM {table}"
+            f"""
+            SELECT `union_id`, `role`, `permissions_json`
+              FROM {table}
+             WHERE `union_id` IS NOT NULL AND `union_id` <> ''
+            """
         )
         rows = cursor.fetchall()
         for row in rows:
@@ -1140,7 +1207,11 @@ def _migrate_contract_approval_permissions(cursor) -> None:
             return
 
         cursor.execute(
-            f"SELECT `union_id`, `role`, `permissions_json` FROM {table}"
+            f"""
+            SELECT `union_id`, `role`, `permissions_json`
+              FROM {table}
+             WHERE `union_id` IS NOT NULL AND `union_id` <> ''
+            """
         )
         rows = cursor.fetchall()
         order = module_order_map()
@@ -1218,14 +1289,19 @@ def _sync_employee_permissions(cursor, *, force: bool = False) -> int:
         display_name = str(row.get("name") or employee_no or username).strip()[:100]
         job_title = str(row.get("job_title") or "").strip()[:100]
         levels = _split_department_levels(row.get("dept_path"))
+        department = "/".join(level for level in levels if level)
+        now = utcnow()
         params.append(
             (
                 union_id,
-                username[:64],
+                username[:150],
                 display_name,
+                department,
                 *(level[:100] for level in levels),
                 job_title,
                 default_permissions,
+                now,
+                now,
             )
         )
 
@@ -1233,18 +1309,33 @@ def _sync_employee_permissions(cursor, *, force: bool = False) -> int:
         cursor.executemany(
             f"""
             INSERT INTO {table} (
-                `union_id`, `username`, `display_name`, `role`,
+                `union_id`, `username`, `password_hash`, `display_name`, `role`,
+                `department`,
                 `dept_level1`, `dept_level2`, `dept_level3`, `dept_level4`,
-                `job_title`, `avatar_url`, `permissions_json`
-            ) VALUES (%s, %s, %s, 'business', %s, %s, %s, %s, %s, '', %s)
+                `job_title`, `avatar_url`, `permissions_json`,
+                `created_at`, `updated_at`
+            ) VALUES (
+                %s, %s, '!', %s, 'business',
+                %s,
+                %s, %s, %s, %s,
+                %s, '', %s,
+                %s, %s
+            )
             ON DUPLICATE KEY UPDATE
-                `username` = IF(`username` = '', VALUES(`username`), `username`),
+                `union_id` = COALESCE(NULLIF(`union_id`, ''), VALUES(`union_id`)),
+                `username` = IF(
+                    `username` = '' OR LEFT(`username`, 7) = 'feishu_',
+                    VALUES(`username`),
+                    `username`
+                ),
                 `display_name` = VALUES(`display_name`),
+                `department` = VALUES(`department`),
                 `dept_level1` = VALUES(`dept_level1`),
                 `dept_level2` = VALUES(`dept_level2`),
                 `dept_level3` = VALUES(`dept_level3`),
                 `dept_level4` = VALUES(`dept_level4`),
-                `job_title` = VALUES(`job_title`)
+                `job_title` = VALUES(`job_title`),
+                `updated_at` = VALUES(`updated_at`)
             """,
             params,
         )
@@ -1276,26 +1367,37 @@ def _ensure_table(cursor) -> None:
     cursor.execute(
         f"""
         CREATE TABLE IF NOT EXISTS {table} (
-          `union_id` VARCHAR(64) NOT NULL COMMENT '飞书 union_id',
-          `username` VARCHAR(64) NOT NULL DEFAULT '' COMMENT 'OA 登录账号',
-          `display_name` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '人员姓名',
+          `id` BIGINT NOT NULL AUTO_INCREMENT,
+          `union_id` VARCHAR(64) NULL COMMENT '飞书 union_id',
+          `username` VARCHAR(150) NOT NULL COMMENT 'OA 登录账号',
+          `password_hash` VARCHAR(255) NOT NULL,
+          `display_name` VARCHAR(150) NOT NULL,
           `role` VARCHAR(20) NOT NULL DEFAULT 'business' COMMENT '系统角色：admin/legal/business',
+          `department` VARCHAR(255) NOT NULL DEFAULT '' COMMENT '部门名称',
           `dept_level1` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '一级部门',
           `dept_level2` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '二级部门',
           `dept_level3` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '三级部门',
           `dept_level4` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '四级部门',
           `job_title` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '岗位',
           `avatar_url` VARCHAR(1000) NOT NULL DEFAULT '' COMMENT '飞书头像地址',
-          `permissions_json` TEXT NOT NULL COMMENT '已开通的子模块权限 JSON 数组',
-          `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-          PRIMARY KEY (`union_id`),
-          KEY `idx_username` (`username`)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='OA 人员子模块权限表'
+          `permissions_json` LONGTEXT NULL COMMENT '已开通的子模块权限 JSON 数组',
+          `created_at` VARCHAR(40) NOT NULL,
+          `updated_at` VARCHAR(40) NOT NULL DEFAULT '',
+          `last_login_at` VARCHAR(40) NULL,
+          PRIMARY KEY (`id`),
+          UNIQUE KEY `uk_oa_users_username` (`username`),
+          UNIQUE KEY `uk_oa_users_union` (`union_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='OA 人员与权限表'
         """
     )
     cursor.execute(f"SHOW COLUMNS FROM {table}")
     columns = {str(row.get("Field") or "") for row in cursor.fetchall()}
+    if "union_id" not in columns:
+        cursor.execute(
+            f"ALTER TABLE {table} "
+            "ADD COLUMN `union_id` VARCHAR(64) NULL "
+            "COMMENT '飞书 union_id' AFTER `id`"
+        )
     if "job_title" not in columns:
         cursor.execute(
             f"ALTER TABLE {table} "
@@ -1308,10 +1410,26 @@ def _ensure_table(cursor) -> None:
             "ADD COLUMN `avatar_url` VARCHAR(1000) NOT NULL DEFAULT '' "
             "COMMENT '飞书头像地址' AFTER `job_title`"
         )
+    if "permissions_json" not in columns:
+        cursor.execute(
+            f"ALTER TABLE {table} "
+            "ADD COLUMN `permissions_json` LONGTEXT NULL "
+            "COMMENT '已开通的子模块权限 JSON 数组' AFTER `avatar_url`"
+        )
+    if "updated_at" not in columns:
+        cursor.execute(
+            f"ALTER TABLE {table} "
+            "ADD COLUMN `updated_at` VARCHAR(40) NOT NULL DEFAULT '' "
+            "COMMENT '更新时间' AFTER `created_at`"
+        )
+    indexes = _table_indexes(cursor, table)
+    if "uk_oa_users_union" not in indexes:
+        cursor.execute(
+            f"ALTER TABLE {table} ADD UNIQUE KEY `uk_oa_users_union` (`union_id`)"
+        )
     _ensure_department_columns(cursor)
+    _merge_legacy_permission_table(cursor)
     _backfill_department_levels(cursor)
-    _drop_legacy_department_column(cursor)
-    _migrate_legacy_permission_table(cursor)
     _migrate_module_permissions(cursor)
     _migrate_contract_approval_permissions(cursor)
     _sync_employee_permissions(cursor)
@@ -1365,7 +1483,7 @@ def _ensure_request_table(cursor) -> None:
 
 
 def _sync_local_users(cursor) -> None:
-    """Permission rows are keyed by Feishu union_id; local users have no union_id."""
+    """Users and permissions now share the same oa_users table."""
     return
 
 
@@ -1445,7 +1563,7 @@ def _select_by_union_id(cursor, union_id: str) -> dict | None:
     cursor.execute(
         f"""
         SELECT `union_id`, `username`, `display_name`,
-               `role`, `dept_level1`, `dept_level2`,
+               `role`, `department`, `dept_level1`, `dept_level2`,
                `dept_level3`, `dept_level4`, `job_title`, `avatar_url`,
                `permissions_json`, `updated_at`
           FROM {table}
@@ -1588,10 +1706,15 @@ def ensure_feishu_user(
             employee_department = str(employee.get("dept_path") or "").strip()
             employee_levels = _split_department_levels(employee_department)
             employee_job_title = str(employee.get("job_title") or "").strip()
+            employee_account = str(
+                employee.get("employee_no") or employee_no or ""
+            ).strip()
 
             local_user = None
             if record and record.get("username"):
                 local_user = _local_user_by_username(str(record["username"]))
+            if not local_user and employee_account:
+                local_user = _local_user_by_username(employee_account)
 
             if not local_user:
                 if not auto_provision:
@@ -1600,7 +1723,7 @@ def ensure_feishu_user(
                 username = str(record.get("username") or "").strip() if record else ""
                 local_user = _create_or_get_local_user(
                     union_id=union_value,
-                    username=username or f"feishu_{union_value}",
+                    username=username or employee_account or f"feishu_{union_value}",
                     display_name=(
                         str(record.get("display_name") or "").strip()
                         if record
@@ -1614,48 +1737,63 @@ def ensure_feishu_user(
 
             if record:
                 avatar_value = avatar_url.strip() or str(record.get("avatar_url") or "")
+                department_value = employee_department or department or str(
+                    record.get("department") or ""
+                )
+                now = utcnow()
                 cursor.execute(
                     f"""
                     UPDATE {table}
                        SET `username` = %s,
                            `display_name` = %s,
+                           `department` = COALESCE(NULLIF(%s, ''), `department`),
                            `dept_level1` = COALESCE(NULLIF(%s, ''), `dept_level1`),
                            `dept_level2` = COALESCE(NULLIF(%s, ''), `dept_level2`),
                            `dept_level3` = COALESCE(NULLIF(%s, ''), `dept_level3`),
                            `dept_level4` = COALESCE(NULLIF(%s, ''), `dept_level4`),
                            `job_title` = IF(`job_title` = '', %s, `job_title`),
-                           `avatar_url` = %s
+                           `avatar_url` = %s,
+                           `updated_at` = %s
                      WHERE `union_id` = %s
                     """,
                     (
                         local_user["username"],
                         local_user["display_name"],
+                        department_value,
                         *employee_levels,
                         str(record.get("job_title") or "").strip()
                         or employee_job_title,
                         avatar_value,
+                        now,
                         union_value,
                     ),
                 )
             else:
+                department_value = employee_department or department
+                now = utcnow()
                 cursor.execute(
                     f"""
                     INSERT INTO {table} (
-                        `union_id`, `username`, `display_name`,
-                        `role`, `dept_level1`, `dept_level2`,
+                        `union_id`, `username`, `password_hash`, `display_name`,
+                        `role`, `department`, `dept_level1`, `dept_level2`,
                         `dept_level3`, `dept_level4`, `job_title`, `avatar_url`,
-                        `permissions_json`
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        `permissions_json`, `created_at`, `updated_at`
+                    ) VALUES (
+                        %s, %s, '!', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                    )
                     """,
                     (
                         union_value,
                         local_user["username"],
                         local_user["display_name"],
                         local_user["role"],
+                        department_value,
                         *employee_levels,
                         employee_job_title,
                         avatar_url.strip(),
                         json.dumps(new_user_permissions(), ensure_ascii=False),
+                        now,
+                        now,
                     ),
                 )
     except pymysql.IntegrityError as exc:
@@ -1675,13 +1813,30 @@ def _select_record(cursor, union_id: str) -> dict | None:
     cursor.execute(
         f"""
         SELECT `union_id`, `username`, `display_name`,
-               `role`, `dept_level1`, `dept_level2`,
+               `role`, `department`, `dept_level1`, `dept_level2`,
                `dept_level3`, `dept_level4`, `job_title`, `avatar_url`,
                `permissions_json`, `updated_at`
           FROM {table}
          WHERE `union_id` = %s
         """,
         (union_id,),
+    )
+    return cursor.fetchone()
+
+
+def _select_record_by_id(cursor, user_id: int) -> dict | None:
+    table = _full_table()
+    cursor.execute(
+        f"""
+        SELECT `id`, `union_id`, `username`, `display_name`,
+               `role`, `department`, `dept_level1`, `dept_level2`,
+               `dept_level3`, `dept_level4`, `job_title`, `avatar_url`,
+               `permissions_json`, `updated_at`
+          FROM {table}
+         WHERE `id` = %s
+         LIMIT 1
+        """,
+        (user_id,),
     )
     return cursor.fetchone()
 
@@ -1951,9 +2106,12 @@ def update_user_permission(
 ) -> dict:
     current_key = (current_union_id or "").strip()
     if not current_key or len(current_key) > 64:
-        raise UserPermissionValidationError("飞书 union_id 不正确")
+        raise UserPermissionValidationError("人员标识不正确")
+    current_user_id = int(current_key) if current_key.isdigit() else None
     union_value = (union_id or current_key).strip()
-    if not union_value or len(union_value) > 64:
+    if current_user_id is not None:
+        union_value = (union_id or "").strip()
+    if union_value and len(union_value) > 64:
         raise UserPermissionValidationError("飞书 union_id 不能超过 64 个字符")
     table = _full_table()
     connection = None
@@ -1961,7 +2119,11 @@ def update_user_permission(
         connection = _connect()
         with connection.cursor() as cursor:
             _ensure_table(cursor)
-            existing = _select_record(cursor, current_key)
+            existing = (
+                _select_record_by_id(cursor, current_user_id)
+                if current_user_id is not None
+                else _select_record(cursor, current_key)
+            )
             if not existing:
                 raise UserPermissionNotFound("人员权限记录不存在")
             existing_keys = set(
@@ -1980,24 +2142,47 @@ def update_user_permission(
                 )
             )
             try:
-                cursor.execute(
-                    f"""
-                    UPDATE {table}
-                       SET `union_id` = %s,
-                           `permissions_json` = %s
-                     WHERE `union_id` = %s
-                    """,
-                    (
-                        union_value,
-                        json.dumps(normalized, ensure_ascii=False),
-                        current_key,
-                    ),
-                )
+                if current_user_id is not None:
+                    cursor.execute(
+                        f"""
+                        UPDATE {table}
+                           SET `union_id` = %s,
+                               `permissions_json` = %s,
+                               `updated_at` = %s
+                         WHERE `id` = %s
+                        """,
+                        (
+                            union_value or None,
+                            json.dumps(normalized, ensure_ascii=False),
+                            utcnow(),
+                            current_user_id,
+                        ),
+                    )
+                else:
+                    cursor.execute(
+                        f"""
+                        UPDATE {table}
+                           SET `union_id` = %s,
+                               `permissions_json` = %s,
+                               `updated_at` = %s
+                         WHERE `union_id` = %s
+                        """,
+                        (
+                            union_value,
+                            json.dumps(normalized, ensure_ascii=False),
+                            utcnow(),
+                            current_key,
+                        ),
+                    )
             except pymysql.IntegrityError as exc:
                 if exc.args and exc.args[0] == 1062:
                     raise UserPermissionConflict("该飞书 union_id 已绑定其他人员") from exc
                 raise
-            row = _select_record(cursor, union_value)
+            row = (
+                _select_record_by_id(cursor, current_user_id)
+                if current_user_id is not None
+                else _select_record(cursor, union_value)
+            )
     except pymysql.MySQLError as exc:
         raise UserPermissionError("人员权限表保存失败，请稍后重试") from exc
     finally:
@@ -2006,7 +2191,10 @@ def update_user_permission(
     clear_permission_cache()
     local_user = _local_user_by_username(str(row.get("username") or ""))
     return _row_to_record(
-        row, int(local_user["id"]) if local_user else None
+        row,
+        current_user_id
+        if current_user_id is not None
+        else (int(local_user["id"]) if local_user else None),
     )
 
 
@@ -2217,7 +2405,7 @@ def review_permission_request(
                     )
                 cursor.execute(
                     f"""
-                    SELECT `union_id`, `role`, `permissions_json`
+                    SELECT `id`, `username`, `role`, `permissions_json`
                       FROM {permission_table}
                      WHERE `username` = %s
                      LIMIT 1
@@ -2244,12 +2432,14 @@ def review_permission_request(
                 cursor.execute(
                     f"""
                     UPDATE {permission_table}
-                       SET `permissions_json` = %s
-                     WHERE `union_id` = %s
+                       SET `permissions_json` = %s,
+                           `updated_at` = %s
+                     WHERE `username` = %s
                     """,
                     (
                         json.dumps(normalized, ensure_ascii=False),
-                        target["union_id"],
+                        datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                        request_username,
                     ),
                 )
             cursor.execute(

@@ -10,15 +10,25 @@ MYSQL_SCHEMA_STATEMENTS: tuple[str, ...] = (
     f"""
     CREATE TABLE IF NOT EXISTS oa_users (
         id BIGINT NOT NULL AUTO_INCREMENT,
+        union_id VARCHAR(64) NULL,
         username VARCHAR(150) NOT NULL,
         password_hash VARCHAR(255) NOT NULL,
         display_name VARCHAR(150) NOT NULL,
         role VARCHAR(20) NOT NULL,
         department VARCHAR(255) NOT NULL DEFAULT '',
+        dept_level1 VARCHAR(100) NOT NULL DEFAULT '',
+        dept_level2 VARCHAR(100) NOT NULL DEFAULT '',
+        dept_level3 VARCHAR(100) NOT NULL DEFAULT '',
+        dept_level4 VARCHAR(100) NOT NULL DEFAULT '',
+        job_title VARCHAR(100) NOT NULL DEFAULT '',
+        avatar_url VARCHAR(1000) NOT NULL DEFAULT '',
+        permissions_json LONGTEXT NULL,
         created_at VARCHAR(40) NOT NULL,
+        updated_at VARCHAR(40) NOT NULL DEFAULT '',
         last_login_at VARCHAR(40) NULL,
         PRIMARY KEY (id),
         UNIQUE KEY uk_oa_users_username (username),
+        UNIQUE KEY uk_oa_users_union (union_id),
         CONSTRAINT chk_oa_users_role
             CHECK (role IN ('admin', 'legal', 'business'))
     ) {TABLE_OPTIONS}

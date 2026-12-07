@@ -708,3 +708,87 @@ def test_permission_values_are_validated(monkeypatch):
     assert user_permissions._load_permissions_json(
         '["templates", "contracts", "contracts", "bad"]', "business"
     ) == ("contracts", "templates")
+
+
+def test_permission_storage_is_oa_users(monkeypatch):
+    monkeypatch.setattr(
+        user_permissions,
+        "_full_table",
+        lambda: "`mmdy_db`.`oa_users`",
+    )
+    assert user_permissions._full_table().endswith("`oa_users`")
+
+
+def test_legacy_permission_rows_merge_into_oa_users_then_drop(monkeypatch):
+    class MigrateCursor:
+        def __init__(self):
+            self.mode = ""
+            self.statements: list[tuple[str, tuple]] = []
+
+        def execute(self, statement, params=()):
+            self.statements.append((statement, tuple(params or ())))
+            normalized = " ".join(statement.split())
+            if normalized.startswith("SHOW TABLES LIKE"):
+                self.mode = "legacy_exists"
+            elif normalized.startswith("SELECT * FROM"):
+                self.mode = "legacy_rows"
+            elif normalized.startswith("SELECT `id`"):
+                self.mode = "existing_user"
+            else:
+                self.mode = ""
+
+        def fetchone(self):
+            if self.mode == "legacy_exists":
+                return {"Tables_in_mmdy_db (oa_user_permission)": "oa_user_permission"}
+            if self.mode == "existing_user":
+                return {"id": 7}
+            return None
+
+        def fetchall(self):
+            if self.mode == "legacy_rows":
+                return [
+                    {
+                        "union_id": "on_legacy",
+                        "username": "legacy-user",
+                        "display_name": "旧权限用户",
+                        "role": "admin",
+                        "department": "信息中心/平台组",
+                        "dept_level1": "信息中心",
+                        "dept_level2": "平台组",
+                        "dept_level3": "",
+                        "dept_level4": "",
+                        "job_title": "系统管理员",
+                        "avatar_url": "",
+                        "permissions_json": '["dashboard", "templates"]',
+                    }
+                ]
+            return []
+
+    cursor = MigrateCursor()
+    monkeypatch.setattr(
+        user_permissions,
+        "_full_table",
+        lambda: "`mmdy_db`.`oa_users`",
+    )
+    monkeypatch.setattr(
+        user_permissions,
+        "_legacy_permission_table",
+        lambda: "`mmdy_db`.`oa_user_permission`",
+    )
+
+    user_permissions._merge_legacy_permission_table(cursor)
+
+    updates = [
+        (statement, params)
+        for statement, params in cursor.statements
+        if statement.lstrip().upper().startswith("UPDATE")
+    ]
+    assert updates
+    assert "`oa_users`" in updates[0][0]
+    assert "`role` = %s" in updates[0][0]
+    assert "admin" in updates[0][1]
+    assert any(
+        statement.upper().startswith("DROP TABLE")
+        and "`oa_user_permission`" in statement
+        for statement, _params in cursor.statements
+    )

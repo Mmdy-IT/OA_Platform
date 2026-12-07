@@ -41,14 +41,26 @@ PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    union_id TEXT,
     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
     password_hash TEXT NOT NULL,
     display_name TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('admin', 'legal', 'business')),
     department TEXT NOT NULL DEFAULT '',
+    dept_level1 TEXT NOT NULL DEFAULT '',
+    dept_level2 TEXT NOT NULL DEFAULT '',
+    dept_level3 TEXT NOT NULL DEFAULT '',
+    dept_level4 TEXT NOT NULL DEFAULT '',
+    job_title TEXT NOT NULL DEFAULT '',
+    avatar_url TEXT NOT NULL DEFAULT '',
+    permissions_json TEXT,
     created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT '',
     last_login_at TEXT
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_users_union ON users(union_id)
+    WHERE union_id IS NOT NULL AND union_id <> '';
 
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
@@ -452,6 +464,29 @@ def _init_sqlite() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with db_cursor(commit=True) as conn:
         conn.executescript(SCHEMA)
+        user_columns = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(users)").fetchall()
+        }
+        for column, definition in (
+            ("union_id", "TEXT"),
+            ("dept_level1", "TEXT NOT NULL DEFAULT ''"),
+            ("dept_level2", "TEXT NOT NULL DEFAULT ''"),
+            ("dept_level3", "TEXT NOT NULL DEFAULT ''"),
+            ("dept_level4", "TEXT NOT NULL DEFAULT ''"),
+            ("job_title", "TEXT NOT NULL DEFAULT ''"),
+            ("avatar_url", "TEXT NOT NULL DEFAULT ''"),
+            ("permissions_json", "TEXT"),
+            ("updated_at", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            if column not in user_columns:
+                conn.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
+        conn.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS uk_users_union ON users(union_id)
+                WHERE union_id IS NOT NULL AND union_id <> ''
+            """
+        )
         access_columns = {
             row["name"]
             for row in conn.execute("PRAGMA table_info(oa_approval_access)").fetchall()

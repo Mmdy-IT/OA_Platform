@@ -30,16 +30,16 @@
 - 合同包规则：管理员可为指定主合同模板绑定必须配套的「通用类」模板；新建主合同时只创建主合同记录，首次保存或提交时会检查通用合同是否存在，缺失则保存主合同、补建同编码通用合同并跳转填写。分类为「通用类」的模板不会出现在普通新建合同的可选模板中。
 - 合同包命名与编号：配套通用合同在列表中显示为「主合同名称·通用合同名称」，与主合同共用主体编号，不在合同正文中显示独立合同编号。
 - 菜单层级：侧边栏「合同管理」下统一收纳「合同列表」「甲方主体信息」「乙方主体信息」「审核工作台」「合同模板」「审批流程」「合同包规则」；菜单项按每个人员实际开通的子模块权限动态显示。
-- 人员权限管理：管理员可从「系统管理 / 权限管理」查看全部人员，并逐人配置「工作台 / 合同列表 / 甲方主体信息 / 乙方主体信息 / 审核工作台 / 合同模板 / 审批流程」子模块权限，同时维护飞书 `union_id` 绑定。权限数据保存在 `mmdy_db.oa_user_permission`。「审核工作台」可开通给任意角色，管理员和法务默认拥有，业务人员可由管理员开通或提交权限申请。
+- 人员权限管理：管理员可从「系统管理 / 权限管理」查看全部人员，并逐人配置功能权限和审批权限，同时维护飞书 `union_id` 绑定。人员身份、岗位、部门、头像和功能权限统一保存在 `mmdy_db.oa_users`，不再维护独立权限表。
 - 功能权限模块已同步当前导航：合同管理（甲方主体信息、乙方主体信息、合同模板、合同包规则）、审批管理（审批流程、发起审批、审批中心、数据管理、审批管理、审批交接）和采购管理。合同审核、合同列表作为内部权限保留，不在功能权限中单独展示；已有人员记录会按角色自动补齐新增模块的默认权限。
 - 原「合同列表」页面已从合同管理菜单移除。`contracts` 作为合同创建、详情和下载所需的内部权限保留，但不再出现在「配置权限」的功能模块列表中，保存其他权限时也会自动保留。
 - 功能模块注册表：新增 `oa_permission_module`，权限管理中的模块清单和侧边栏菜单均从该表读取。管理员可在「权限管理 → 模块管理」新增、编辑、停用模块；模块标识不可修改，停用后菜单隐藏但历史权限记录保留。新增页面仍需在 `App.tsx` 注册对应路由和页面组件。
 - 审批提交范围：审批基础信息新增「谁可以提交该审批」，支持「全员 / 指定人员 / 均不可提交」。选择「指定人员」时按一级至四级部门树和成员勾选，发起审批页会按当前人员的部门层级和人员 ID 过滤可发起的审批。
 - 审批可见人员：审批管理列表新增「可见人员」列，展示全员、指定部门/人员或均不可提交，鼠标悬浮可查看完整范围。
-- 部门层级：`oa_user_permission` 新增 `dept_level1`、`dept_level2`、`dept_level3`、`dept_level4`，从 `mmdy_employee_info.dept_path` 按 `/` 拆分同步；旧 `department` 列已移除，接口返回的 `department` 由四级部门拼接生成。
-- 人员权限主键：`oa_user_permission` 已改为以 `union_id` 为主键，移除 `id` 和 `oa_user_id`；无 `union_id` 的旧记录会在迁移时清理，需重新通过飞书登录或绑定。
-- 权限管理接口和前端列表使用 `union_id` 作为唯一标识；审批权限仍按本地 OA 用户 ID 关联，后端通过 `username` 在本地用户表中换算。
-- 员工同步：`mmdy_employee_info.status` 为「在职」或「暂停使用」且已绑定 `union_id` 的员工会自动同步到 `oa_user_permission`。新员工默认角色为业务人员、头像为空，并写入业务人员默认功能权限；已有人员的角色、权限和头像不会被同步覆盖。权限管理页提供「同步员工」按钮可手动触发。
+- 部门层级：`oa_users` 保存 `dept_level1`、`dept_level2`、`dept_level3`、`dept_level4`，从 `mmdy_employee_info.dept_path` 按 `/` 拆分同步，并保留拼接后的 `department` 供审批条件和旧逻辑使用。
+- 人员主键：`oa_users.id` 继续作为合同、审批任务和流转记录的外键；`oa_users.union_id` 作为飞书身份唯一标识。旧 `oa_user_permission` 数据会在首次启动时合并进 `oa_users`，合并成功后自动删除旧表。
+- 权限管理接口和前端列表使用 `oa_users.id` 作为人员记录标识，飞书 `union_id` 仅作为身份绑定字段；审批权限同样按 OA 用户 ID 关联。
+- 员工同步：`mmdy_employee_info.status` 为「在职」或「暂停使用」且已绑定 `union_id` 的员工会自动同步到 `oa_users`。新员工默认角色为业务人员、头像为空，并写入业务人员默认功能权限；已有人员的角色、权限和头像不会被同步覆盖。权限管理页提供「同步员工」按钮可手动触发。
 - 权限申请：所有登录人员可在「系统管理 / 权限申请」选择需要开通的子模块并填写开通事由；所有系统管理员可审批，通过后自动合并到申请人的权限记录。申请记录保存在 `mmdy_db.oa_permission_request`。
 - 权限隔离：合同列表始终只展示本人发起的合同；拥有「审核工作台」权限的人员仅可在审核工作台查看全部待审合同。合同、审核、模板等接口均按子模块权限校验，不只看角色。
 - 合同删除：管理员和法务可在合同列表直接删除合同，删除前需二次确认；删除合同包内任一文件时会同时删除主合同和配套通用合同。
@@ -52,7 +52,7 @@
 - 后端：FastAPI + MySQL + ReportLab
 - 前端：React 18 + TypeScript + Vite + Ant Design 5
 - 鉴权：MySQL 服务端会话、HttpOnly + SameSite Cookie、PBKDF2-SHA256 密码哈希
-- 权限：`mmdy_db.oa_user_permission` 按人员保存子模块权限，接入飞书后使用 `union_id` 匹配身份
+- 权限：`mmdy_db.oa_users` 按人员保存角色、功能权限和飞书身份，接入飞书后使用 `union_id` 匹配身份
 - 数据：业务数据和登录会话统一保存在 `mmdy_db` 的 `oa_*` 表
 - 测试：自动化测试使用临时 SQLite，不依赖 MySQL
 
@@ -90,7 +90,7 @@ ttl_hours = 8
 party = mmdy_party_info
 warehouse = mmdy_warehouse_info
 contract_archive = oa_contract_info
-user_permission = oa_user_permission
+users = oa_users
 permission_request = oa_permission_request
 ```
 
@@ -148,11 +148,11 @@ D:\OA_Platform\.venv\Scripts\python.exe D:\OA_Platform\scripts\migrate_sqlite_to
 
 合同归档表首次写入时会自动补充 `serial_no`、`contract_status` 等字段。
 
-人员权限表首次打开「系统管理 / 权限管理」时会自动创建，并把 OA 本地人员同步进去。若 `mmdy_db` 暂时不可用，登录与合同功能会按角色默认权限降级运行，权限管理页面会提示数据库不可用。
+人员与权限统一存放在 `mmdy_db.oa_users`。系统首次启动新版代码时会自动把旧的 `oa_user_permission` 合并进 `oa_users`，并删除旧表。若 `mmdy_db` 暂时不可用，登录与合同功能会按角色默认权限降级运行，权限管理页面会提示数据库不可用。
 
-人员角色以 `mmdy_db.oa_user_permission.role` 为唯一依据，本地 `oa_users.role` 只用于初始化新人员，不会反向覆盖远程权限表。直接修改远程表后刷新页面即可生效；默认不缓存权限数据，如需降低远程查询频率，可通过 `OA_PERMISSION_CACHE_SECONDS` 设置缓存秒数。
+人员角色和功能权限均以 `mmdy_db.oa_users` 为唯一依据。直接修改该表后刷新页面即可生效；默认不缓存权限数据，如需降低查询频率，可通过 `OA_PERMISSION_CACHE_SECONDS` 设置缓存秒数。
 
-表名也可以按需通过 `OA_PARTY_DB_TABLE`、`OA_WAREHOUSE_DB_TABLE`、`OA_CONTRACT_ARCHIVE_TABLE`、`OA_USER_PERMISSION_TABLE` 临时覆盖。
+表名也可以按需通过 `OA_PARTY_DB_TABLE`、`OA_WAREHOUSE_DB_TABLE`、`OA_CONTRACT_ARCHIVE_TABLE`、`OA_USERS_TABLE` 临时覆盖。
 
 ## 飞书登录
 
@@ -175,7 +175,7 @@ auto_provision = true
 password_login = false
 ```
 
-顶部用户区显示飞书头像、姓名和 `oa_user_permission.job_title`；首次飞书登录会从 `mmdy_employee_info.job_title` 和 `dept_path` 同步岗位与部门，同时把飞书 `avatar_url` 写入 `oa_user_permission.avatar_url`。历史账号岗位为空时显示「岗位未设置」。
+顶部用户区显示飞书头像、姓名和 `oa_users.job_title`；首次飞书登录会从 `mmdy_employee_info.job_title` 和 `dept_path` 同步岗位与部门，同时把飞书 `avatar_url` 写入 `oa_users.avatar_url`。历史账号岗位为空时显示「岗位未设置」。
 
 飞书开放平台需要配置：
 
@@ -186,7 +186,7 @@ password_login = false
 
 1. 访问 `/api/auth/feishu/login`
 2. 飞书授权后回调 `/api/auth/feishu/callback`
-3. 后端使用 `union_id` 查询 `mmdy_db.oa_user_permission`
+3. 后端使用 `union_id` 查询 `mmdy_db.oa_users`
 4. 已绑定账号沿用原角色和权限
 5. 未绑定账号在 `auto_provision=true` 时自动创建普通账号，默认权限为「工作台 + 合同列表」
 6. 登录成功后签发现有 `oa_session`，前端路由和权限体系无需改变
@@ -199,7 +199,7 @@ password_login = false
 
 发送对象与卡片内容：
 
-- 合同提交审核后，通知 `oa_user_permission` 中所有 `role = legal` 且已绑定 `union_id` 的人员，卡片按钮为「去审批」。
+- 合同提交审核后，通知 `oa_users` 中所有 `role = legal` 且已绑定 `union_id` 的人员，卡片按钮为「去审批」。
 - 法务驳回后，通知合同发起人，展示驳回原因，卡片按钮为「去修改」。
 - 法务审核通过后，通知合同发起人，卡片按钮为「去下载」。
 
@@ -207,7 +207,7 @@ password_login = false
 
 - 启用机器人能力。
 - 为应用开通「以应用的身份发消息」权限 `im:message:send_as_bot`；若控制台同时要求消息读取/发送权限，可一并开通 `im:message`。
-- 确保法务人员的 `oa_user_permission.union_id` 已通过飞书登录或权限管理页面写入。
+- 确保法务人员的 `oa_users.union_id` 已通过飞书登录或权限管理页面写入。
 
 前端开发模式（可选）：
 
@@ -264,7 +264,7 @@ Vite 会把 `/api` 代理到 `http://127.0.0.1:8000`，因此后端仍需同时�
 
 一期按单机内部系统实现。正式部署时建议补充：
 
-- 接入飞书鉴权，并使用 `oa_user_permission.union_id` 匹配人员；同时移除演示账号。
+- 接入飞书鉴权，并使用 `oa_users.union_id` 匹配人员；同时移除演示账号。
 - 使用 HTTPS，并设置 `OA_SECURE_COOKIE=true`。
 - 为 MySQL `mmdy_db` 配置定期备份与监控。
 - 增加 CSRF 防护、登录限流、密码修改与账号停用能力。

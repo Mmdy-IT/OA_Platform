@@ -157,7 +157,7 @@ export const api = {
       { method: "DELETE" },
     ),
   updateUserPermission: (
-    unionId: string,
+    userKey: string | number,
     payload: {
       permissions: PermissionKey[];
       union_id: string;
@@ -167,7 +167,7 @@ export const api = {
     },
   ) =>
     request<UserPermissionRecord>(
-      `/admin/permissions/${encodeURIComponent(unionId)}`,
+      `/admin/permissions/${encodeURIComponent(String(userKey))}`,
       {
       method: "PUT",
       body: JSON.stringify(payload),

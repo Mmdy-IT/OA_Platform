@@ -298,8 +298,9 @@ export function AdminPermissionsPage() {
     if (!editing) return;
     setSaving(true);
     try {
-      const previousUnionId = editing.union_id;
-      const updated = await api.updateUserPermission(previousUnionId, {
+      const previousUserKey = editing.oa_user_id ?? editing.union_id;
+      const previousKeyText = String(previousUserKey);
+      const updated = await api.updateUserPermission(previousUserKey, {
         permissions: draftPermissions,
         union_id: draftUnionId.trim(),
         approval_enabled: draftApprovalEnabled,
@@ -309,7 +310,9 @@ export function AdminPermissionsPage() {
       });
       setItems((current) =>
         current.map((item) =>
-          item.union_id === previousUnionId ? updated : item,
+          String(item.oa_user_id ?? item.union_id) === previousKeyText
+            ? updated
+            : item,
         ),
       );
       setEditing(updated);
@@ -432,7 +435,7 @@ export function AdminPermissionsPage() {
       <PageHeader
         eyebrow="ACCESS CONTROL"
         title="人员权限管理"
-        description="按人员配置功能权限和审批权限。功能权限保存在 mmdy_db 的 oa_user_permission 表，审批权限按审批项单独配置。"
+        description="按人员配置功能权限和审批权限。功能权限统一保存在 mmdy_db 的 oa_users 表，审批权限按审批项单独配置。"
         actions={
           <>
             <Button onClick={openModuleManager}>模块管理</Button>
@@ -499,7 +502,7 @@ export function AdminPermissionsPage() {
           />
         </div>
         <Table<UserPermissionRecord>
-          rowKey="union_id"
+          rowKey={(record) => String(record.oa_user_id ?? record.union_id)}
           columns={columns}
           dataSource={filtered}
           loading={loading}
