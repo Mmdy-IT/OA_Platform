@@ -27,7 +27,6 @@ export interface PermissionModule {
 }
 
 export interface UserPermissionRecord {
-  id: number;
   oa_user_id: number | null;
   union_id: string;
   username: string;

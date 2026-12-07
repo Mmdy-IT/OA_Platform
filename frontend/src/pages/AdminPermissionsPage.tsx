@@ -155,7 +155,8 @@ export function AdminPermissionsPage() {
     if (!editing) return;
     setSaving(true);
     try {
-      const updated = await api.updateUserPermission(editing.id, {
+      const previousUnionId = editing.union_id;
+      const updated = await api.updateUserPermission(previousUnionId, {
         permissions: draftPermissions,
         union_id: draftUnionId.trim(),
         approval_enabled: draftApprovalEnabled,
@@ -163,7 +164,11 @@ export function AdminPermissionsPage() {
         approval_items:
           draftApprovalScope === "all" ? [] : draftApprovalItems,
       });
-      setItems((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+      setItems((current) =>
+        current.map((item) =>
+          item.union_id === previousUnionId ? updated : item,
+        ),
+      );
       setEditing(updated);
       setDraftPermissions(updated.permissions);
       setDraftApprovalEnabled(updated.approval_enabled ?? true);
@@ -341,7 +346,7 @@ export function AdminPermissionsPage() {
           />
         </div>
         <Table<UserPermissionRecord>
-          rowKey="id"
+          rowKey="union_id"
           columns={columns}
           dataSource={filtered}
           loading={loading}

@@ -213,10 +213,7 @@ def test_local_user_sync_does_not_overwrite_remote_role(monkeypatch):
 
     user_permissions._sync_local_users(cursor)
 
-    assert len(cursor.statements) == 1
-    update_clause = cursor.statements[0].split("ON DUPLICATE KEY UPDATE", 1)[1]
-    assert "`role`" not in update_clause
-    assert "`permissions_json`" not in update_clause
+    assert cursor.statements == []
 
 
 def test_local_user_sync_skips_legacy_demo_accounts(monkeypatch):
@@ -299,7 +296,7 @@ def test_non_legal_user_can_be_granted_review_permission(monkeypatch):
         "_connect",
         lambda: _FakeConnection(
             {
-                "id": 7,
+                "union_id": "on_test",
                 "role": "admin",
                 "permissions_json": '["dashboard", "contracts"]',
             }
@@ -307,9 +304,9 @@ def test_non_legal_user_can_be_granted_review_permission(monkeypatch):
     )
 
     result = user_permissions.update_user_permission(
-        7, permissions=["dashboard", "contracts", "reviews"]
+        "on_test", permissions=["dashboard", "contracts", "reviews"]
     )
-    assert result["id"] == 7
+    assert result["union_id"] == "on_test"
     assert user_permissions._normalize_permission_keys(["reviews"]) == ("reviews",)
 
 
@@ -391,9 +388,8 @@ def test_review_scope_requires_explicit_all_parameter(client, login_as, monkeypa
 
 def test_permission_management_endpoints(client, login_as, monkeypatch):
     record = {
-        "id": 7,
         "oa_user_id": 3,
-        "union_id": "",
+        "union_id": "on_business",
         "username": "business",
         "display_name": "陈晨 · 商务经理",
         "role": "business",
@@ -425,9 +421,15 @@ def test_permission_management_endpoints(client, login_as, monkeypatch):
 
     captured: dict = {}
 
-    def fake_update(record_id: int, *, permissions: list[str], union_id: str) -> dict:
+    def fake_update(
+        current_union_id: str, *, permissions: list[str], union_id: str
+    ) -> dict:
         captured.update(
-            {"record_id": record_id, "permissions": permissions, "union_id": union_id}
+            {
+                "current_union_id": current_union_id,
+                "permissions": permissions,
+                "union_id": union_id,
+            }
         )
         return {
             **record,
@@ -437,12 +439,12 @@ def test_permission_management_endpoints(client, login_as, monkeypatch):
 
     monkeypatch.setattr(user_permissions, "update_user_permission", fake_update)
     updated = client.put(
-        "/api/admin/permissions/7",
+        "/api/admin/permissions/on_business",
         json={"permissions": ["dashboard", "contracts", "reviews"], "union_id": "on_123"},
     )
     assert updated.status_code == 200, updated.text
     assert captured == {
-        "record_id": 7,
+        "current_union_id": "on_business",
         "permissions": ["dashboard", "contracts", "reviews"],
         "union_id": "on_123",
     }
@@ -575,6 +577,7 @@ def test_permission_request_approval_merges_existing_permissions(monkeypatch):
     }
     target_permission = {
         "id": 7,
+            "union_id": "on_business",
         "role": "legal",
         "permissions_json": '["dashboard", "contracts"]',
     }
@@ -634,6 +637,7 @@ def test_permission_request_approval_keeps_reviews_for_non_legal_target(monkeypa
     }
     target_permission = {
         "id": 8,
+            "union_id": "on_business",
         "role": "business",
         "permissions_json": '["dashboard", "contracts"]',
     }

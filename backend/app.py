@@ -3702,15 +3702,15 @@ def review_permission_request(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
-@app.put("/api/admin/permissions/{record_id}")
+@app.put("/api/admin/permissions/{union_id}")
 def update_permission_record(
-    record_id: int,
+    union_id: str,
     payload: PermissionUpdate,
     _user: dict = Depends(require_roles("admin")),
 ):
     try:
         item = user_permissions.update_user_permission(
-            record_id,
+            union_id,
             permissions=payload.permissions,
             union_id=payload.union_id,
         )

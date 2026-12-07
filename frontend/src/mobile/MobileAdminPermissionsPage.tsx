@@ -74,11 +74,16 @@ export function MobileAdminPermissionsPage() {
     if (!editing) return;
     setSaving(true);
     try {
-      const updated = await api.updateUserPermission(editing.id, {
+      const previousUnionId = editing.union_id;
+      const updated = await api.updateUserPermission(previousUnionId, {
         permissions: draft,
         union_id: editing.union_id,
       });
-      setItems((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+      setItems((current) =>
+        current.map((item) =>
+          item.union_id === previousUnionId ? updated : item,
+        ),
+      );
       setEditing(null);
       message.success("权限已保存");
     } catch (caught) {
@@ -106,7 +111,7 @@ export function MobileAdminPermissionsPage() {
 
       <div className="mobile-permission-user-list">
         {filtered.map((record) => (
-          <article className="mobile-permission-user" key={record.id}>
+          <article className="mobile-permission-user" key={record.union_id}>
             <div className="mobile-permission-user-head">
               <span className="mobile-permission-avatar">
                 {record.avatar_url ? (

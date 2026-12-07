@@ -126,7 +126,7 @@ export const api = {
       approval_groups: ApprovalItemGroup[];
     }>("/admin/permissions"),
   updateUserPermission: (
-    id: number,
+    unionId: string,
     payload: {
       permissions: PermissionKey[];
       union_id: string;
@@ -135,10 +135,13 @@ export const api = {
       approval_items?: string[];
     },
   ) =>
-    request<UserPermissionRecord>(`/admin/permissions/${id}`, {
+    request<UserPermissionRecord>(
+      `/admin/permissions/${encodeURIComponent(unionId)}`,
+      {
       method: "PUT",
       body: JSON.stringify(payload),
-    }),
+      },
+    ),
 
   permissionRequests: () =>
     request<{
