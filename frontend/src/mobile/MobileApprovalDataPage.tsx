@@ -5,7 +5,7 @@ import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { hasRole } from "../roles";
 import type { ContractStatus, ContractSummary } from "../types";
-import { compactDate, STATUS_LABEL, statusTone } from "./contractUtils";
+import { compactDate, statusLabel, statusTone } from "./contractUtils";
 
 const FILTERS: { key: "" | ContractStatus; label: string }[] = [
   { key: "", label: "全部" },
@@ -28,15 +28,21 @@ export function MobileApprovalDataPage() {
   useEffect(() => {
     let active = true;
     setLoading(true);
-    api
-      .contracts({
+    Promise.all([
+      api.contracts({
         q: query.trim() || undefined,
         status: status || undefined,
         scope: canViewAll ? "all" : "mine",
-      })
-      .then((result) => {
+      }),
+      api.genericApprovals({
+        q: query.trim() || undefined,
+        status: status || undefined,
+        scope: canViewAll ? "all" : "mine",
+      }),
+    ])
+      .then(([contractResult, genericResult]) => {
         if (active) {
-          setItems(result.items);
+          setItems([...contractResult.items, ...genericResult.items]);
           setError("");
         }
       })
@@ -99,8 +105,14 @@ export function MobileApprovalDataPage() {
           <button
             type="button"
             className="mobile-contract-card"
-            key={contract.id}
-            onClick={() => navigate(`/contracts/${contract.id}`)}
+            key={`${contract.source || "contract"}:${contract.id}`}
+            onClick={() =>
+              navigate(
+                contract.source === "generic"
+                  ? `/approval-requests/${contract.id}`
+                  : `/contracts/${contract.id}`,
+              )
+            }
           >
             <div className="mobile-contract-top">
               <span className="mobile-contract-category">
@@ -109,7 +121,7 @@ export function MobileApprovalDataPage() {
               <span
                 className={`mobile-status mobile-status-${statusTone(contract.status)}`}
               >
-                {STATUS_LABEL[contract.status]}
+                {statusLabel(contract.status)}
               </span>
             </div>
             <h4>{contract.title}</h4>

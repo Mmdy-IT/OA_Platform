@@ -780,8 +780,8 @@ export function ApprovalFlowsPage() {
       >
         {editingNode && editingNodeIndex !== null && (
           <div className="approval-node-editor">
-            <label>
-              节点名称
+            <div className="approval-node-editor-field">
+              <span>节点名称</span>
               <Input
                 value={editingNode.name}
                 onChange={(event) =>
@@ -792,9 +792,9 @@ export function ApprovalFlowsPage() {
                 placeholder="例如：法务审批"
                 maxLength={100}
               />
-            </label>
-            <label>
-              审批人
+            </div>
+            <div className="approval-node-editor-field">
+              <span>审批人</span>
               <ApprovalMemberTreePicker
                 value={editingNode.user_ids}
                 departments={departments}
@@ -808,9 +808,9 @@ export function ApprovalFlowsPage() {
                 }
                 placeholder="请选择审批人"
               />
-            </label>
-            <label>
-              审批方式
+            </div>
+            <div className="approval-node-editor-field">
+              <span>审批方式</span>
               <Select
                 value={editingNode.mode}
                 onChange={(value) =>
@@ -822,7 +822,7 @@ export function ApprovalFlowsPage() {
                   { label: "依次审批：按顺序依次审批", value: "sequential" },
                 ]}
               />
-            </label>
+            </div>
             {(editingNode.approver_type !== "user" ||
               editingNode.roles.length > 0) && (
               <div className="approval-node-legacy">

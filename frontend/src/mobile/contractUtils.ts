@@ -16,6 +16,10 @@ export function statusTone(status: ContractStatus): MobileTone {
   return "muted";
 }
 
+export function statusLabel(status: string): string {
+  return STATUS_LABEL[status as ContractStatus] || status || "—";
+}
+
 export function compactDate(value: string | null | undefined): string {
   if (!value) return "—";
   const parsed = new Date(value);

@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { hasPermission, useAuth } from "../auth";
 import type { ContractSummary } from "../types";
-import { compactDate, STATUS_LABEL, statusTone } from "./contractUtils";
+import { compactDate, statusLabel, statusTone } from "./contractUtils";
 
 type TabKey = "todo" | "done" | "cc" | "mine" | "other";
 
@@ -47,18 +47,37 @@ export function MobileApprovalCenterPage() {
       canReview
         ? api.contracts({ scope: "all" })
         : Promise.resolve({ items: [], total: 0 }),
+      api.genericApprovalCenter(),
     ])
-      .then(([pendingMine, myAll, ccItems, pendingAll, approvedAll, rejectedAll, all]) => {
+      .then(([
+        pendingMine,
+        myAll,
+        ccItems,
+        pendingAll,
+        approvedAll,
+        rejectedAll,
+        all,
+        generic,
+      ]) => {
         if (!active) return;
-        setTodo(canReview ? pendingAll.items : pendingMine.items);
-        setMine(myAll.items);
-        setCc(ccItems.items);
+        setTodo([
+          ...(canReview ? pendingAll.items : pendingMine.items),
+          ...generic.todo,
+        ]);
+        setMine([...myAll.items, ...generic.mine]);
+        setCc([...ccItems.items, ...generic.cc]);
         setDone(
-          [...approvedAll.items, ...rejectedAll.items].filter(
-            (item) => item.reviewer_id === user?.id,
-          ),
+          [
+            ...[...approvedAll.items, ...rejectedAll.items].filter(
+              (item) => item.reviewer_id === user?.id,
+            ),
+            ...generic.done,
+          ],
         );
-        setOther(canReview ? all.items : myAll.items);
+        setOther([
+          ...(canReview ? all.items : myAll.items),
+          ...generic.other,
+        ]);
       })
       .catch((caught) => {
         if (active) {
@@ -137,8 +156,14 @@ export function MobileApprovalCenterPage() {
             <button
               type="button"
               className="mobile-contract-card"
-              key={contract.id}
-              onClick={() => navigate(`/contracts/${contract.id}`)}
+              key={`${contract.source || "contract"}:${contract.id}`}
+              onClick={() =>
+                navigate(
+                  contract.source === "generic"
+                    ? `/approval-requests/${contract.id}`
+                    : `/contracts/${contract.id}`,
+                )
+              }
             >
               <div className="mobile-contract-top">
                 <span className="mobile-contract-category">
@@ -147,7 +172,7 @@ export function MobileApprovalCenterPage() {
                 <span
                   className={`mobile-status mobile-status-${statusTone(contract.status)}`}
                 >
-                  {STATUS_LABEL[contract.status]}
+                  {statusLabel(contract.status)}
                 </span>
               </div>
               <h4>{contract.title}</h4>

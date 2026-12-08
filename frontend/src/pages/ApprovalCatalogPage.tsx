@@ -313,7 +313,7 @@ export function ApprovalCatalogPage() {
   const copyItem = async (item: ApprovalCatalogItem) => {
     try {
       await api.copyApprovalCatalog(item.id);
-      message.success("审批已复制，请修改副本配置");
+      message.success("审批已复制（不含审批流程），请完善副本配置");
       await load();
     } catch (caught) {
       message.error(caught instanceof ApiError ? caught.message : "复制失败");

@@ -27,6 +27,7 @@ export function useMobileNav(): MobileNavContextValue {
 const PAGE_TITLES: Record<string, string> = {
   "/dashboard": "工作台",
   "/approvals/launch": "发起审批",
+  "/approvals/new": "发起审批",
   "/approvals/center": "审批中心",
   "/approvals/data": "数据管理",
   "/approvals/catalog": "审批管理",
@@ -44,6 +45,7 @@ const PAGE_TITLES: Record<string, string> = {
 
 function pageTitle(pathname: string): string {
   if (/^\/contracts\/\d+$/.test(pathname)) return "合同详情";
+  if (/^\/approval-requests\/\d+$/.test(pathname)) return "审批详情";
   if (PAGE_TITLES[pathname]) return PAGE_TITLES[pathname];
   const found = Object.keys(PAGE_TITLES).find((path) => pathname.startsWith(path));
   return found ? PAGE_TITLES[found] : "绵绵聚道";
@@ -54,7 +56,19 @@ export function MobileLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const [modulesOpen, setModulesOpen] = useState(false);
-  const detail = /^\/contracts\/\d+$/.test(location.pathname);
+  const contractDetail = /^\/contracts\/\d+$/.test(location.pathname);
+  const approvalDetail = /^\/approval-requests\/\d+$/.test(
+    location.pathname,
+  );
+  const approvalCreate = location.pathname === "/approvals/new";
+  const backPath = contractDetail
+    ? "/contracts"
+    : approvalDetail
+      ? "/approvals/center"
+      : approvalCreate
+        ? "/approvals/launch"
+        : null;
+  const focused = Boolean(backPath);
   const title = pageTitle(location.pathname);
   const active: "module" | "home" | "my" =
     location.pathname === "/dashboard" ? "home" : location.pathname === "/my" ? "my" : "module";
@@ -145,11 +159,11 @@ export function MobileLayout() {
         <div className="mobile-screen mobile-app-screen">
           <header className="mobile-topbar">
             <div className="mobile-brand">
-              {detail ? (
+              {backPath ? (
                 <button
                   type="button"
                   className="mobile-icon-button"
-                  onClick={() => navigate("/contracts")}
+                  onClick={() => navigate(backPath)}
                   aria-label="返回"
                 >
                   <RightOutlined style={{ transform: "rotate(180deg)" }} />
@@ -159,7 +173,15 @@ export function MobileLayout() {
               )}
               <div>
                 <strong>{title}</strong>
-                <small>{detail ? "CONTRACT DETAIL" : "MMDY MOBILE"}</small>
+                <small>
+                  {contractDetail
+                    ? "CONTRACT DETAIL"
+                    : approvalDetail
+                      ? "APPROVAL DETAIL"
+                      : approvalCreate
+                        ? "NEW APPROVAL"
+                        : "MMDY MOBILE"}
+                </small>
               </div>
             </div>
             <div className="mobile-top-actions">
@@ -176,11 +198,11 @@ export function MobileLayout() {
             </div>
           </header>
 
-          <main className={`mobile-content mobile-app-main ${detail ? "mobile-app-main-detail" : ""}`}>
+          <main className={`mobile-content mobile-app-main ${focused ? "mobile-app-main-detail" : ""}`}>
             <Outlet />
           </main>
 
-          {!detail && (
+          {!focused && (
             <nav className="mobile-bottom-nav">
               <button
                 type="button"

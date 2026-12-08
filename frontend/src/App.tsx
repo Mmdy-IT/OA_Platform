@@ -45,6 +45,8 @@ import { MobileApprovalCenterPage } from "./mobile/MobileApprovalCenterPage";
 import { MobileApprovalDataPage } from "./mobile/MobileApprovalDataPage";
 import { MobileApprovalHandoverPage } from "./mobile/MobileApprovalHandoverPage";
 import { MobileApprovalLaunchPage } from "./mobile/MobileApprovalLaunchPage";
+import { MobileGenericApprovalCreatePage } from "./mobile/MobileGenericApprovalCreatePage";
+import { MobileGenericApprovalDetailPage } from "./mobile/MobileGenericApprovalDetailPage";
 import { MobilePartyPage } from "./mobile/MobilePartyPage";
 import { MobilePermissionRequestPage } from "./mobile/MobilePermissionRequestPage";
 import { MobileProcurementPage } from "./mobile/MobileProcurementPage";
@@ -376,6 +378,18 @@ export default function App() {
                         <MobileApprovalLaunchPage />
                       </RequirePermission>
                     }
+                  />
+                  <Route
+                    path="/approvals/new"
+                    element={
+                      <RequirePermission permissions={["approvals_launch"]}>
+                        <MobileGenericApprovalCreatePage />
+                      </RequirePermission>
+                    }
+                  />
+                  <Route
+                    path="/approval-requests/:id"
+                    element={<MobileGenericApprovalDetailPage />}
                   />
                   <Route
                     path="/approvals/center"

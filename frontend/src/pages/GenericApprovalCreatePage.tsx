@@ -21,6 +21,12 @@ import {
 import dayjs from "dayjs";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import {
+  defaultValueForField,
+  isEmptyApprovalValue,
+  type ApprovalFormValue,
+  type UploadedApprovalFile,
+} from "../approvalFormUtils";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { ApprovalMemberTreePicker } from "../components/ApprovalMemberTreePicker";
@@ -33,42 +39,6 @@ import type {
   GenericApprovalDefinition,
 } from "../types";
 
-type FormValue = string | number | string[] | UploadedFile[] | null;
-
-interface UploadedFile {
-  name: string;
-  stored_name: string;
-  size: number;
-  content_type: string;
-}
-
-function defaultValueForField(
-  field: ApprovalFormField,
-  currentUserName: string,
-): FormValue {
-  const settings = field.settings || {};
-  if (settings.default_type === "initiator") return currentUserName;
-  if (
-    settings.default_type === "specified" &&
-    Array.isArray(settings.default_user_ids) &&
-    settings.default_user_ids.length
-  ) {
-    return String(settings.default_user_ids[0]);
-  }
-  if (field.type === "multi_select") return [];
-  if (field.type === "attachment" || field.type === "image") return [];
-  return field.default_value || "";
-}
-
-function isEmptyValue(value: FormValue | undefined): boolean {
-  return (
-    value === undefined ||
-    value === null ||
-    value === "" ||
-    (Array.isArray(value) && value.length === 0)
-  );
-}
-
 export function GenericApprovalCreatePage() {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -77,7 +47,7 @@ export function GenericApprovalCreatePage() {
   const [definition, setDefinition] =
     useState<GenericApprovalDefinition | null>(null);
   const [departments, setDepartments] = useState<ApprovalDepartmentNode[]>([]);
-  const [values, setValues] = useState<Record<string, FormValue>>({});
+  const [values, setValues] = useState<Record<string, ApprovalFormValue>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -102,7 +72,7 @@ export function GenericApprovalCreatePage() {
         if (!active) return;
         setDefinition(definitionResult);
         setDepartments(departmentResult.items);
-        const initial: Record<string, FormValue> = {};
+        const initial: Record<string, ApprovalFormValue> = {};
         const memberNames = new Map<number, string>();
         const walk = (nodes: ApprovalDepartmentNode[]) => {
           for (const node of nodes) {
@@ -169,7 +139,7 @@ export function GenericApprovalCreatePage() {
     return null;
   };
 
-  const updateValue = (key: string, value: FormValue) => {
+  const updateValue = (key: string, value: ApprovalFormValue) => {
     setValues((current) => ({ ...current, [key]: value }));
   };
 
@@ -181,7 +151,7 @@ export function GenericApprovalCreatePage() {
       ) {
         return false;
       }
-      return field.required && isEmptyValue(values[field.key]);
+      return field.required && isEmptyApprovalValue(values[field.key]);
     });
     if (missing.length) {
       message.warning(
@@ -351,7 +321,7 @@ export function GenericApprovalCreatePage() {
     }
     if (field.type === "attachment" || field.type === "image") {
       const files = Array.isArray(value)
-        ? (value as UploadedFile[])
+        ? (value as UploadedApprovalFile[])
         : [];
       return (
         <div className="generic-approval-upload">
@@ -478,17 +448,17 @@ export function GenericApprovalCreatePage() {
           </div>
           <div className="generic-approval-fields">
             {definition.form_schema.map((field) => (
-              <label
+              <div
                 key={field.key}
-                className={
+                className={`generic-approval-field ${
                   field.type === "textarea" ||
                   field.type === "attachment" ||
                   field.type === "image"
                     ? "is-wide"
                     : ""
-                }
+                }`}
               >
-                <span>
+                <span className="generic-approval-label">
                   {field.label || field.key}
                   {field.required &&
                     !["description", "formula", "serial_number"].includes(
@@ -496,7 +466,7 @@ export function GenericApprovalCreatePage() {
                     ) && <em>*</em>}
                 </span>
                 {renderField(field)}
-              </label>
+              </div>
             ))}
           </div>
           <div className="generic-approval-actions">

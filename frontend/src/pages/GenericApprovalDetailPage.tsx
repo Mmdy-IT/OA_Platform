@@ -18,13 +18,11 @@ import {
 } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { displayApprovalValue } from "../approvalFormUtils";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { PageHeader } from "../components/PageHeader";
-import type {
-  ApprovalFormField,
-  GenericApprovalRequest,
-} from "../types";
+import type { GenericApprovalRequest } from "../types";
 import { formatDateTime } from "../utils";
 
 const STATUS_LABEL = {
@@ -33,25 +31,6 @@ const STATUS_LABEL = {
   rejected: "已驳回",
   canceled: "已撤销",
 } as const;
-
-function displayValue(field: ApprovalFormField, value: unknown): string {
-  if (value === null || value === undefined || value === "") return "—";
-  if (field.type === "attachment" || field.type === "image") {
-    if (Array.isArray(value)) {
-      return value
-        .map((item) =>
-          typeof item === "object" && item
-            ? String((item as { name?: string }).name || "")
-            : String(item),
-        )
-        .filter(Boolean)
-        .join("、");
-    }
-  }
-  if (Array.isArray(value)) return value.map(String).join("、");
-  if (typeof value === "object") return JSON.stringify(value);
-  return String(value);
-}
 
 export function GenericApprovalDetailPage() {
   const { id } = useParams();
@@ -185,7 +164,10 @@ export function GenericApprovalDetailPage() {
               <div key={field.key}>
                 <span>{field.label || field.key}</span>
                 <strong>
-                  {displayValue(field, request.form_values[field.key])}
+                  {displayApprovalValue(
+                    field,
+                    request.form_values[field.key],
+                  )}
                 </strong>
               </div>
             ))}

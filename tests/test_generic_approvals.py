@@ -112,3 +112,24 @@ def test_generic_approval_can_be_created_and_reviewed(client, login_as):
     )
     assert approved.status_code == 200, approved.text
     assert approved.json()["status"] == "approved"
+
+
+def test_copying_approval_does_not_copy_its_flow(client, login_as):
+    login_as(client, "admin", "Admin@123")
+    catalog = create_catalog(client)
+    create_flow(client, catalog["id"])
+
+    copied = client.post(f"/api/approval-catalog/{catalog['id']}/copy")
+    assert copied.status_code == 201, copied.text
+    copied_item = copied.json()
+    assert copied_item["id"] != catalog["id"]
+
+    copied_flow = client.get(
+        f"/api/approval-flows/by-catalog/{copied_item['id']}"
+    )
+    assert copied_flow.status_code == 404
+
+    source_flow = client.get(
+        f"/api/approval-flows/by-catalog/{catalog['id']}"
+    )
+    assert source_flow.status_code == 200, source_flow.text

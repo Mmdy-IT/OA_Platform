@@ -86,16 +86,16 @@ export function MobileApprovalLaunchPage() {
     return ["全部", ...data.categories];
   }, [data]);
 
-  const openEntry = (kind: "template" | "catalog", name: string) => {
+  const openEntry = (kind: "template" | "catalog", id: number, name: string) => {
     if (!data?.access.can_use) {
       message.warning("审批使用权未开通，请联系管理员");
       return;
     }
-    message.info(
-      kind === "template"
-        ? `「${name}」合同填写将在移动端表单中完成`
-        : `「${name}」移动端表单预览`,
-    );
+    if (kind === "catalog") {
+      navigate(`/approvals/new?catalog=${id}`);
+      return;
+    }
+    message.info(`「${name}」合同起草请使用桌面端完成`);
   };
 
   return (
@@ -150,7 +150,7 @@ export function MobileApprovalLaunchPage() {
           <button
             type="button"
             key={`${item.kind}-${item.id}`}
-            onClick={() => openEntry(item.kind, item.name)}
+            onClick={() => openEntry(item.kind, item.id, item.name)}
           >
             <span className="mobile-quick-icon sage">
               {categoryIcon(item.category)}
