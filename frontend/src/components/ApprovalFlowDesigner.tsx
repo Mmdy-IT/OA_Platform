@@ -32,7 +32,15 @@ import {
   Tooltip,
   message,
 } from "antd";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type {
   PointerEvent as ReactPointerEvent,
   ReactNode,
@@ -179,7 +187,7 @@ function createNode(type: ApprovalNodeType, field = ""): ApprovalNode {
     approver_type: "user",
     roles: [],
     user_ids: [],
-    mode: "any",
+    mode: "sequential",
     empty_approver_action: "transfer_admin",
     empty_approver_user_id: null,
     same_submitter_action: "skip",
@@ -216,7 +224,7 @@ function normalizeNode(node: ApprovalNode): ApprovalNode {
   return {
     ...node,
     roles: normalizeRoles(node.roles || []),
-    mode: node.mode || "any",
+    mode: node.mode || "sequential",
     empty_approver_action:
       node.empty_approver_action || "transfer_admin",
     empty_approver_user_id: node.empty_approver_user_id ?? null,
@@ -516,15 +524,26 @@ interface ApprovalFlowDesignerProps {
   onSaved: () => void | Promise<void>;
 }
 
-export function ApprovalFlowDesigner({
-  open,
-  catalogId,
-  catalogName,
-  catalogDescription,
-  formFields,
-  flowSummary,
-  onSaved,
-}: ApprovalFlowDesignerProps) {
+export interface ApprovalFlowDesignerHandle {
+  persistIfLoaded: () => Promise<"saved" | "skipped" | "failed">;
+  publishIfLoaded: () => Promise<"saved" | "skipped" | "failed">;
+}
+
+export const ApprovalFlowDesigner = forwardRef<
+  ApprovalFlowDesignerHandle,
+  ApprovalFlowDesignerProps
+>(function ApprovalFlowDesigner(
+  {
+    open,
+    catalogId,
+    catalogName,
+    catalogDescription,
+    formFields,
+    flowSummary,
+    onSaved,
+  },
+  ref,
+) {
   const [detail, setDetail] = useState<ApprovalFlowDetail | null>(null);
   const [draft, setDraft] = useState<ApprovalFlowPayload>(() =>
     emptyDraft(catalogId || 0, catalogName, catalogDescription),
@@ -538,6 +557,8 @@ export function ApprovalFlowDesigner({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [panning, setPanning] = useState(false);
   const [moreSettingsOpen, setMoreSettingsOpen] = useState(false);
+  const [flowLoaded, setFlowLoaded] = useState(false);
+  const [ccEditorKey, setCcEditorKey] = useState<string | null>(null);
   const panDragRef = useRef<PanDragState | null>(null);
 
   const userById = useMemo(
@@ -589,19 +610,35 @@ export function ApprovalFlowDesigner({
   }, [catalogId]);
 
   useEffect(() => {
+    setCcEditorKey(null);
+  }, [editingKey]);
+
+  useEffect(() => {
     if (!open) return;
     if (!catalogId) {
       setDetail(null);
       setDraft(emptyDraft(0, catalogName, catalogDescription));
+      setFlowLoaded(false);
+      setLoading(false);
       return;
     }
     let active = true;
     setLoading(true);
+    setFlowLoaded(false);
     const load = async () => {
       try {
-        if (flowSummary) {
-          const result = await api.approvalFlow(flowSummary.id);
-          if (!active) return;
+        let result: ApprovalFlowDetail | null = null;
+        try {
+          result = flowSummary
+            ? await api.approvalFlow(flowSummary.id)
+            : await api.approvalFlowByCatalog(catalogId);
+        } catch (caught) {
+          if (!(caught instanceof ApiError && caught.status === 404)) {
+            throw caught;
+          }
+        }
+        if (!active) return;
+        if (result) {
           setDetail(result);
           setDraft(
             detailToDraft(
@@ -617,6 +654,7 @@ export function ApprovalFlowDesigner({
             emptyDraft(catalogId, catalogName, catalogDescription),
           );
         }
+        setFlowLoaded(true);
       } catch (caught) {
         if (active) {
           message.error(
@@ -869,7 +907,9 @@ export function ApprovalFlowDesigner({
     return "";
   };
 
-  const persist = async (): Promise<ApprovalFlowDetail | null> => {
+  const persist = async (
+    silent = false,
+  ): Promise<ApprovalFlowDetail | null> => {
     const error = validate();
     if (error) {
       message.error(error);
@@ -900,8 +940,11 @@ export function ApprovalFlowDesigner({
           catalogDescription,
         ),
       );
+      setFlowLoaded(true);
       await onSaved();
-      message.success("审批流程草稿已保存");
+      if (!silent) {
+        message.success("审批流程草稿已保存");
+      }
       return result;
     } catch (caught) {
       message.error(
@@ -912,6 +955,45 @@ export function ApprovalFlowDesigner({
       setSaving(false);
     }
   };
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      persistIfLoaded: async () => {
+        if (!flowLoaded || !detail) return "skipped";
+        const result = await persist(true);
+        return result ? "saved" : "failed";
+      },
+      publishIfLoaded: async () => {
+        if (!flowLoaded || !detail) return "skipped";
+        const saved = await persist(true);
+        if (!saved) return "failed";
+        try {
+          const result = await api.publishApprovalFlow(saved.id);
+          setDetail(result);
+          setDraft(
+            detailToDraft(
+              result,
+              catalogId || 0,
+              catalogName,
+              catalogDescription,
+            ),
+          );
+          await onSaved();
+          return "saved";
+        } catch (caught) {
+          message.error(
+            caught instanceof ApiError
+              ? caught.message
+              : "审批流程发布失败",
+          );
+          return "failed";
+        }
+      },
+    }),
+    // The latest draft is intentionally read from the render closure.
+    [flowLoaded, detail, draft],
+  );
 
   const publish = async () => {
     setPublishing(true);
@@ -1037,12 +1119,35 @@ export function ApprovalFlowDesigner({
   };
 
   const renderCcEditor = (node: ApprovalNode) => {
-    const selected =
+    const configured =
       node.cc_type === "role"
         ? node.cc_roles.length > 0
         : node.cc_type === "user"
           ? node.cc_user_ids.length > 0
           : true;
+    if (!configured && ccEditorKey !== node.key) {
+      return (
+        <div className="approval-node-editor-section">
+          <div className="approval-node-editor-section-head">
+            <div>
+              <h4>抄送人设置</h4>
+              <span>默认不设置抄送人</span>
+            </div>
+            <Button
+              type="link"
+              size="small"
+              icon={<PlusOutlined />}
+              onClick={() => setCcEditorKey(node.key)}
+            >
+              添加抄送人
+            </Button>
+          </div>
+          <p className="approval-setting-footnote">
+            需要通知其他人员时再添加；抄送人只接收通知，不处理审批。
+          </p>
+        </div>
+      );
+    }
     return (
       <div className="approval-node-editor-section">
         <div className="approval-node-editor-section-head">
@@ -1050,17 +1155,18 @@ export function ApprovalFlowDesigner({
             <h4>抄送人设置</h4>
             <span>抄送人只接收通知，不需要处理审批</span>
           </div>
-          {selected && (
+          {configured && (
             <Button
               type="link"
               size="small"
-              onClick={() =>
+              onClick={() => {
+                setCcEditorKey(null);
                 updateNode(node.key, {
                   cc_type: "user",
                   cc_user_ids: [],
                   cc_roles: [],
-                })
-              }
+                });
+              }}
             >
               清空抄送
             </Button>
@@ -1818,4 +1924,4 @@ export function ApprovalFlowDesigner({
       </Modal>
     </div>
   );
-}
+});

@@ -32,7 +32,7 @@ import {
 import type { ColumnsType } from "antd/es/table";
 import type { DataNode } from "antd/es/tree";
 import dayjs from "dayjs";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   APPROVAL_FIELD_GROUPS,
   APPROVAL_FIELD_TYPES,
@@ -41,6 +41,7 @@ import {
 } from "../approvalFields";
 import { api, ApiError } from "../api";
 import { ApprovalFlowDesigner } from "../components/ApprovalFlowDesigner";
+import type { ApprovalFlowDesignerHandle } from "../components/ApprovalFlowDesigner";
 import { ApprovalPhonePreview } from "../components/ApprovalPhonePreview";
 import { PageHeader } from "../components/PageHeader";
 import type {
@@ -179,6 +180,7 @@ export function ApprovalCatalogPage() {
   const [groupName, setGroupName] = useState("");
   const [editingGroupId, setEditingGroupId] = useState<number | null>(null);
   const [groupSaving, setGroupSaving] = useState(false);
+  const flowDesignerRef = useRef<ApprovalFlowDesignerHandle>(null);
 
   const load = async () => {
     setLoading(true);
@@ -266,6 +268,12 @@ export function ApprovalCatalogPage() {
     };
     setSaving(true);
     try {
+      if (editing) {
+        const flowStatus = publish
+          ? await flowDesignerRef.current?.publishIfLoaded()
+          : await flowDesignerRef.current?.persistIfLoaded();
+        if (flowStatus === "failed") return;
+      }
       if (editing) {
         await api.updateApprovalCatalog(editing.id, payload);
         message.success(publish ? "审批已发布" : "审批已保存");
@@ -1979,6 +1987,7 @@ export function ApprovalCatalogPage() {
               label: "流程设计",
               children: (
                 <ApprovalFlowDesigner
+                  ref={flowDesignerRef}
                   open={open && activeTab === "flow"}
                   catalogId={editing?.id || null}
                   catalogName={form.name}

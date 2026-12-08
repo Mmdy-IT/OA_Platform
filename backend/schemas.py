@@ -197,7 +197,7 @@ class ApprovalNode(BaseModel):
     ] = "role"
     roles: list[str] = Field(default_factory=list, max_length=20)
     user_ids: list[int] = Field(default_factory=list)
-    mode: Literal["any", "all", "sequential"] = "any"
+    mode: Literal["any", "all", "sequential"] = "sequential"
     empty_approver_action: Literal[
         "auto_pass", "assign_user", "transfer_admin"
     ] = "transfer_admin"

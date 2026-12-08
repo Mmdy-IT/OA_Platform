@@ -168,6 +168,21 @@ def get_flow(flow_id: int) -> dict:
         return data
 
 
+def get_flow_by_catalog(catalog_id: int) -> dict:
+    with db_cursor() as conn:
+        row = conn.execute(
+            """
+            SELECT id FROM approval_flows
+             WHERE catalog_id = ?
+             LIMIT 1
+            """,
+            (catalog_id,),
+        ).fetchone()
+    if not row:
+        raise ApprovalFlowError("审批流程不存在")
+    return get_flow(int(row["id"]))
+
+
 def flow_options() -> list[dict]:
     with db_cursor() as conn:
         rows = conn.execute(

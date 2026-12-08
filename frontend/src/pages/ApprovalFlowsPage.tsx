@@ -67,7 +67,7 @@ function newNode(index: number): ApprovalNode {
     approver_type: "user",
     roles: [],
     user_ids: [],
-    mode: "any",
+    mode: "sequential",
     empty_approver_action: "transfer_admin",
     empty_approver_user_id: null,
     same_submitter_action: "skip",

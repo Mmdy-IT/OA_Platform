@@ -116,6 +116,45 @@ def test_flow_can_bind_catalog_approval(client, login_as):
     assert published.json()["status"] == "active"
 
 
+def test_flow_can_be_loaded_by_catalog_and_defaults_to_sequential(
+    client, login_as
+):
+    login_as(client, "admin", "Admin@123")
+    catalog = client.get("/api/approval-catalog?scope=active").json()["items"]
+    assert catalog
+    response = client.post(
+        "/api/approval-flows",
+        json={
+            "name": "按审批回读流程",
+            "code": "CATALOG_LOOKUP",
+            "description": "",
+            "catalog_id": catalog[0]["id"],
+            "applicable_template_ids": [],
+            "definition": {
+                "nodes": [
+                    {
+                        "key": "approval",
+                        "name": "审批节点",
+                        "type": "approval",
+                        "approver_type": "role",
+                        "roles": ["admin"],
+                    }
+                ]
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    flow = response.json()
+    loaded = client.get(
+        f"/api/approval-flows/by-catalog/{catalog[0]['id']}"
+    )
+    assert loaded.status_code == 200, loaded.text
+    assert loaded.json()["id"] == flow["id"]
+    assert loaded.json()["draft"]["definition"]["nodes"][0]["mode"] == (
+        "sequential"
+    )
+
+
 def test_approval_flow_publish_and_template_binding(client, login_as):
     login_as(client, "legal", "Legal@123")
     template = create_plain_template(client)

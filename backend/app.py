@@ -1510,6 +1510,17 @@ def approval_flow_users(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+@app.get("/api/approval-flows/by-catalog/{catalog_id}")
+def get_approval_flow_by_catalog(
+    catalog_id: int,
+    _user: dict = Depends(require_approval_flow_access),
+):
+    try:
+        return approval_flows.get_flow_by_catalog(catalog_id)
+    except approval_flows.ApprovalFlowError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @app.get("/api/approval-flows/{flow_id}")
 def get_approval_flow(
     flow_id: int,

@@ -341,6 +341,8 @@ export const api = {
     }>("/approval-access/me"),
   approvalFlow: (id: number | string) =>
     request<ApprovalFlowDetail>(`/approval-flows/${id}`),
+  approvalFlowByCatalog: (catalogId: number | string) =>
+    request<ApprovalFlowDetail>(`/approval-flows/by-catalog/${catalogId}`),
   createApprovalFlow: (payload: ApprovalFlowPayload) =>
     request<ApprovalFlowDetail>("/approval-flows", {
       method: "POST",
