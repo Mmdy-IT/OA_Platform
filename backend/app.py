@@ -1579,6 +1579,8 @@ def _approval_catalog_dict(row) -> dict:
 
 
 def _can_submit_catalog(settings: dict, user: dict) -> bool:
+    if user.get("role") == "admin":
+        return True
     scope = str(settings.get("submitter_scope") or "all")
     if scope in {"all", "permission"}:
         return True

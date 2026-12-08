@@ -157,15 +157,6 @@ function filterDepartmentTree(
     .filter((item): item is ApprovalDepartmentNode => Boolean(item));
 }
 
-function flattenDepartmentMembers(
-  nodes: ApprovalDepartmentNode[],
-): ApprovalDepartmentMember[] {
-  return nodes.flatMap((node) => [
-    ...node.members,
-    ...flattenDepartmentMembers(node.children),
-  ]);
-}
-
 export function ApprovalCatalogPage() {
   const [items, setItems] = useState<ApprovalCatalogItem[]>([]);
   const [flows, setFlows] = useState<ApprovalFlowSummary[]>([]);
@@ -842,12 +833,6 @@ export function ApprovalCatalogPage() {
                 .map((value) => Number(value))
                 .filter((value) => Number.isFinite(value) && value > 0)
             : [];
-          const memberById = new Map(
-            flattenDepartmentMembers(departmentTree).map((member) => [
-              member.id,
-              member,
-            ]),
-          );
           const handleDefaultUsersCheck = (checked: unknown) => {
             const keys: string[] = Array.isArray(checked)
               ? (checked as string[])
@@ -856,11 +841,8 @@ export function ApprovalCatalogPage() {
               .filter((key) => key.startsWith("user:"))
               .map((key) => Number(key.slice(5)))
               .filter((value) => Number.isFinite(value) && value > 0);
-            const names = userIds
-              .map((id) => memberById.get(id)?.display_name)
-              .filter((name): name is string => Boolean(name));
             updateField(index, {
-              default_value: names.join("、"),
+              default_value: "",
               settings: {
                 ...(field.settings || {}),
                 default_type: "specified",
@@ -903,8 +885,7 @@ export function ApprovalCatalogPage() {
                   onChange={(value) => {
                     const next = value || "none";
                     updateField(index, {
-                      default_value:
-                        next === "specified" ? field.default_value || "" : "",
+                      default_value: "",
                       settings: {
                         ...(field.settings || {}),
                         default_type: next,
