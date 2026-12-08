@@ -15,6 +15,8 @@ import type {
   Contract,
   ContractAttachment,
   ContractApproverRequirement,
+  GenericApprovalDefinition,
+  GenericApprovalRequest,
   BundleRule,
   BundleRulePayload,
   BundleRequirement,
@@ -241,6 +243,8 @@ export const api = {
     request<{ items: ApprovalDepartmentNode[] }>(
       "/approval-catalog/departments",
     ),
+  orgDepartments: () =>
+    request<{ items: ApprovalDepartmentNode[] }>("/org/departments"),
   approvalLaunchData: () =>
     request<{
       categories: string[];
@@ -252,6 +256,81 @@ export const api = {
         items: string[];
       };
     }>("/approval-launch-data"),
+  genericApprovalDefinition: (catalogId: number | string) =>
+    request<GenericApprovalDefinition>(
+      `/approval-requests/catalog/${catalogId}`,
+    ),
+  genericApprovalRequirements: (
+    catalogId: number,
+    formValues: Record<string, unknown>,
+  ) =>
+    request<{ items: ContractApproverRequirement[] }>(
+      "/approval-requests/requirements",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          catalog_id: catalogId,
+          form_values: formValues,
+        }),
+      },
+    ),
+  createGenericApproval: (payload: {
+    catalog_id: number;
+    form_values: Record<string, unknown>;
+    approver_selections: Record<string, number[]>;
+  }) =>
+    request<GenericApprovalRequest>("/approval-requests", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  genericApprovalCenter: () =>
+    request<{
+      todo: ContractSummary[];
+      done: ContractSummary[];
+      cc: ContractSummary[];
+      mine: ContractSummary[];
+      other: ContractSummary[];
+    }>("/approval-requests/center"),
+  genericApproval: (id: number | string) =>
+    request<GenericApprovalRequest>(`/approval-requests/${id}`),
+  reviewGenericApproval: (
+    id: number | string,
+    payload: { decision: "approve" | "reject"; comment: string },
+  ) =>
+    request<GenericApprovalRequest>(`/approval-requests/${id}/review`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  genericApprovals: (params?: {
+    scope?: "mine" | "all";
+    status?: string;
+    q?: string;
+  }) => {
+    const search = new URLSearchParams();
+    if (params?.scope) search.set("scope", params.scope);
+    if (params?.status) search.set("status", params.status);
+    if (params?.q) search.set("q", params.q);
+    const query = search.toString();
+    return request<ListResponse<ContractSummary>>(
+      `/approval-requests${query ? `?${query}` : ""}`,
+    );
+  },
+  deleteGenericApproval: (id: number | string) =>
+    request<{ ok: boolean }>(`/approval-requests/${id}`, {
+      method: "DELETE",
+    }),
+  uploadGenericApprovalFiles: (files: File[]) => {
+    const form = new FormData();
+    files.forEach((file) => form.append("files", file));
+    return request<{
+      items: {
+        name: string;
+        stored_name: string;
+        size: number;
+        content_type: string;
+      }[];
+    }>("/approval-requests/upload", { method: "POST", body: form });
+  },
   createApprovalCatalog: (payload: ApprovalCatalogPayload) =>
     request<ApprovalCatalogItem>("/approval-catalog", {
       method: "POST",

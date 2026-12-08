@@ -1,0 +1,338 @@
+import {
+  ArrowLeftOutlined,
+  CheckCircleOutlined,
+  CloseCircleOutlined,
+  ClockCircleOutlined,
+  DownloadOutlined,
+} from "@ant-design/icons";
+import {
+  Alert,
+  Button,
+  Input,
+  Modal,
+  Result,
+  Skeleton,
+  Tag,
+  Timeline,
+  message,
+} from "antd";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { api, ApiError } from "../api";
+import { useAuth } from "../auth";
+import { PageHeader } from "../components/PageHeader";
+import type {
+  ApprovalFormField,
+  GenericApprovalRequest,
+} from "../types";
+import { formatDateTime } from "../utils";
+
+const STATUS_LABEL = {
+  pending: "审批中",
+  approved: "已通过",
+  rejected: "已驳回",
+  canceled: "已撤销",
+} as const;
+
+function displayValue(field: ApprovalFormField, value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (field.type === "attachment" || field.type === "image") {
+    if (Array.isArray(value)) {
+      return value
+        .map((item) =>
+          typeof item === "object" && item
+            ? String((item as { name?: string }).name || "")
+            : String(item),
+        )
+        .filter(Boolean)
+        .join("、");
+    }
+  }
+  if (Array.isArray(value)) return value.map(String).join("、");
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+export function GenericApprovalDetailPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const [request, setRequest] = useState<GenericApprovalRequest | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [decision, setDecision] = useState<"approve" | "reject" | null>(null);
+  const [comment, setComment] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      setRequest(await api.genericApproval(id || ""));
+    } catch (caught) {
+      setError(
+        caught instanceof ApiError ? caught.message : "审批详情加载失败",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  const canReview = useMemo(
+    () =>
+      Boolean(
+        request &&
+          request.status === "pending" &&
+          request.tasks.some(
+            (task) =>
+              task.status === "pending" &&
+              task.is_active &&
+              task.node_key === request.current_node_key &&
+              task.approver_id === user?.id,
+          ),
+      ),
+    [request, user?.id],
+  );
+
+  const submitReview = async () => {
+    if (!request || !decision) return;
+    if (decision === "reject" && !comment.trim()) {
+      message.warning("驳回时请填写审批意见");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const updated = await api.reviewGenericApproval(request.id, {
+        decision,
+        comment: comment.trim(),
+      });
+      setRequest(updated);
+      setDecision(null);
+      setComment("");
+      message.success(decision === "approve" ? "审批已通过" : "审批已驳回");
+    } catch (caught) {
+      message.error(
+        caught instanceof ApiError ? caught.message : "审批失败",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="page-stack">
+        <Skeleton active paragraph={{ rows: 8 }} />
+      </div>
+    );
+  }
+  if (error || !request) {
+    return (
+      <Result
+        status="warning"
+        title="无法打开审批"
+        subTitle={error}
+        extra={
+          <Button onClick={() => navigate("/approvals/center")}>
+            返回审批中心
+          </Button>
+        }
+      />
+    );
+  }
+
+  return (
+    <div className="page-stack">
+      <PageHeader
+        eyebrow={`APPROVAL · ${request.request_no}`}
+        title={request.approval_name}
+        description={`${request.category} · ${request.creator_name} · ${request.creator_department || "未设置部门"}`}
+        actions={
+          <Button
+            icon={<ArrowLeftOutlined />}
+            onClick={() => navigate("/approvals/center")}
+          >
+            返回审批中心
+          </Button>
+        }
+      />
+      <div className="generic-approval-detail">
+        <section className="panel generic-approval-detail-main">
+          <div className="panel-head">
+            <div>
+              <span className="panel-eyebrow">FORM DETAIL</span>
+              <h3>审批表单</h3>
+            </div>
+            <Tag
+              color={
+                request.status === "approved"
+                  ? "success"
+                  : request.status === "rejected"
+                    ? "error"
+                    : "processing"
+              }
+              bordered={false}
+            >
+              {STATUS_LABEL[request.status]}
+            </Tag>
+          </div>
+          <div className="generic-approval-detail-fields">
+            {request.form_schema.map((field) => (
+              <div key={field.key}>
+                <span>{field.label || field.key}</span>
+                <strong>
+                  {displayValue(field, request.form_values[field.key])}
+                </strong>
+              </div>
+            ))}
+          </div>
+          {canReview && (
+            <div className="generic-approval-review-actions">
+              <Button
+                type="primary"
+                icon={<CheckCircleOutlined />}
+                onClick={() => {
+                  setComment("");
+                  setDecision("approve");
+                }}
+              >
+                通过
+              </Button>
+              <Button
+                danger
+                icon={<CloseCircleOutlined />}
+                onClick={() => {
+                  setComment("");
+                  setDecision("reject");
+                }}
+              >
+                驳回
+              </Button>
+            </div>
+          )}
+        </section>
+
+        <aside className="panel generic-approval-flow">
+          <div className="panel-head">
+            <div>
+              <span className="panel-eyebrow">APPROVAL FLOW</span>
+              <h3>审批进度</h3>
+            </div>
+          </div>
+          <div className="generic-approval-summary">
+            <span>当前处理人</span>
+            <strong>{request.current_handler || "—"}</strong>
+            <span>提交时间</span>
+            <strong>{formatDateTime(request.submitted_at)}</strong>
+            <span>完成时间</span>
+            <strong>
+              {request.finished_at
+                ? formatDateTime(request.finished_at)
+                : "—"}
+            </strong>
+          </div>
+          <Timeline
+            className="generic-approval-timeline"
+            items={[
+              {
+                color: "green",
+                dot: <CheckCircleOutlined />,
+                children: (
+                  <div>
+                    <strong>发起审批</strong>
+                    <span>
+                      {request.creator_name} ·{" "}
+                      {formatDateTime(request.submitted_at)}
+                    </span>
+                  </div>
+                ),
+              },
+              ...request.tasks.map((task) => ({
+                color:
+                  task.status === "approved"
+                    ? "green"
+                    : task.status === "rejected"
+                      ? "red"
+                      : task.status === "pending"
+                        ? "blue"
+                        : "gray",
+                dot:
+                  task.status === "pending" ? (
+                    <ClockCircleOutlined />
+                  ) : task.status === "rejected" ? (
+                    <CloseCircleOutlined />
+                  ) : (
+                    <CheckCircleOutlined />
+                  ),
+                children: (
+                  <div>
+                    <strong>{task.node_name}</strong>
+                    <span>
+                      {task.approver_name} ·{" "}
+                      {task.status === "pending"
+                        ? "处理中"
+                        : task.status === "approved"
+                          ? "已通过"
+                          : task.status === "rejected"
+                            ? "已驳回"
+                            : "已跳过"}
+                    </span>
+                    {task.comment && <p>{task.comment}</p>}
+                  </div>
+                ),
+              })),
+            ]}
+          />
+          {request.cc.length > 0 && (
+            <div className="generic-approval-cc">
+              <span>抄送</span>
+              <strong>
+                {request.cc.map((item) => item.user_name).join("、")}
+              </strong>
+            </div>
+          )}
+        </aside>
+      </div>
+
+      <Modal
+        open={!!decision}
+        title={decision === "approve" ? "通过审批？" : "驳回审批？"}
+        okText={decision === "approve" ? "确认通过" : "确认驳回"}
+        cancelText="取消"
+        okButtonProps={{ danger: decision === "reject" }}
+        confirmLoading={submitting}
+        onOk={() => void submitReview()}
+        onCancel={() => {
+          if (submitting) return;
+          setDecision(null);
+          setComment("");
+        }}
+      >
+        <Alert
+          type={decision === "reject" ? "warning" : "info"}
+          showIcon
+          message={
+            decision === "reject"
+              ? "驳回后发起人需修改后重新提交"
+              : "审批通过后将进入下一节点或完成审批"
+          }
+        />
+        <Input.TextArea
+          rows={4}
+          value={comment}
+          onChange={(event) => setComment(event.target.value)}
+          placeholder={
+            decision === "reject"
+              ? "请填写驳回原因"
+              : "审批意见（选填）"
+          }
+          style={{ marginTop: 14 }}
+        />
+      </Modal>
+    </div>
+  );
+}

@@ -320,6 +320,81 @@ MYSQL_SCHEMA_STATEMENTS: tuple[str, ...] = (
     ) {TABLE_OPTIONS}
     """,
     f"""
+    CREATE TABLE IF NOT EXISTS oa_approval_requests (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        request_no VARCHAR(100) NOT NULL,
+        catalog_id BIGINT NOT NULL,
+        approval_name VARCHAR(255) NOT NULL,
+        category VARCHAR(100) NOT NULL DEFAULT '',
+        form_schema_json LONGTEXT NOT NULL,
+        form_values_json LONGTEXT NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending',
+        flow_id BIGINT NULL,
+        flow_version_id BIGINT NULL,
+        current_node_key VARCHAR(100) NOT NULL DEFAULT '',
+        condition_trace_json LONGTEXT NOT NULL,
+        definition_snapshot_json LONGTEXT NOT NULL,
+        creator_id BIGINT NOT NULL,
+        creator_name VARCHAR(150) NOT NULL,
+        creator_department VARCHAR(255) NOT NULL DEFAULT '',
+        submitted_at VARCHAR(40) NOT NULL,
+        finished_at VARCHAR(40) NULL,
+        created_at VARCHAR(40) NOT NULL,
+        updated_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uk_oa_approval_requests_no (request_no),
+        KEY idx_oa_approval_requests_creator (creator_id, status),
+        KEY idx_oa_approval_requests_catalog (catalog_id, status),
+        CONSTRAINT fk_oa_approval_requests_creator
+            FOREIGN KEY (creator_id) REFERENCES oa_users(id)
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_approval_request_tasks (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        request_id BIGINT NOT NULL,
+        node_key VARCHAR(100) NOT NULL,
+        node_name VARCHAR(255) NOT NULL,
+        approver_id BIGINT NOT NULL,
+        approver_name VARCHAR(150) NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending',
+        is_active TINYINT NOT NULL DEFAULT 1,
+        comment TEXT NOT NULL DEFAULT (''),
+        acted_at VARCHAR(40) NULL,
+        created_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uk_oa_approval_request_tasks
+            (request_id, node_key, approver_id),
+        KEY idx_oa_approval_request_tasks_user
+            (approver_id, status, is_active),
+        CONSTRAINT fk_oa_approval_request_tasks_request
+            FOREIGN KEY (request_id) REFERENCES oa_approval_requests(id)
+            ON DELETE CASCADE,
+        CONSTRAINT fk_oa_approval_request_tasks_approver
+            FOREIGN KEY (approver_id) REFERENCES oa_users(id)
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_approval_request_cc (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        request_id BIGINT NOT NULL,
+        node_key VARCHAR(100) NOT NULL,
+        node_name VARCHAR(255) NOT NULL,
+        user_id BIGINT NOT NULL,
+        user_name VARCHAR(150) NOT NULL,
+        created_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uk_oa_approval_request_cc
+            (request_id, node_key, user_id),
+        KEY idx_oa_approval_request_cc_user (user_id, request_id),
+        CONSTRAINT fk_oa_approval_request_cc_request
+            FOREIGN KEY (request_id) REFERENCES oa_approval_requests(id)
+            ON DELETE CASCADE,
+        CONSTRAINT fk_oa_approval_request_cc_user
+            FOREIGN KEY (user_id) REFERENCES oa_users(id)
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
     CREATE TABLE IF NOT EXISTS oa_approval_catalog (
         id BIGINT NOT NULL AUTO_INCREMENT,
         template_id BIGINT NULL,

@@ -25,7 +25,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import approval_flows, contract_archive, db as db_module, party_db, user_permissions, warehouse_db
+from . import (
+    approval_flows,
+    contract_archive,
+    db as db_module,
+    generic_approvals,
+    party_db,
+    user_permissions,
+    warehouse_db,
+)
 from .amounts import apply_auto_amounts, apply_table_row_auto_values
 from .contract_number import (
     DEFAULT_CONTRACT_CODE,
@@ -55,6 +63,8 @@ from .roles import has_any_role, has_role, normalize_roles, primary_role, roles_
 from .schemas import (
     ContractCreate,
     ContractSubmitRequest,
+    GenericApprovalCreate,
+    GenericApprovalRequirementsRequest,
     ContractUpdate,
     ApprovalFlowPayload,
     ApprovalCatalogPayload,
@@ -274,6 +284,10 @@ def _load_json(raw: str | None, default):
 
 def _attachments_root() -> Path:
     return Path(db_module.DATA_DIR) / "attachments"
+
+
+def _approval_upload_root() -> Path:
+    return Path(db_module.DATA_DIR) / "approval_uploads"
 
 
 def _attachment_dict(row) -> dict:
@@ -1843,6 +1857,14 @@ def list_approval_catalog_departments(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+@app.get("/api/org/departments")
+def list_org_departments(_user: dict = Depends(get_current_user)):
+    try:
+        return {"items": user_permissions.department_tree()}
+    except user_permissions.UserPermissionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 @app.get("/api/approval-launch-data")
 def approval_launch_data(user: dict = Depends(get_current_user)):
     with db_cursor() as conn:
@@ -1905,6 +1927,193 @@ def approval_launch_data(user: dict = Depends(get_current_user)):
             "items": access["approval_items"],
         },
     }
+
+
+@app.get("/api/approval-requests/catalog/{catalog_id}")
+def generic_approval_definition(
+    catalog_id: int,
+    _user: dict = Depends(get_current_user),
+):
+    try:
+        return generic_approvals.catalog_definition(catalog_id)
+    except generic_approvals.GenericApprovalError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.post("/api/approval-requests/requirements")
+def generic_approval_requirements(
+    payload: GenericApprovalRequirementsRequest,
+    user: dict = Depends(get_current_user),
+):
+    with db_cursor() as conn:
+        row = conn.execute(
+            "SELECT settings_json FROM oa_approval_catalog WHERE id = ?",
+            (payload.catalog_id,),
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="审批不存在")
+    if not _can_submit_catalog(_load_json(row["settings_json"], {}), user):
+        raise HTTPException(status_code=403, detail="你不在该审批的可提交范围内")
+    _require_approval_access(user, f"catalog:{payload.catalog_id}")
+    try:
+        return {
+            "items": generic_approvals.approver_requirements(
+                payload.catalog_id, payload.form_values, user
+            )
+        }
+    except generic_approvals.GenericApprovalError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/approval-requests", status_code=status.HTTP_201_CREATED)
+def create_generic_approval(
+    payload: GenericApprovalCreate,
+    user: dict = Depends(get_current_user),
+):
+    with db_cursor() as conn:
+        row = conn.execute(
+            "SELECT settings_json FROM oa_approval_catalog WHERE id = ?",
+            (payload.catalog_id,),
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="审批不存在")
+    if not _can_submit_catalog(_load_json(row["settings_json"], {}), user):
+        raise HTTPException(status_code=403, detail="你不在该审批的可提交范围内")
+    _require_approval_access(user, f"catalog:{payload.catalog_id}")
+    try:
+        return generic_approvals.create_request(
+            payload.catalog_id,
+            payload.form_values,
+            payload.approver_selections,
+            user,
+        )
+    except generic_approvals.GenericApprovalError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/approval-requests/center")
+def generic_approval_center(user: dict = Depends(get_current_user)):
+    return generic_approvals.center_requests(user)
+
+
+@app.get("/api/approval-requests")
+def list_generic_approvals(
+    scope: str = "mine",
+    status_value: str = Query(default="", alias="status"),
+    q: str = "",
+    user: dict = Depends(get_current_user),
+):
+    try:
+        items = generic_approvals.list_requests(
+            user,
+            scope=scope,
+            status=status_value,
+            query=q,
+        )
+    except generic_approvals.GenericApprovalError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return {"items": items, "total": len(items)}
+
+
+@app.get("/api/approval-requests/{request_id}")
+def get_generic_approval(
+    request_id: int,
+    user: dict = Depends(get_current_user),
+):
+    try:
+        item = generic_approvals.get_request(request_id)
+    except generic_approvals.GenericApprovalError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    participant_ids = {
+        int(task["approver_id"]) for task in item.get("tasks", [])
+    } | {int(cc["user_id"]) for cc in item.get("cc", [])}
+    if (
+        int(item["creator_id"]) != int(user["id"])
+        and int(user["id"]) not in participant_ids
+        and not has_role(user, "admin")
+    ):
+        raise HTTPException(status_code=403, detail="无权查看该审批")
+    return item
+
+
+@app.post("/api/approval-requests/{request_id}/review")
+def review_generic_approval(
+    request_id: int,
+    payload: ReviewRequest,
+    user: dict = Depends(get_current_user),
+):
+    try:
+        return generic_approvals.review_request(
+            request_id,
+            user,
+            decision=payload.decision,
+            comment=payload.comment,
+        )
+    except generic_approvals.GenericApprovalTaskError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except generic_approvals.GenericApprovalError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.delete("/api/approval-requests/{request_id}")
+def delete_generic_approval(
+    request_id: int,
+    user: dict = Depends(get_current_user),
+):
+    try:
+        generic_approvals.delete_request(request_id, user)
+    except generic_approvals.GenericApprovalError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return {"ok": True}
+
+
+@app.post("/api/approval-requests/upload")
+async def upload_generic_approval_files(
+    files: list[UploadFile] = File(...),
+    _user: dict = Depends(get_current_user),
+):
+    if not files:
+        raise HTTPException(status_code=422, detail="请选择要上传的附件")
+    allowed_suffixes = {
+        ".xlsx",
+        ".xls",
+        ".docx",
+        ".doc",
+        ".pdf",
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".gif",
+        ".webp",
+    }
+    root = _approval_upload_root()
+    root.mkdir(parents=True, exist_ok=True)
+    items = []
+    for upload in files:
+        original_name = Path(upload.filename or "附件").name[:255]
+        suffix = Path(original_name).suffix.lower()
+        if suffix not in allowed_suffixes:
+            raise HTTPException(
+                status_code=400,
+                detail=f"附件 {original_name} 的类型不受支持",
+            )
+        payload = await upload.read()
+        if len(payload) > 20 * 1024 * 1024:
+            raise HTTPException(
+                status_code=413,
+                detail=f"附件 {original_name} 超过 20MB",
+            )
+        stored_name = f"{secrets.token_hex(16)}{suffix}"
+        (root / stored_name).write_bytes(payload)
+        items.append(
+            {
+                "name": original_name,
+                "stored_name": stored_name,
+                "size": len(payload),
+                "content_type": upload.content_type or "",
+            }
+        )
+    return {"items": items}
 
 
 @app.post("/api/approval-catalog", status_code=status.HTTP_201_CREATED)

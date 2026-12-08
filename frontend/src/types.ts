@@ -171,6 +171,7 @@ export type ContractTableAdjustments = Record<string, ContractTableRow[]>;
 
 export interface ContractSummary {
   id: number;
+  source?: "contract" | "generic";
   contract_no: string;
   contract_code: string;
   title: string;
@@ -245,6 +246,61 @@ export interface ContractApproverRequirement {
     job_title: string;
     department: string;
   }[];
+}
+
+export interface ApprovalRequestTask {
+  id: number;
+  node_key: string;
+  node_name: string;
+  approver_id: number;
+  approver_name: string;
+  status: "pending" | "approved" | "rejected" | "skipped";
+  is_active: boolean;
+  comment: string;
+  acted_at: string | null;
+}
+
+export interface ApprovalRequestCc {
+  id: number;
+  node_key: string;
+  node_name: string;
+  user_id: number;
+  user_name: string;
+  created_at: string;
+}
+
+export interface GenericApprovalDefinition {
+  id: number;
+  name: string;
+  category: string;
+  description: string;
+  form_schema: ApprovalFormField[];
+  flow_ready: boolean;
+  flow_id: number | null;
+}
+
+export interface GenericApprovalRequest {
+  id: number;
+  source: "generic";
+  request_no: string;
+  catalog_id: number;
+  approval_name: string;
+  category: string;
+  form_schema: ApprovalFormField[];
+  form_values: Record<string, unknown>;
+  status: "pending" | "approved" | "rejected" | "canceled";
+  creator_id: number;
+  creator_name: string;
+  creator_department: string;
+  current_node_key: string;
+  current_handler: string;
+  definition: ApprovalFlowDefinition;
+  tasks: ApprovalRequestTask[];
+  cc: ApprovalRequestCc[];
+  submitted_at: string;
+  finished_at: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ContractApproval {

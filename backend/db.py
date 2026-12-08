@@ -36,6 +36,9 @@ TABLE_MAP = {
     "contract_approvals": "oa_contract_approvals",
     "contract_approval_tasks": "oa_contract_approval_tasks",
     "contract_approval_cc": "oa_contract_approval_cc",
+    "approval_requests": "oa_approval_requests",
+    "approval_request_tasks": "oa_approval_request_tasks",
+    "approval_request_cc": "oa_approval_request_cc",
 }
 
 
@@ -268,6 +271,70 @@ CREATE TABLE IF NOT EXISTS contract_approval_cc (
 
 CREATE INDEX IF NOT EXISTS idx_contract_approval_cc_user
     ON contract_approval_cc(user_id, contract_id);
+
+CREATE TABLE IF NOT EXISTS approval_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_no TEXT NOT NULL UNIQUE,
+    catalog_id INTEGER NOT NULL,
+    approval_name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT '',
+    form_schema_json TEXT NOT NULL DEFAULT '[]',
+    form_values_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'rejected', 'canceled')),
+    flow_id INTEGER,
+    flow_version_id INTEGER,
+    current_node_key TEXT NOT NULL DEFAULT '',
+    condition_trace_json TEXT NOT NULL DEFAULT '{}',
+    definition_snapshot_json TEXT NOT NULL DEFAULT '{"nodes": []}',
+    creator_id INTEGER NOT NULL REFERENCES users(id),
+    creator_name TEXT NOT NULL,
+    creator_department TEXT NOT NULL DEFAULT '',
+    submitted_at TEXT NOT NULL,
+    finished_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_approval_requests_creator
+    ON approval_requests(creator_id, status);
+CREATE INDEX IF NOT EXISTS idx_approval_requests_catalog
+    ON approval_requests(catalog_id, status);
+
+CREATE TABLE IF NOT EXISTS approval_request_tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id INTEGER NOT NULL
+        REFERENCES approval_requests(id) ON DELETE CASCADE,
+    node_key TEXT NOT NULL,
+    node_name TEXT NOT NULL,
+    approver_id INTEGER NOT NULL REFERENCES users(id),
+    approver_name TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'rejected', 'skipped')),
+    is_active INTEGER NOT NULL DEFAULT 1,
+    comment TEXT NOT NULL DEFAULT '',
+    acted_at TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE(request_id, node_key, approver_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_approval_request_tasks_user
+    ON approval_request_tasks(approver_id, status, is_active);
+
+CREATE TABLE IF NOT EXISTS approval_request_cc (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id INTEGER NOT NULL
+        REFERENCES approval_requests(id) ON DELETE CASCADE,
+    node_key TEXT NOT NULL,
+    node_name TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    user_name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(request_id, node_key, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_approval_request_cc_user
+    ON approval_request_cc(user_id, request_id);
 
 CREATE TABLE IF NOT EXISTS oa_approval_catalog (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

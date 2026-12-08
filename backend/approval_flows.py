@@ -395,6 +395,15 @@ def _condition_value(contract, field: str) -> str:
         return str(contract["title"] or "")
     if field == "contract_no":
         return str(contract["contract_no"] or "")
+    try:
+        form_values = _json(contract["form_values_json"], {})
+    except (KeyError, IndexError, TypeError):
+        form_values = {}
+    if field in form_values:
+        value = form_values.get(field)
+        if isinstance(value, (list, dict)):
+            return json.dumps(value, ensure_ascii=False)
+        return str(value or "")
     return ""
 
 

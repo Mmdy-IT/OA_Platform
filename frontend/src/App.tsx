@@ -21,6 +21,8 @@ import { BundleRulesPage } from "./pages/BundleRulesPage";
 import { ContractDetailPage } from "./pages/ContractDetailPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { EditContractPage } from "./pages/EditContractPage";
+import { GenericApprovalCreatePage } from "./pages/GenericApprovalCreatePage";
+import { GenericApprovalDetailPage } from "./pages/GenericApprovalDetailPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MobilePreviewPage } from "./pages/MobilePreviewPage";
 import { NewContractPage } from "./pages/NewContractPage";
@@ -185,6 +187,18 @@ export default function App() {
                       <ApprovalLaunchPage />
                     </RequirePermission>
                   }
+                />
+                <Route
+                  path="/approvals/new"
+                  element={
+                    <RequirePermission permissions={["approvals_launch"]}>
+                      <GenericApprovalCreatePage />
+                    </RequirePermission>
+                  }
+                />
+                <Route
+                  path="/approval-requests/:id"
+                  element={<GenericApprovalDetailPage />}
                 />
                 <Route
                   path="/approvals/center"

@@ -54,10 +54,14 @@ const PAGE_NAMES: Record<string, string> = {
 function pageNameFor(pathname: string): string {
   if (pathname === "/contracts") return "发起审批";
   if (pathname === "/contracts/new") return "起草合同";
+  if (pathname === "/approvals/new") return "审批管理 / 发起审批";
   if (pathname.startsWith("/contracts/") && pathname.endsWith("/edit")) {
     return "编辑合同";
   }
   if (pathname.startsWith("/contracts/")) return "合同详情";
+  if (pathname.startsWith("/approval-requests/")) {
+    return "审批管理 / 审批详情";
+  }
   if (pathname === "/templates/new") return "合同管理 / 新建合同模板";
   if (pathname.startsWith("/templates/") && pathname.endsWith("/edit")) {
     return "合同管理 / 编辑合同模板";
@@ -97,6 +101,8 @@ const MODULE_ICONS: Record<string, ReactNode> = {
 };
 
 function modulePathFor(pathname: string): string {
+  if (pathname === "/approvals/new") return "/approvals/launch";
+  if (pathname.startsWith("/approval-requests/")) return "/approvals/center";
   if (pathname.startsWith("/approvals/launch")) return "/approvals/launch";
   if (pathname.startsWith("/approvals/center")) return "/approvals/center";
   if (pathname.startsWith("/approvals/flows")) return "/approvals/catalog";

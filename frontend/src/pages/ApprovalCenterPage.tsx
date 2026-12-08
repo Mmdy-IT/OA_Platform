@@ -51,19 +51,29 @@ export function ApprovalCenterPage() {
       canReview ? api.contracts({ scope: "all", status: "approved" }) : Promise.resolve({ items: [], total: 0 }),
       canReview ? api.contracts({ scope: "all", status: "rejected" }) : Promise.resolve({ items: [], total: 0 }),
       canReview ? api.contracts({ scope: "all" }) : Promise.resolve({ items: [], total: 0 }),
+      api.genericApprovalCenter(),
     ] as const;
     Promise.all(requests)
-      .then(([pendingMine, myAll, ccItems, pendingAll, approvedAll, rejectedAll, all]) => {
+      .then(([pendingMine, myAll, ccItems, pendingAll, approvedAll, rejectedAll, all, generic]) => {
         if (!active) return;
-        setTodo(canReview ? pendingAll.items : pendingMine.items);
-        setMine(myAll.items);
-        setCc(ccItems.items);
+        setTodo([
+          ...(canReview ? pendingAll.items : pendingMine.items),
+          ...generic.todo,
+        ]);
+        setMine([...myAll.items, ...generic.mine]);
+        setCc([...ccItems.items, ...generic.cc]);
         setDone(
-          [...approvedAll.items, ...rejectedAll.items].filter(
-            (item) => item.reviewer_id === user?.id,
-          ),
+          [
+            ...[...approvedAll.items, ...rejectedAll.items].filter(
+              (item) => item.reviewer_id === user?.id,
+            ),
+            ...generic.done,
+          ],
         );
-        setOther(canReview ? all.items : myAll.items);
+        setOther([
+          ...(canReview ? all.items : myAll.items),
+          ...generic.other,
+        ]);
       })
       .catch((caught) => {
         if (active) setError(caught instanceof ApiError ? caught.message : "审批中心数据加载失败");
@@ -118,7 +128,18 @@ export function ApprovalCenterPage() {
       key: "action",
       width: 100,
       render: (_, item) => (
-        <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => navigate(`/contracts/${item.id}`)}>
+        <Button
+          type="link"
+          size="small"
+          icon={<EyeOutlined />}
+          onClick={() =>
+            navigate(
+              item.source === "generic"
+                ? `/approval-requests/${item.id}`
+                : `/contracts/${item.id}`,
+            )
+          }
+        >
           查看
         </Button>
       ),
@@ -131,7 +152,8 @@ export function ApprovalCenterPage() {
         preserveSelectedRowKeys: true,
         onChange: (keys: Key[]) => setSelectedRowKeys(keys),
         getCheckboxProps: (record: ContractSummary) => ({
-          disabled: record.creator_id === user?.id,
+          disabled:
+            record.source === "generic" || record.creator_id === user?.id,
         }),
       }
     : undefined;
@@ -142,7 +164,7 @@ export function ApprovalCenterPage() {
     selectable = false,
   ) => (
     <Table
-      rowKey="id"
+      rowKey={(record) => `${record.source || "contract"}:${record.id}`}
       loading={loading}
       columns={columns}
       dataSource={data}
@@ -162,7 +184,9 @@ export function ApprovalCenterPage() {
     setBatchSubmitting(true);
     try {
       const result = await api.batchReviewContracts(
-        selectedRowKeys.map((key) => Number(key)),
+        selectedRowKeys.map((key) =>
+          Number(String(key).split(":").pop()),
+        ),
         {
           decision: batchDecision,
           comment: batchComment.trim(),
@@ -271,7 +295,7 @@ export function ApprovalCenterPage() {
       <PageHeader
         eyebrow="APPROVAL CENTER"
         title="审批中心"
-        description="查看待办、已办、抄送、我发起的和其他审批。审批详情仍在合同详情页完成。"
+        description="查看合同和通用审批的待办、已办、抄送及发起记录。"
       />
       {error && <div className="inline-error">{error}</div>}
       <div className="panel approval-center-tabs">

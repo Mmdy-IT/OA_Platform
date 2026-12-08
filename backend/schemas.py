@@ -489,6 +489,17 @@ class ContractSubmitRequest(BaseModel):
     approver_selections: dict[str, list[int]] = Field(default_factory=dict)
 
 
+class GenericApprovalRequirementsRequest(BaseModel):
+    catalog_id: int
+    form_values: dict[str, Any] = Field(default_factory=dict)
+
+
+class GenericApprovalCreate(BaseModel):
+    catalog_id: int
+    form_values: dict[str, Any] = Field(default_factory=dict)
+    approver_selections: dict[str, list[int]] = Field(default_factory=dict)
+
+
 class ReviewRequest(BaseModel):
     decision: Literal["approve", "reject"]
     comment: str = Field(default="", max_length=2000)

@@ -39,11 +39,17 @@ export function ApprovalDataPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const result = await api.contracts({
-        scope: canViewAll ? "all" : "mine",
-        status: status || undefined,
-      });
-      setItems(result.items);
+      const [contractResult, genericResult] = await Promise.all([
+        api.contracts({
+          scope: canViewAll ? "all" : "mine",
+          status: status || undefined,
+        }),
+        api.genericApprovals({
+          scope: canViewAll ? "all" : "mine",
+          status: status || undefined,
+        }),
+      ]);
+      setItems([...contractResult.items, ...genericResult.items]);
     } catch (caught) {
       message.error(caught instanceof ApiError ? caught.message : "审批数据加载失败");
     } finally {
@@ -86,7 +92,11 @@ export function ApprovalDataPage() {
       cancelText: "取消",
       onOk: async () => {
         try {
-          await api.deleteContract(item.id);
+          if (item.source === "generic") {
+            await api.deleteGenericApproval(item.id);
+          } else {
+            await api.deleteContract(item.id);
+          }
           message.success("审批记录已删除");
           await load();
         } catch (caught) {
@@ -137,7 +147,18 @@ export function ApprovalDataPage() {
       fixed: "right",
       render: (_, item) => (
         <div className="approval-flow-actions">
-          <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => navigate(`/contracts/${item.id}`)}>
+          <Button
+            type="link"
+            size="small"
+            icon={<EyeOutlined />}
+            onClick={() =>
+              navigate(
+                item.source === "generic"
+                  ? `/approval-requests/${item.id}`
+                  : `/contracts/${item.id}`,
+              )
+            }
+          >
             查看
           </Button>
           <Button type="link" size="small" danger icon={<DeleteOutlined />} onClick={() => remove(item)}>
@@ -184,7 +205,7 @@ export function ApprovalDataPage() {
           />
         </div>
         <Table
-          rowKey="id"
+          rowKey={(record) => `${record.source || "contract"}:${record.id}`}
           loading={loading}
           columns={columns}
           dataSource={filtered}

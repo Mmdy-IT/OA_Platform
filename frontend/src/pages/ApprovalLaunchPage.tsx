@@ -1,4 +1,4 @@
-import { Alert, Empty, Modal, Skeleton } from "antd";
+import { Alert, Empty, Skeleton } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api";
@@ -9,6 +9,7 @@ interface LaunchEntry {
   name: string;
   kind: "catalog" | "template";
   templateId?: number;
+  catalogId?: number;
 }
 
 const CATEGORY_ORDER = [
@@ -95,6 +96,7 @@ export function ApprovalLaunchPage() {
           key,
           name: item.name,
           kind: "catalog",
+            catalogId: item.id,
         });
       }
       return { category, entries };
@@ -117,11 +119,9 @@ export function ApprovalLaunchPage() {
       navigate(`/contracts/new?template=${entry.templateId}`);
       return;
     }
-    Modal.info({
-      title: `发起${entry.name}`,
-      content: "该审批类型的表单字段尚未配置，请先在审批管理中完善审批定义。",
-      okText: "知道了",
-    });
+    if (entry.kind === "catalog" && entry.catalogId) {
+      navigate(`/approvals/new?catalog=${entry.catalogId}`);
+    }
   };
 
   if (loading) {
