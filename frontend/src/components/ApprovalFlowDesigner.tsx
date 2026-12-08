@@ -49,6 +49,7 @@ import { api, ApiError } from "../api";
 import type {
   ApprovalBranch,
   ApprovalCondition,
+  ApprovalDepartmentNode,
   ApprovalFormField,
   ApprovalFlowDetail,
   ApprovalFlowPayload,
@@ -59,6 +60,7 @@ import type {
   Role,
 } from "../types";
 import { normalizeRoles, roleLabel, roleOptions } from "../roles";
+import { ApprovalMemberTreePicker } from "./ApprovalMemberTreePicker";
 
 const NODE_TYPE_META: Record<
   ApprovalNodeType,
@@ -561,6 +563,8 @@ export const ApprovalFlowDesigner = forwardRef<
     emptyDraft(catalogId || 0, catalogName, catalogDescription),
   );
   const [users, setUsers] = useState<ApprovalFlowUser[]>([]);
+  const [departments, setDepartments] = useState<ApprovalDepartmentNode[]>([]);
+  const [departmentsLoading, setDepartmentsLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -615,6 +619,12 @@ export const ApprovalFlowDesigner = forwardRef<
       .approvalFlowUsers()
       .then((result) => setUsers(result.items))
       .catch(() => setUsers([]));
+    setDepartmentsLoading(true);
+    api
+      .approvalCatalogDepartments()
+      .then((result) => setDepartments(result.items))
+      .catch(() => setDepartments([]))
+      .finally(() => setDepartmentsLoading(false));
   }, []);
 
   useEffect(() => {
@@ -1106,18 +1116,14 @@ export const ApprovalFlowDesigner = forwardRef<
           <Radio.Button value="department_head">部门负责人</Radio.Button>
         </Radio.Group>
         {selectionType === "user" && (
-          <Select
-            mode="multiple"
-            showSearch
-            optionFilterProp="label"
+          <ApprovalMemberTreePicker
             value={userIds}
+            departments={departments}
+            loading={departmentsLoading}
+            maxCount={isCc ? 100 : undefined}
             onChange={(value: number[]) =>
               updateSelection(isCc ? { cc_user_ids: value } : { user_ids: value })
             }
-            options={users.map((item) => ({
-              value: item.id,
-              label: `${item.display_name} · ${item.job_title || roleLabel(item.role)}${item.department ? ` · ${item.department}` : ""}`,
-            }))}
             placeholder={`请选择${label}`}
           />
         )}
@@ -1134,9 +1140,10 @@ export const ApprovalFlowDesigner = forwardRef<
         )}
         {!isCc && selectionType === "submitter_select" && (
           <div className="approval-submitter-select-settings">
-            <div>
-              <span className="approval-setting-label">选择方式</span>
+            <div className="approval-setting-row">
+              <span className="approval-setting-row-label">选择方式</span>
               <Radio.Group
+                className="approval-setting-radio"
                 value={node.submitter_select_mode}
                 onChange={(event) =>
                   updateNode(node.key, {
@@ -1148,9 +1155,10 @@ export const ApprovalFlowDesigner = forwardRef<
                 <Radio value="multiple">多选</Radio>
               </Radio.Group>
             </div>
-            <div>
-              <span className="approval-setting-label">选择范围</span>
+            <div className="approval-setting-row">
+              <span className="approval-setting-row-label">选择范围</span>
               <Radio.Group
+                className="approval-setting-radio"
                 value={node.submitter_select_scope}
                 onChange={(event) =>
                   updateNode(node.key, {
@@ -1164,24 +1172,16 @@ export const ApprovalFlowDesigner = forwardRef<
               </Radio.Group>
             </div>
             {node.submitter_select_scope === "users" && (
-              <Select
-                mode="multiple"
-                showSearch
-                optionFilterProp="label"
+              <ApprovalMemberTreePicker
                 value={node.submitter_select_user_ids}
-                onChange={(value: number[]) => {
-                  if (value.length > 25) {
-                    message.warning("提交人可选成员最多 25 人");
-                    return;
-                  }
+                departments={departments}
+                loading={departmentsLoading}
+                maxCount={25}
+                onChange={(value: number[]) =>
                   updateNode(node.key, {
                     submitter_select_user_ids: value,
-                  });
-                }}
-                options={users.map((item) => ({
-                  value: item.id,
-                  label: `${item.display_name} · ${item.job_title || roleLabel(item.role)}${item.department ? ` · ${item.department}` : ""}`,
-                }))}
+                  })
+                }
                 placeholder="选择提交人可选成员（最多 25 人）"
               />
             )}
@@ -1276,37 +1276,35 @@ export const ApprovalFlowDesigner = forwardRef<
             </Button>
           )}
         </div>
-        <Radio.Group
-          value={node.cc_type}
-          className="approval-setting-radio"
-          onChange={(event) =>
-            updateNode(node.key, {
-              cc_type: event.target.value,
-              cc_user_ids: [],
-              cc_roles: [],
-            })
-          }
-        >
-          <Radio value="user">指定成员</Radio>
-          <Radio value="role">角色</Radio>
-          <Radio value="creator">提交人本人</Radio>
-          <Radio value="supervisor">上级</Radio>
-          <Radio value="department_head">部门负责人</Radio>
-        </Radio.Group>
+        <div className="approval-setting-row">
+          <span className="approval-setting-row-label">抄送方式</span>
+          <Radio.Group
+            value={node.cc_type}
+            className="approval-setting-radio"
+            onChange={(event) =>
+              updateNode(node.key, {
+                cc_type: event.target.value,
+                cc_user_ids: [],
+                cc_roles: [],
+              })
+            }
+          >
+            <Radio value="user">指定成员</Radio>
+            <Radio value="role">角色</Radio>
+            <Radio value="creator">提交人本人</Radio>
+            <Radio value="supervisor">上级</Radio>
+            <Radio value="department_head">部门负责人</Radio>
+          </Radio.Group>
+        </div>
         {node.cc_type === "user" && (
-          <Select
-            mode="multiple"
-            allowClear
-            showSearch
-            optionFilterProp="label"
+          <ApprovalMemberTreePicker
             value={node.cc_user_ids}
+            departments={departments}
+            loading={departmentsLoading}
+            maxCount={100}
             onChange={(value: number[]) =>
               updateNode(node.key, { cc_user_ids: value })
             }
-            options={users.map((item) => ({
-              value: item.id,
-              label: `${item.display_name} · ${item.job_title || roleLabel(item.role)}${item.department ? ` · ${item.department}` : ""}`,
-            }))}
             placeholder="请选择抄送人"
           />
         )}
@@ -1353,17 +1351,20 @@ export const ApprovalFlowDesigner = forwardRef<
             <span>决定多人审批时如何完成当前节点</span>
           </div>
         </div>
-        <Radio.Group
-          value={node.mode}
-          className="approval-setting-radio"
-          onChange={(event) =>
-            updateNode(node.key, { mode: event.target.value })
-          }
-        >
-          <Radio value="any">或签（一名审批人同意即可）</Radio>
-          <Radio value="all">会签（需所有审批人同意）</Radio>
-          <Radio value="sequential">依次审批（按顺序依次审批）</Radio>
-        </Radio.Group>
+        <div className="approval-setting-row">
+          <span className="approval-setting-row-label">审批方式</span>
+          <Radio.Group
+            value={node.mode}
+            className="approval-setting-radio"
+            onChange={(event) =>
+              updateNode(node.key, { mode: event.target.value })
+            }
+          >
+            <Radio value="any">或签（一名审批人同意即可）</Radio>
+            <Radio value="all">会签（需所有审批人同意）</Radio>
+            <Radio value="sequential">依次审批（按顺序依次审批）</Radio>
+          </Radio.Group>
+        </div>
       </div>
 
       <div className="approval-node-editor-section">
@@ -1373,31 +1374,37 @@ export const ApprovalFlowDesigner = forwardRef<
             <span>角色或部门下没有匹配人员时如何处理</span>
           </div>
         </div>
-        <Radio.Group
-          value={node.empty_approver_action}
-          className="approval-setting-radio"
-          onChange={(event) =>
-            updateNode(node.key, {
-              empty_approver_action: event.target.value,
-            })
-          }
-        >
-          <Radio value="transfer_admin">转交给系统管理员</Radio>
-          <Radio value="auto_pass">自动通过</Radio>
-          <Radio value="assign_user">指定人员审批</Radio>
-        </Radio.Group>
-        {node.empty_approver_action === "assign_user" && (
-          <Select
-            showSearch
-            optionFilterProp="label"
-            value={node.empty_approver_user_id}
-            onChange={(value: number | null) =>
-              updateNode(node.key, { empty_approver_user_id: value })
+        <div className="approval-setting-row">
+          <span className="approval-setting-row-label">处理方式</span>
+          <Radio.Group
+            value={node.empty_approver_action}
+            className="approval-setting-radio"
+            onChange={(event) =>
+              updateNode(node.key, {
+                empty_approver_action: event.target.value,
+              })
             }
-            options={users.map((item) => ({
-              value: item.id,
-              label: `${item.display_name} · ${item.job_title || roleLabel(item.role)}${item.department ? ` · ${item.department}` : ""}`,
-            }))}
+          >
+            <Radio value="transfer_admin">转交给系统管理员</Radio>
+            <Radio value="auto_pass">自动通过</Radio>
+            <Radio value="assign_user">指定人员审批</Radio>
+          </Radio.Group>
+        </div>
+        {node.empty_approver_action === "assign_user" && (
+          <ApprovalMemberTreePicker
+            value={
+              node.empty_approver_user_id
+                ? [node.empty_approver_user_id]
+                : []
+            }
+            departments={departments}
+            loading={departmentsLoading}
+            maxCount={1}
+            onChange={(value: number[]) =>
+              updateNode(node.key, {
+                empty_approver_user_id: value[0] ?? null,
+              })
+            }
             placeholder="请选择兜底审批人"
           />
         )}
@@ -1420,20 +1427,23 @@ export const ApprovalFlowDesigner = forwardRef<
             <span>处理审批人就是流程发起人的场景</span>
           </div>
         </div>
-        <Radio.Group
-          value={node.same_submitter_action}
-          className="approval-setting-radio"
-          onChange={(event) =>
-            updateNode(node.key, {
-              same_submitter_action: event.target.value,
-            })
-          }
-        >
-          <Radio value="skip">自动跳过</Radio>
-          <Radio value="self">由提交人对自己审批</Radio>
-          <Radio value="supervisor">转交给直属上级审批</Radio>
-          <Radio value="department_head">转交给部门负责人审批</Radio>
-        </Radio.Group>
+        <div className="approval-setting-row">
+          <span className="approval-setting-row-label">处理方式</span>
+          <Radio.Group
+            value={node.same_submitter_action}
+            className="approval-setting-radio"
+            onChange={(event) =>
+              updateNode(node.key, {
+                same_submitter_action: event.target.value,
+              })
+            }
+          >
+            <Radio value="skip">自动跳过</Radio>
+            <Radio value="self">由提交人对自己审批</Radio>
+            <Radio value="supervisor">转交给直属上级审批</Radio>
+            <Radio value="department_head">转交给部门负责人审批</Radio>
+          </Radio.Group>
+        </div>
       </div>
 
       <div className="approval-settings-hint">

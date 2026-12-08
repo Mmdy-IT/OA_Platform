@@ -919,7 +919,6 @@ export function ApprovalCatalogPage() {
                         checkable
                         blockNode
                         showLine
-                        defaultExpandAll
                         treeData={departmentNodesToTree(departmentTree)}
                         checkedKeys={defaultUserIds.map(
                           (userId) => `user:${userId}`,

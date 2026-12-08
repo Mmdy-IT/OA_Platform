@@ -27,9 +27,10 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
-import { roleLabel } from "../roles";
+import { ApprovalMemberTreePicker } from "../components/ApprovalMemberTreePicker";
 import { PageHeader } from "../components/PageHeader";
 import type {
+  ApprovalDepartmentNode,
   ApprovalFlowDetail,
   ApprovalFlowPayload,
   ApprovalFlowSummary,
@@ -142,6 +143,8 @@ export function ApprovalFlowsPage() {
   const [templates, setTemplates] = useState<Template[]>([]);
   const [catalogItems, setCatalogItems] = useState<ApprovalCatalogItem[]>([]);
   const [users, setUsers] = useState<ApprovalFlowUser[]>([]);
+  const [departments, setDepartments] = useState<ApprovalDepartmentNode[]>([]);
+  const [departmentsLoading, setDepartmentsLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -180,6 +183,18 @@ export function ApprovalFlowsPage() {
       })
       .catch(() => {
         if (active) setUsers([]);
+      });
+    setDepartmentsLoading(true);
+    api
+      .approvalCatalogDepartments()
+      .then((result) => {
+        if (active) setDepartments(result.items);
+      })
+      .catch(() => {
+        if (active) setDepartments([]);
+      })
+      .finally(() => {
+        if (active) setDepartmentsLoading(false);
       });
     return () => {
       active = false;
@@ -780,11 +795,10 @@ export function ApprovalFlowsPage() {
             </label>
             <label>
               审批人
-              <Select
-                mode="multiple"
-                showSearch
-                optionFilterProp="label"
+              <ApprovalMemberTreePicker
                 value={editingNode.user_ids}
+                departments={departments}
+                loading={departmentsLoading}
                 onChange={(value: number[]) =>
                   updateNode(editingNodeIndex, {
                     approver_type: "user",
@@ -792,10 +806,6 @@ export function ApprovalFlowsPage() {
                     roles: [],
                   })
                 }
-                options={users.map((item) => ({
-                  value: item.id,
-                  label: `${item.display_name} · ${item.job_title || roleLabel(item.role)}${item.department ? ` · ${item.department}` : ""}`,
-                }))}
                 placeholder="请选择审批人"
               />
             </label>

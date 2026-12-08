@@ -8324,7 +8324,7 @@ button.template-card:hover {
 .approval-node-editor {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 .approval-node-editor > label {
@@ -8590,14 +8590,25 @@ button.template-card:hover {
 }
 
 .flow-edge {
+  position: relative;
   display: flex;
-  height: 32px;
+  width: 100%;
+  height: 36px;
   align-items: center;
-  flex-direction: column;
   justify-content: center;
 }
 
-.flow-edge-line,
+.flow-edge-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  height: auto;
+  background: #c7cfbe;
+  transform: translateX(-50%);
+}
+
 .flow-end-line {
   display: block;
   width: 1px;
@@ -8610,11 +8621,13 @@ button.template-card:hover {
 }
 
 .flow-add-node {
-  position: relative;
+  position: absolute;
+  top: 50%;
+  left: 50%;
   display: grid;
   width: 18px;
   height: 18px;
-  margin: -2px 0;
+  margin: 0;
   padding: 0;
   border: 1px solid #d2d9ca;
   border-radius: 50%;
@@ -8626,6 +8639,8 @@ button.template-card:hover {
   place-items: center;
   transition: border-color 0.16s ease, color 0.16s ease, opacity 0.16s ease;
   opacity: 0.72;
+  transform: translate(-50%, -50%);
+  z-index: 1;
 }
 
 .flow-add-node:hover {
@@ -8934,8 +8949,8 @@ button.template-card:hover {
 .approval-node-editor-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px;
+  gap: 12px;
+  padding: 16px;
   border: 1px solid var(--palette-moss);
   border-radius: 12px;
   background: #fafbf7;
@@ -8946,6 +8961,8 @@ button.template-card:hover {
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #edf0e8;
 }
 
 .approval-node-editor-section-head h4 {
@@ -8962,6 +8979,7 @@ button.template-card:hover {
 .approval-node-type-radio {
   display: flex;
   flex-wrap: wrap;
+  gap: 6px;
 }
 
 .approval-node-type-radio .ant-radio-button-wrapper {
@@ -8974,25 +8992,26 @@ button.template-card:hover {
   gap: 12px;
 }
 
-.approval-submitter-select-settings > div:not(.approval-node-editor-tip) {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
+.approval-setting-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
 }
 
-.approval-setting-label {
-  min-width: 58px;
+.approval-setting-row-label {
+  padding-top: 2px;
   color: #5f6d50;
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 650;
+  line-height: 1.6;
 }
 
 .approval-setting-radio {
   display: flex;
-  flex-direction: column;
   align-items: flex-start;
-  gap: 9px;
+  flex-wrap: wrap;
+  gap: 8px 18px;
 }
 
 .approval-setting-radio .ant-radio-wrapper {
@@ -9006,6 +9025,94 @@ button.template-card:hover {
   color: #8b9780;
   font-size: 9px;
   line-height: 1.6;
+}
+
+.approval-member-tree-picker {
+  overflow: hidden;
+  border: 1px solid #dfe5d7;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.approval-member-tree-trigger {
+  display: flex;
+  width: 100%;
+  min-height: 34px;
+  padding: 7px 10px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 0;
+  color: #68755c;
+  background: #fff;
+  cursor: pointer;
+  font-size: 10.5px;
+  text-align: left;
+}
+
+.approval-member-tree-trigger:hover {
+  background: #fafbf7;
+}
+
+.approval-member-tree-trigger > span {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+}
+
+.approval-member-tree-trigger > span .anticon:first-child {
+  color: #7c8c6b;
+}
+
+.approval-member-tree-panel {
+  display: flex;
+  padding: 10px;
+  flex-direction: column;
+  gap: 9px;
+  border-top: 1px solid #edf0e8;
+  background: #fcfdf9;
+}
+
+.approval-member-tree-body {
+  max-height: 280px;
+  padding: 8px;
+  overflow-y: auto;
+  border: 1px solid #e7ebdf;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.approval-member-tree-empty {
+  padding: 20px 12px;
+  color: #929d87;
+  font-size: 10px;
+  text-align: center;
+}
+
+.approval-member-tree-summary {
+  color: #7f8b74;
+  font-size: 9.5px;
+}
+
+.approval-member-tree-body .ant-tree {
+  color: #536049;
+  background: transparent;
+  font-size: 10.5px;
+}
+
+.approval-member-tree-body .ant-tree-node-content-wrapper {
+  line-height: 25px;
+}
+
+.approval-node-editor-section .ant-select {
+  width: 100%;
+}
+
+.approval-node-editor-section .approval-node-editor-tip,
+.approval-node-editor-section .approval-setting-footnote,
+.approval-node-editor-section > .approval-node-editor-tip {
+  grid-column: 1 / -1;
 }
 
 .approval-settings-hint {
