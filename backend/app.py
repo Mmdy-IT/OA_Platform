@@ -1118,7 +1118,7 @@ def login(payload: LoginRequest, response: Response):
         "username": row["username"],
         "display_name": row["display_name"],
         "role": row["role"],
-        "roles": roles_from_values(row.get("role"), row.get("roles_json")),
+        "roles": roles_from_values(row["role"], row["roles_json"]),
         "department": user_permissions.department_text(row),
     }
     profile = resolve_access_profile(user)
@@ -2734,7 +2734,19 @@ def list_contracts(
 ):
     clauses = []
     params: list = []
-    if scope == "all":
+    if scope == "cc":
+        clauses.append(
+            """
+            EXISTS (
+                SELECT 1 FROM contract_approval_cc cc
+                 WHERE cc.contract_id = contracts.id
+                   AND cc.user_id = ?
+            )
+            AND contracts.status <> 'draft'
+            """
+        )
+        params.append(user["id"])
+    elif scope == "all":
         if not has_role(user, "admin") and "reviews" not in set(
             user.get("permissions") or []
         ):
@@ -2763,6 +2775,7 @@ def list_contracts(
                    AND ca.status = 'pending'
                    AND t.approver_id = ?
                    AND t.status = 'pending'
+                   AND t.is_active = 1
               )
             )
             """
@@ -2791,6 +2804,7 @@ def list_contracts(
                          ON t.approval_id = ca.id
                         AND t.node_key = ca.current_node_key
                         AND t.status = 'pending'
+                        AND t.is_active = 1
                       WHERE ca.contract_id = contracts.id
                         AND ca.status = 'pending'
                    ) AS flow_current_handler
@@ -3573,7 +3587,24 @@ def _perform_contract_review(
         if row["status"] != "pending":
             raise HTTPException(status_code=409, detail="仅待审核合同可以执行审核")
         if row["creator_id"] == user["id"]:
-            raise HTTPException(status_code=409, detail="不能审核本人发起的合同")
+            own_task = conn.execute(
+                """
+                SELECT 1
+                  FROM contract_approvals ca
+                  JOIN contract_approval_tasks t
+                    ON t.approval_id = ca.id
+                   AND t.node_key = ca.current_node_key
+                 WHERE ca.contract_id = ?
+                   AND ca.status = 'pending'
+                   AND t.approver_id = ?
+                   AND t.status = 'pending'
+                   AND t.is_active = 1
+                 LIMIT 1
+                """,
+                (contract_id, user["id"]),
+            ).fetchone()
+            if not own_task:
+                raise HTTPException(status_code=409, detail="不能审核本人发起的合同")
         now = utcnow()
         try:
             flow_result = approval_flows.act_on_approval(

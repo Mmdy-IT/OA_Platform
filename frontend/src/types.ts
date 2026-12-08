@@ -218,8 +218,18 @@ export interface ContractApprovalTask {
   approver_id: number;
   approver_name: string;
   status: "pending" | "approved" | "rejected" | "skipped";
+  is_active: boolean;
   comment: string;
   acted_at: string | null;
+}
+
+export interface ContractApprovalCc {
+  id: number;
+  node_key: string;
+  node_name: string;
+  user_id: number;
+  user_name: string;
+  created_at: string;
 }
 
 export interface ContractApproval {
@@ -240,6 +250,7 @@ export interface ContractApproval {
     active_node_keys?: string[];
   };
   tasks: ContractApprovalTask[];
+  cc: ContractApprovalCc[];
   started_at: string;
   finished_at: string | null;
 }
@@ -389,7 +400,10 @@ export interface ApprovalNode {
     | "department_head";
   roles: Role[];
   user_ids: number[];
-  mode: "any" | "all";
+  mode: "any" | "all" | "sequential";
+  empty_approver_action: "auto_pass" | "assign_user" | "transfer_admin";
+  empty_approver_user_id: number | null;
+  same_submitter_action: "self" | "skip" | "supervisor" | "department_head";
   condition: ApprovalCondition | null;
   cc_type:
     | "role"
@@ -404,6 +418,7 @@ export interface ApprovalNode {
 
 export interface ApprovalFlowDefinition {
   nodes: ApprovalNode[];
+  duplicate_approver_policy: "skip" | "repeat";
 }
 
 export interface ApprovalFlowPayload {

@@ -11,7 +11,7 @@ from typing import Any
 import pymysql
 
 from .config import get_database_name, get_table_name
-from .db import db_cursor
+from .db import active_backend, db_cursor
 from .feishu import FeishuAuthError, get_feishu_client
 from .party_db import connection_config
 from .roles import (
@@ -473,6 +473,16 @@ def _employee_table() -> str:
     database = get_database_name()
     table = get_table_name("employee", "OA_EMPLOYEE_TABLE", "mmdy_employee_info")
     return f"{_identifier(database, '员工数据库')}.{_identifier(table, '员工数据表')}"
+
+
+def _approval_task_table() -> str:
+    database = get_database_name()
+    table = get_table_name(
+        "contract_approval_tasks",
+        "OA_CONTRACT_APPROVAL_TASKS_TABLE",
+        "oa_contract_approval_tasks",
+    )
+    return f"{_identifier(database, '审批任务数据库')}.{_identifier(table, '审批任务数据表')}"
 
 
 def _request_table() -> str:
@@ -1663,6 +1673,7 @@ def _sync_employee_permissions(cursor, *, force: bool = False) -> int:
             """,
             params,
         )
+    _transfer_departed_pending_tasks(cursor)
     try:
         cursor.execute(
             f"""
@@ -1683,6 +1694,112 @@ def _sync_employee_permissions(cursor, *, force: bool = False) -> int:
     _EMPLOYEE_SYNC_READY = True
     clear_permission_cache()
     return len(params)
+
+
+def _transfer_departed_pending_tasks(cursor) -> int:
+    """Move active pending tasks away from employees who have left."""
+    users_table = _full_table()
+    employee_table = _employee_table()
+    tasks_table = _approval_task_table()
+    try:
+        cursor.execute(
+            f"""
+            SELECT t.`id`, t.`approval_id`, t.`node_key`,
+                   u.`id` AS approver_id, u.`supervisor`
+              FROM {tasks_table} t
+              JOIN {users_table} u ON u.`id` = t.`approver_id`
+              JOIN {employee_table} e ON e.`union_id` = u.`union_id`
+             WHERE t.`status` = 'pending'
+               AND e.`status` <> '在职'
+            """
+        )
+        rows = list(cursor.fetchall())
+    except pymysql.MySQLError:
+        return 0
+
+    updated = 0
+    for row in rows:
+        approver_id = int(row.get("approver_id") or 0)
+        supervisor = str(row.get("supervisor") or "").strip()
+        target = None
+        if supervisor:
+            cursor.execute(
+                f"""
+                SELECT `id`, `display_name`
+                  FROM {users_table}
+                 WHERE `display_name` = %s
+                    OR `display_name` LIKE %s
+                 ORDER BY `id` ASC
+                 LIMIT 1
+                """,
+                (supervisor, f"{supervisor} ·%"),
+            )
+            target = cursor.fetchone()
+        if not target:
+            cursor.execute(
+                f"""
+                SELECT `id`, `display_name`
+                  FROM {users_table}
+                 WHERE `role` = '系统管理员'
+                    OR `roles_json` LIKE '%%系统管理员%%'
+                 ORDER BY `id` ASC
+                 LIMIT 1
+                """
+            )
+            target = cursor.fetchone()
+        if not target or int(target["id"]) == approver_id:
+            continue
+        cursor.execute(
+            f"""
+            SELECT `id`
+              FROM {tasks_table}
+             WHERE `approval_id` = %s
+               AND `node_key` = %s
+               AND `approver_id` = %s
+             LIMIT 1
+            """,
+            (
+                int(row["approval_id"]),
+                str(row["node_key"]),
+                int(target["id"]),
+            ),
+        )
+        duplicate = cursor.fetchone()
+        if duplicate:
+            cursor.execute(
+                f"""
+                UPDATE {tasks_table}
+                   SET `status` = 'skipped',
+                       `comment` = CONCAT(
+                           `comment`,
+                           CASE WHEN `comment` = '' THEN '' ELSE '；' END,
+                           '审批人离职，任务已由上级承接'
+                       )
+                 WHERE `id` = %s
+                """,
+                (int(row["id"]),),
+            )
+        else:
+            cursor.execute(
+                f"""
+                UPDATE {tasks_table}
+                   SET `approver_id` = %s,
+                       `approver_name` = %s,
+                       `comment` = CONCAT(
+                           `comment`,
+                           CASE WHEN `comment` = '' THEN '' ELSE '；' END,
+                           '审批人离职，自动转交直属上级'
+                       )
+                 WHERE `id` = %s
+                """,
+                (
+                    int(target["id"]),
+                    str(target["display_name"]),
+                    int(row["id"]),
+                ),
+            )
+        updated += 1
+    return updated
 
 
 def _fetch_feishu_supervisors(union_ids: list[str]) -> dict[str, str | None]:
@@ -2514,6 +2631,46 @@ def list_approval_flow_users() -> list[dict]:
         for row in rows
         if str(row.get("username") or "") in local_ids
     ]
+
+
+def employee_status_map(union_ids: list[str]) -> dict[str, str]:
+    """Return employee employment status keyed by Feishu union_id."""
+    values = sorted(
+        {
+            str(value or "").strip()
+            for value in union_ids
+            if str(value or "").strip()
+        }
+    )
+    if not values or active_backend() != "mysql":
+        return {}
+    table = _employee_table()
+    connection = None
+    result: dict[str, str] = {}
+    try:
+        connection = _connect()
+        with connection.cursor() as cursor:
+            for start in range(0, len(values), 500):
+                chunk = values[start : start + 500]
+                placeholders = ", ".join(["%s"] * len(chunk))
+                cursor.execute(
+                    f"""
+                    SELECT `union_id`, `status`
+                      FROM {table}
+                     WHERE `union_id` IN ({placeholders})
+                    """,
+                    chunk,
+                )
+                for row in cursor.fetchall():
+                    union_id = str(row.get("union_id") or "").strip()
+                    if union_id:
+                        result[union_id] = str(row.get("status") or "").strip()
+    except pymysql.MySQLError:
+        return {}
+    finally:
+        if connection is not None:
+            connection.close()
+    return result
 
 
 def department_tree() -> list[dict]:

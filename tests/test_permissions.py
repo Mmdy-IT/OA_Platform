@@ -184,12 +184,15 @@ def test_sync_employee_roles_uses_supervisor_rules():
 
     updated = user_permissions._sync_employee_roles(cursor)
 
-    assert updated == 3
-    assert {(row[2], row[0]) for row in cursor.updates} == {
-        (1, "department_head"),
-        (4, "department_head"),
-        (5, "business"),
-    }
+    assert updated == 7
+    by_id = {row[3]: (row[0], json.loads(row[1])) for row in cursor.updates}
+    assert by_id[1] == ("部门负责人", ["业务人员", "部门负责人"])
+    assert by_id[2] == ("业务人员", ["业务人员"])
+    assert by_id[3] == ("业务人员", ["业务人员"])
+    assert by_id[4] == ("部门负责人", ["业务人员", "部门负责人"])
+    assert by_id[5] == ("业务人员", ["业务人员"])
+    assert by_id[6] == ("法务人员", ["法务人员"])
+    assert by_id[7] == ("系统管理员", ["系统管理员"])
 
 
 def test_login_returns_module_permissions(client, login_as):
@@ -293,7 +296,8 @@ def test_permission_table_role_is_authoritative(monkeypatch):
         }
     )
 
-    assert profile["role"] == "admin"
+    assert profile["role"] == "系统管理员"
+    assert profile["roles"] == ["系统管理员"]
     assert profile["department"] == "信息管理部"
     assert profile["permissions"] == ["dashboard", "contracts"]
 
@@ -362,8 +366,8 @@ def test_permission_role_change_is_not_hidden_by_default_cache(monkeypatch):
     user_permissions.clear_permission_cache()
     user = {"id": 102, "username": "role-change", "role": "business"}
 
-    assert user_permissions.resolve_access_profile(user)["role"] == "business"
-    assert user_permissions.resolve_access_profile(user)["role"] == "admin"
+    assert user_permissions.resolve_access_profile(user)["role"] == "业务人员"
+    assert user_permissions.resolve_access_profile(user)["role"] == "系统管理员"
 
 
 def test_review_permission_can_be_granted_to_any_role(monkeypatch):
@@ -531,7 +535,11 @@ def test_permission_management_endpoints(client, login_as, monkeypatch):
     captured: dict = {}
 
     def fake_update(
-        current_union_id: str, *, permissions: list[str], union_id: str
+        current_union_id: str,
+        *,
+        permissions: list[str],
+        union_id: str,
+        roles=None,
     ) -> dict:
         captured.update(
             {
@@ -864,7 +872,7 @@ def test_legacy_permission_rows_merge_into_oa_users_then_drop(monkeypatch):
     assert updates
     assert "`oa_users`" in updates[0][0]
     assert "`role` = %s" in updates[0][0]
-    assert "admin" in updates[0][1]
+    assert "系统管理员" in updates[0][1]
     assert any(
         statement.upper().startswith("DROP TABLE")
         and "`oa_user_permission`" in statement

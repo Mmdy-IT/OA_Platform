@@ -35,6 +35,7 @@ TABLE_MAP = {
     "approval_flow_versions": "oa_approval_flow_versions",
     "contract_approvals": "oa_contract_approvals",
     "contract_approval_tasks": "oa_contract_approval_tasks",
+    "contract_approval_cc": "oa_contract_approval_cc",
 }
 
 
@@ -239,6 +240,7 @@ CREATE TABLE IF NOT EXISTS contract_approval_tasks (
     approver_name TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending', 'approved', 'rejected', 'skipped')),
+    is_active INTEGER NOT NULL DEFAULT 1,
     comment TEXT NOT NULL DEFAULT '',
     acted_at TEXT,
     created_at TEXT NOT NULL,
@@ -249,6 +251,23 @@ CREATE INDEX IF NOT EXISTS idx_contract_approval_tasks_contract
     ON contract_approval_tasks(contract_id, status);
 CREATE INDEX IF NOT EXISTS idx_contract_approval_tasks_approver
     ON contract_approval_tasks(approver_id, status);
+
+CREATE TABLE IF NOT EXISTS contract_approval_cc (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    approval_id INTEGER NOT NULL
+        REFERENCES contract_approvals(id) ON DELETE CASCADE,
+    contract_id INTEGER NOT NULL
+        REFERENCES contracts(id) ON DELETE CASCADE,
+    node_key TEXT NOT NULL,
+    node_name TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    user_name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(approval_id, node_key, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_contract_approval_cc_user
+    ON contract_approval_cc(user_id, contract_id);
 
 CREATE TABLE IF NOT EXISTS oa_approval_catalog (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -555,6 +574,17 @@ def _init_sqlite() -> None:
             conn.execute(
                 "ALTER TABLE approval_flows ADD COLUMN catalog_id INTEGER"
             )
+        task_columns = {
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(contract_approval_tasks)"
+            ).fetchall()
+        }
+        if "is_active" not in task_columns:
+            conn.execute(
+                "ALTER TABLE contract_approval_tasks "
+                "ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1"
+            )
         conn.execute(
             """
             CREATE UNIQUE INDEX IF NOT EXISTS idx_approval_flows_catalog
@@ -682,6 +712,20 @@ def _init_mysql() -> None:
             conn.execute(
                 "ALTER TABLE oa_approval_catalog "
                 "ADD KEY idx_oa_approval_catalog_template (template_id)"
+            )
+        task_active_column = conn.execute(
+            """
+            SELECT COUNT(*) AS total
+              FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE()
+               AND TABLE_NAME = 'oa_contract_approval_tasks'
+               AND COLUMN_NAME = 'is_active'
+            """
+        ).fetchone()
+        if not int(task_active_column["total"] or 0):
+            conn.execute(
+                "ALTER TABLE oa_contract_approval_tasks "
+                "ADD COLUMN is_active TINYINT NOT NULL DEFAULT 1"
             )
 
 

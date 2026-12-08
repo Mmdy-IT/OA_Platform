@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from backend import db
+from backend import approval_flows, db
 from backend.approval_flows import _resolve_approvers
 
 
@@ -491,6 +491,13 @@ def test_flow_supports_cc_handler_and_branch_nodes(client, login_as):
 
     detail = client.get(f"/api/contracts/{contract['id']}").json()
     assert detail["approval"]["current_node_key"] == "legal"
+    assert "陈晨 · 商务经理" in [
+        item["user_name"] for item in detail["approval"]["cc"]
+    ]
+    cc_scope = client.get(
+        "/api/contracts", params={"scope": "cc"}
+    ).json()["items"]
+    assert any(item["id"] == contract["id"] for item in cc_scope)
 
     login_as(client, "legal", "Legal@123")
     first = client.post(
@@ -521,6 +528,7 @@ def test_handover_updates_running_snapshot_and_flow_definition(client, login_as)
             "code": "HANDOVER_NODE",
             "applicable_template_ids": [template["id"]],
             "definition": {
+                "duplicate_approver_policy": "repeat",
                 "nodes": [
                     {
                         "key": "first",
@@ -591,3 +599,288 @@ def test_handover_updates_running_snapshot_and_flow_definition(client, login_as)
     flow_detail = client.get(f"/api/approval-flows/{flow['id']}").json()
     for node in flow_detail["published"]["definition"]["nodes"]:
         assert node["user_ids"] == [target["id"]]
+
+
+def test_sequential_approval_activates_one_approver_at_a_time(client, login_as):
+    login_as(client, "legal", "Legal@123")
+    legal_id = client.get("/api/auth/me").json()["user"]["id"]
+    login_as(client, "admin", "Admin@123")
+    admin_id = client.get("/api/auth/me").json()["user"]["id"]
+    login_as(client, "legal", "Legal@123")
+    template = create_plain_template(client, "依次审批模板")
+    response = client.post(
+        "/api/approval-flows",
+        json={
+            "name": "依次审批流程",
+            "code": "SEQUENTIAL_APPROVAL",
+            "applicable_template_ids": [template["id"]],
+            "definition": {
+                "nodes": [
+                    {
+                        "key": "sequential",
+                        "name": "依次审批",
+                        "type": "approval",
+                        "approver_type": "user",
+                        "user_ids": [legal_id, admin_id],
+                        "mode": "sequential",
+                    }
+                ]
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    flow = response.json()
+    assert client.post(f"/api/approval-flows/{flow['id']}/publish").status_code == 200
+
+    login_as(client, "business", "Business@123")
+    contract = create_contract(client, template["id"], "依次审批合同")
+    assert client.post(f"/api/contracts/{contract['id']}/submit").status_code == 200
+    detail = client.get(f"/api/contracts/{contract['id']}").json()["approval"]
+    active_tasks = [task for task in detail["tasks"] if task["is_active"]]
+    assert [task["approver_name"] for task in active_tasks] == [
+        "林静 · 法务专员"
+    ]
+
+    login_as(client, "admin", "Admin@123")
+    blocked = client.post(
+        f"/api/contracts/{contract['id']}/review",
+        json={"decision": "approve", "comment": "不应轮到我"},
+    )
+    assert blocked.status_code == 403
+
+    login_as(client, "legal", "Legal@123")
+    first = client.post(
+        f"/api/contracts/{contract['id']}/review",
+        json={"decision": "approve", "comment": "依次审批第一人通过"},
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["status"] == "pending"
+    detail = client.get(f"/api/contracts/{contract['id']}").json()["approval"]
+    active_tasks = [task for task in detail["tasks"] if task["is_active"]]
+    assert [task["approver_name"] for task in active_tasks] == ["系统管理员"]
+
+    login_as(client, "admin", "Admin@123")
+    second = client.post(
+        f"/api/contracts/{contract['id']}/review",
+        json={"decision": "approve", "comment": "依次审批第二人通过"},
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["status"] == "approved"
+
+
+def test_duplicate_approver_is_skipped_by_default(client, login_as):
+    login_as(client, "legal", "Legal@123")
+    legal_id = client.get("/api/auth/me").json()["user"]["id"]
+    template = create_plain_template(client, "重复审批人模板")
+    response = client.post(
+        "/api/approval-flows",
+        json={
+            "name": "重复审批人流程",
+            "code": "DUPLICATE_APPROVER_DEFAULT",
+            "applicable_template_ids": [template["id"]],
+            "definition": {
+                "nodes": [
+                    {
+                        "key": "first",
+                        "name": "首次审批",
+                        "type": "approval",
+                        "approver_type": "user",
+                        "user_ids": [legal_id],
+                        "mode": "any",
+                    },
+                    {
+                        "key": "second",
+                        "name": "重复审批",
+                        "type": "approval",
+                        "approver_type": "user",
+                        "user_ids": [legal_id],
+                        "mode": "any",
+                    },
+                ]
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    flow = response.json()
+    assert client.post(f"/api/approval-flows/{flow['id']}/publish").status_code == 200
+
+    login_as(client, "business", "Business@123")
+    contract = create_contract(client, template["id"], "重复审批人合同")
+    assert client.post(f"/api/contracts/{contract['id']}/submit").status_code == 200
+
+    login_as(client, "legal", "Legal@123")
+    approved = client.post(
+        f"/api/contracts/{contract['id']}/review",
+        json={"decision": "approve", "comment": "重复节点自动跳过"},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved"
+
+
+def test_empty_approver_can_auto_pass(client, login_as):
+    login_as(client, "legal", "Legal@123")
+    template = create_plain_template(client, "空审批人模板")
+    response = client.post(
+        "/api/approval-flows",
+        json={
+            "name": "空审批人流程",
+            "code": "EMPTY_APPROVER_AUTO_PASS",
+            "applicable_template_ids": [template["id"]],
+            "definition": {
+                "nodes": [
+                    {
+                        "key": "empty",
+                        "name": "空审批人节点",
+                        "type": "approval",
+                        "approver_type": "role",
+                        "roles": ["不存在的角色"],
+                        "mode": "any",
+                        "empty_approver_action": "auto_pass",
+                    },
+                    {
+                        "key": "admin",
+                        "name": "管理员审批",
+                        "type": "approval",
+                        "approver_type": "role",
+                        "roles": ["admin"],
+                        "mode": "any",
+                    },
+                ]
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    flow = response.json()
+    assert client.post(f"/api/approval-flows/{flow['id']}/publish").status_code == 200
+
+    login_as(client, "business", "Business@123")
+    contract = create_contract(client, template["id"], "空审批人合同")
+    assert client.post(f"/api/contracts/{contract['id']}/submit").status_code == 200
+    detail = client.get(f"/api/contracts/{contract['id']}").json()["approval"]
+    assert detail["current_node_key"] == "admin"
+
+
+def test_submitter_can_approve_self_when_configured(client, login_as):
+    login_as(client, "admin", "Admin@123")
+    template = create_plain_template(client, "本人审批模板")
+    response = client.post(
+        "/api/approval-flows",
+        json={
+            "name": "本人审批流程",
+            "code": "SELF_APPROVAL",
+            "applicable_template_ids": [template["id"]],
+            "definition": {
+                "nodes": [
+                    {
+                        "key": "self",
+                        "name": "本人审批",
+                        "type": "approval",
+                        "approver_type": "creator",
+                        "mode": "any",
+                        "same_submitter_action": "self",
+                    }
+                ]
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    flow = response.json()
+    assert client.post(f"/api/approval-flows/{flow['id']}/publish").status_code == 200
+
+    contract = create_contract(client, template["id"], "本人审批合同")
+    assert client.post(f"/api/contracts/{contract['id']}/submit").status_code == 200
+    approved = client.post(
+        f"/api/contracts/{contract['id']}/review",
+        json={"decision": "approve", "comment": "本人确认"},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved"
+
+
+def test_submitter_is_skipped_by_default_in_creator_nodes(client, login_as):
+    login_as(client, "legal", "Legal@123")
+    template = create_plain_template(client, "提交人自动跳过模板")
+    response = client.post(
+        "/api/approval-flows",
+        json={
+            "name": "提交人自动跳过流程",
+            "code": "SELF_SKIP",
+            "applicable_template_ids": [template["id"]],
+            "definition": {
+                "nodes": [
+                    {
+                        "key": "self",
+                        "name": "提交人节点",
+                        "type": "approval",
+                        "approver_type": "creator",
+                        "mode": "any",
+                    },
+                    {
+                        "key": "admin",
+                        "name": "管理员审批",
+                        "type": "approval",
+                        "approver_type": "role",
+                        "roles": ["admin"],
+                        "mode": "any",
+                    },
+                ]
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    flow = response.json()
+    assert client.post(f"/api/approval-flows/{flow['id']}/publish").status_code == 200
+
+    login_as(client, "business", "Business@123")
+    contract = create_contract(client, template["id"], "提交人自动跳过合同")
+    assert client.post(f"/api/contracts/{contract['id']}/submit").status_code == 200
+    detail = client.get(f"/api/contracts/{contract['id']}").json()["approval"]
+    assert detail["current_node_key"] == "admin"
+
+
+def test_departed_approver_transfers_to_supervisor(client, login_as, monkeypatch):
+    login_as(client, "legal", "Legal@123")
+    creator_id = client.get("/api/auth/me").json()["user"]["id"]
+    with db.db_cursor(commit=True) as conn:
+        supervisor_id = int(
+            conn.execute(
+                """
+                INSERT INTO users(
+                    username, password_hash, display_name, role, created_at
+                ) VALUES (?, '!', ?, 'business', '2026-12-08 00:00:00')
+                """,
+                ("departure_supervisor", "离职人员上级"),
+            ).lastrowid
+        )
+        departed_id = int(
+            conn.execute(
+                """
+                INSERT INTO users(
+                    username, password_hash, display_name, role,
+                    union_id, supervisor, created_at
+                ) VALUES (?, '!', ?, 'business', ?, ?, '2026-12-08 00:00:00')
+                """,
+                (
+                    "departed_approver",
+                    "已离职审批人",
+                    "on_departed",
+                    "离职人员上级",
+                ),
+            ).lastrowid
+        )
+        contract = {"id": 0, "creator_id": creator_id}
+        monkeypatch.setattr(
+            approval_flows,
+            "employee_status_map",
+            lambda union_ids: {"on_departed": "离职"},
+        )
+        approvers = approval_flows._resolve_approvers(
+            conn,
+            {
+                "approver_type": "user",
+                "user_ids": [departed_id],
+                "same_submitter_action": "skip",
+            },
+            contract,
+        )
+    assert [item["id"] for item in approvers] == [supervisor_id]

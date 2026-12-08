@@ -2,7 +2,6 @@ import {
   CheckCircleOutlined,
   CloseCircleOutlined,
   EyeOutlined,
-  InboxOutlined,
 } from "@ant-design/icons";
 import { Button, Input, Modal, Table, Tabs, Tag, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
@@ -28,6 +27,7 @@ export function ApprovalCenterPage() {
   const canReview = hasPermission(user, "reviews");
   const [todo, setTodo] = useState<ContractSummary[]>([]);
   const [done, setDone] = useState<ContractSummary[]>([]);
+  const [cc, setCc] = useState<ContractSummary[]>([]);
   const [mine, setMine] = useState<ContractSummary[]>([]);
   const [other, setOther] = useState<ContractSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,16 +46,18 @@ export function ApprovalCenterPage() {
     const requests = [
       api.contracts({ status: "pending" }),
       api.contracts(),
+      api.contracts({ scope: "cc" }),
       canReview ? api.contracts({ scope: "all", status: "pending" }) : Promise.resolve({ items: [], total: 0 }),
       canReview ? api.contracts({ scope: "all", status: "approved" }) : Promise.resolve({ items: [], total: 0 }),
       canReview ? api.contracts({ scope: "all", status: "rejected" }) : Promise.resolve({ items: [], total: 0 }),
       canReview ? api.contracts({ scope: "all" }) : Promise.resolve({ items: [], total: 0 }),
     ] as const;
     Promise.all(requests)
-      .then(([pendingMine, myAll, pendingAll, approvedAll, rejectedAll, all]) => {
+      .then(([pendingMine, myAll, ccItems, pendingAll, approvedAll, rejectedAll, all]) => {
         if (!active) return;
         setTodo(canReview ? pendingAll.items : pendingMine.items);
         setMine(myAll.items);
+        setCc(ccItems.items);
         setDone(
           [...approvedAll.items, ...rejectedAll.items].filter(
             (item) => item.reviewer_id === user?.id,
@@ -255,13 +257,13 @@ export function ApprovalCenterPage() {
       { key: "done", label: `已办 (${done.length})`, children: table(done, "暂无已办审批") },
       {
         key: "cc",
-        label: "抄送我 (0)",
-        children: <div className="approval-center-cc"><InboxOutlined /><strong>暂无抄送审批</strong><span>抄送功能将在后续审批配置中启用</span></div>,
+        label: `抄送我 (${cc.length})`,
+        children: table(cc, "暂无抄送审批"),
       },
       { key: "mine", label: `已发起 (${mine.length})`, children: table(mine, "暂无我发起的审批") },
       { key: "other", label: `其他 (${other.length})`, children: table(other, "暂无其他审批") },
     ],
-    [todo, done, mine, other, loading, canReview, selectedRowKeys, user?.id],
+    [todo, done, cc, mine, other, loading, canReview, selectedRowKeys, user?.id],
   );
 
   return (

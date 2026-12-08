@@ -8924,6 +8924,82 @@ button.template-card:hover {
   font-size: 10px;
 }
 
+.approval-setting-radio {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.approval-setting-radio .ant-radio-wrapper {
+  color: #56644b;
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.approval-setting-footnote {
+  margin: 0;
+  color: #8b9780;
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.approval-settings-hint {
+  display: flex;
+  padding: 12px 14px;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid #dfe5d6;
+  border-radius: 12px;
+  color: #5f6d50;
+  background: #f6f8f1;
+  font-size: 10px;
+  line-height: 1.65;
+}
+
+.approval-settings-hint > .anticon {
+  margin-top: 2px;
+  color: #7c8c6b;
+}
+
+.approval-settings-hint p {
+  margin: 0;
+}
+
+.approval-settings-hint .ant-btn-link {
+  height: auto;
+  padding: 0 0 0 5px;
+  font-size: 10px;
+}
+
+.approval-more-settings {
+  display: flex;
+  padding: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  border: 1px solid #e0e5d8;
+  border-radius: 12px;
+  background: #fafbf7;
+}
+
+.approval-more-settings strong,
+.approval-more-settings span {
+  display: block;
+}
+
+.approval-more-settings strong {
+  color: #465132;
+  font-size: 12px;
+}
+
+.approval-more-settings span {
+  margin-top: 5px;
+  color: #7e8a72;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
 .approval-node-editor-tip {
   padding: 10px 12px;
   border-radius: 10px;

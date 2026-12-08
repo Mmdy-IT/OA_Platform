@@ -22,6 +22,7 @@ export function MobileApprovalCenterPage() {
   const canReview = hasPermission(user, "reviews");
   const [todo, setTodo] = useState<ContractSummary[]>([]);
   const [done, setDone] = useState<ContractSummary[]>([]);
+  const [cc, setCc] = useState<ContractSummary[]>([]);
   const [mine, setMine] = useState<ContractSummary[]>([]);
   const [other, setOther] = useState<ContractSummary[]>([]);
   const [tab, setTab] = useState<TabKey>("todo");
@@ -33,6 +34,7 @@ export function MobileApprovalCenterPage() {
     Promise.all([
       api.contracts({ status: "pending" }),
       api.contracts(),
+      api.contracts({ scope: "cc" }),
       canReview
         ? api.contracts({ scope: "all", status: "pending" })
         : Promise.resolve({ items: [], total: 0 }),
@@ -46,10 +48,11 @@ export function MobileApprovalCenterPage() {
         ? api.contracts({ scope: "all" })
         : Promise.resolve({ items: [], total: 0 }),
     ])
-      .then(([pendingMine, myAll, pendingAll, approvedAll, rejectedAll, all]) => {
+      .then(([pendingMine, myAll, ccItems, pendingAll, approvedAll, rejectedAll, all]) => {
         if (!active) return;
         setTodo(canReview ? pendingAll.items : pendingMine.items);
         setMine(myAll.items);
+        setCc(ccItems.items);
         setDone(
           [...approvedAll.items, ...rejectedAll.items].filter(
             (item) => item.reviewer_id === user?.id,
@@ -75,7 +78,7 @@ export function MobileApprovalCenterPage() {
   const lists: Record<TabKey, ContractSummary[]> = {
     todo,
     done,
-    cc: [],
+    cc,
     mine,
     other,
   };
@@ -83,11 +86,11 @@ export function MobileApprovalCenterPage() {
     () => ({
       todo: todo.length,
       done: done.length,
-      cc: 0,
+      cc: cc.length,
       mine: mine.length,
       other: other.length,
     }),
-    [done, mine, other, todo],
+    [cc, done, mine, other, todo],
   );
   const current = lists[tab];
 
@@ -129,10 +132,7 @@ export function MobileApprovalCenterPage() {
         </span>
       </div>
 
-      {tab === "cc" ? (
-        <div className="mobile-empty-note">暂无抄送审批</div>
-      ) : (
-        <div className="mobile-contract-list">
+      <div className="mobile-contract-list">
           {current.map((contract) => (
             <button
               type="button"
@@ -165,10 +165,11 @@ export function MobileApprovalCenterPage() {
             </button>
           ))}
           {!loading && current.length === 0 && (
-            <div className="mobile-empty-note">暂无审批事项</div>
+            <div className="mobile-empty-note">
+              {tab === "cc" ? "暂无抄送审批" : "暂无审批事项"}
+            </div>
           )}
-        </div>
-      )}
+      </div>
     </div>
   );
 }

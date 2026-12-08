@@ -8,6 +8,7 @@ from typing import Any
 from .amounts import resolve_payment_base_amount
 from .db import db_cursor, utcnow
 from .roles import has_any_role, has_role
+from .user_permissions import employee_status_map
 
 
 class ApprovalFlowError(RuntimeError):
@@ -439,7 +440,7 @@ def _supervisor_approvers(conn, contract) -> list:
         return []
     return conn.execute(
         """
-        SELECT id, display_name
+        SELECT id, display_name, supervisor, union_id, role, roles_json
           FROM users
          WHERE TRIM(display_name) = ?
             OR display_name LIKE ?
@@ -466,7 +467,7 @@ def _department_head_approvers(conn, contract) -> list:
             continue
         rows = conn.execute(
             f"""
-            SELECT id, display_name, role, roles_json
+            SELECT id, display_name, supervisor, union_id, role, roles_json
               FROM users
              WHERE TRIM(`dept_level{level}`) = ?
                AND id <> ?
@@ -480,12 +481,111 @@ def _department_head_approvers(conn, contract) -> list:
     return []
 
 
+def _dedupe_people(rows: list[dict]) -> list[dict]:
+    result: list[dict] = []
+    seen: set[int] = set()
+    for row in rows:
+        user_id = int(row["id"])
+        if user_id in seen:
+            continue
+        seen.add(user_id)
+        result.append({"id": user_id, "name": str(row["display_name"])})
+    return result
+
+
+def _system_admin_approvers(conn) -> list[dict]:
+    rows = conn.execute(
+        """
+        SELECT id, display_name, supervisor, union_id, role, roles_json
+          FROM users
+         ORDER BY id ASC
+        """
+    ).fetchall()
+    return [
+        {"id": int(row["id"]), "name": str(row["display_name"])}
+        for row in rows
+        if has_role(dict(row), "admin")
+    ]
+
+
+def _transfer_departed_approvers(conn, rows: list[dict]) -> list[dict]:
+    """Replace approvers no longer employed with their configured supervisor."""
+    union_ids = [
+        str(row.get("union_id") or "").strip()
+        for row in rows
+        if str(row.get("union_id") or "").strip()
+    ]
+    statuses = employee_status_map(union_ids)
+    result: list[dict] = []
+    for row in rows:
+        union_id = str(row.get("union_id") or "").strip()
+        status = statuses.get(union_id)
+        if not status or status == "在职":
+            result.append(dict(row))
+            continue
+        supervisor = str(row.get("supervisor") or "").strip()
+        replacements: list = []
+        if supervisor:
+            replacements = conn.execute(
+                """
+                SELECT id, display_name, supervisor, union_id, role, roles_json
+                  FROM users
+                 WHERE TRIM(display_name) = ?
+                    OR display_name LIKE ?
+                 ORDER BY id ASC
+                """,
+                (supervisor, f"{supervisor} ·%"),
+            ).fetchall()
+        if replacements:
+            result.extend(dict(item) for item in replacements)
+        else:
+            result.extend(
+                {
+                    "id": item["id"],
+                    "display_name": item["name"],
+                    "supervisor": "",
+                    "union_id": "",
+                    "role": "系统管理员",
+                    "roles_json": '["系统管理员"]',
+                }
+                for item in _system_admin_approvers(conn)
+            )
+    return result
+
+
+def _empty_approver_fallback(conn, node: dict) -> list[dict]:
+    action = str(node.get("empty_approver_action") or "transfer_admin")
+    if action == "auto_pass":
+        return []
+    if action == "assign_user":
+        try:
+            user_id = int(node.get("empty_approver_user_id") or 0)
+        except (TypeError, ValueError):
+            user_id = 0
+        if user_id <= 0:
+            return []
+        rows = conn.execute(
+            """
+            SELECT id, display_name, supervisor, union_id, role, roles_json
+              FROM users
+             WHERE id = ?
+            """,
+            (user_id,),
+        ).fetchall()
+        return _dedupe_people(_transfer_departed_approvers(conn, [dict(row) for row in rows]))
+    return _system_admin_approvers(conn)
+
+
 def _resolve_approvers(conn, node: dict, contract) -> list[dict]:
     approver_type = str(node.get("approver_type") or "role")
     rows = []
     if approver_type == "creator":
         rows = conn.execute(
-            "SELECT id, display_name FROM users WHERE id = ?",
+            """
+            SELECT id, display_name, supervisor, union_id, role, roles_json
+              FROM users
+             WHERE id = ?
+            """,
             (contract["creator_id"],),
         ).fetchall()
     elif approver_type == "supervisor":
@@ -496,37 +596,83 @@ def _resolve_approvers(conn, node: dict, contract) -> list[dict]:
         ids = [int(item) for item in node.get("user_ids") or []]
         if ids:
             placeholders = ", ".join(["?"] * len(ids))
-            rows = conn.execute(
-                f"SELECT id, display_name FROM users WHERE id IN ({placeholders})",
+            found = conn.execute(
+                f"""
+                SELECT id, display_name, supervisor, union_id, role, roles_json
+                  FROM users
+                 WHERE id IN ({placeholders})
+                """,
                 ids,
             ).fetchall()
+            by_id = {int(row["id"]): row for row in found}
+            rows = [by_id[user_id] for user_id in ids if user_id in by_id]
     else:
         roles = [str(item) for item in node.get("roles") or []]
         if roles:
             rows = [
                 row
                 for row in conn.execute(
-                    "SELECT id, display_name, role, roles_json FROM users"
+                    """
+                    SELECT id, display_name, supervisor, union_id, role, roles_json
+                      FROM users
+                    """
                 ).fetchall()
                 if has_any_role(dict(row), *roles)
             ]
-    return [
-        {"id": int(row["id"]), "name": str(row["display_name"])}
-        for row in rows
-        if int(row["id"]) != int(contract["creator_id"])
-    ]
+    rows = _transfer_departed_approvers(conn, [dict(row) for row in rows])
+    if not rows:
+        return _empty_approver_fallback(conn, node)
+    same_action = str(node.get("same_submitter_action") or "skip")
+    creator_id = int(contract["creator_id"])
+    resolved: list[dict] = []
+    for row in rows:
+        if int(row["id"]) != creator_id:
+            resolved.append(row)
+            continue
+        if same_action == "self":
+            resolved.append(row)
+        elif same_action == "supervisor":
+            resolved.extend(dict(item) for item in _supervisor_approvers(conn, contract))
+        elif same_action == "department_head":
+            resolved.extend(
+                dict(item)
+                for item in _department_head_approvers(conn, contract)
+            )
+    resolved = _transfer_departed_approvers(conn, resolved)
+    return _dedupe_people(resolved)
 
 
-def _create_node_tasks(conn, approval_id: int, contract, node: dict) -> list[dict]:
+def _create_node_tasks(
+    conn,
+    approval_id: int,
+    contract,
+    node: dict,
+    duplicate_policy: str = "skip",
+) -> list[dict]:
     approvers = _resolve_approvers(conn, node, contract)
+    if duplicate_policy == "skip" and approvers:
+        approved_rows = conn.execute(
+            """
+            SELECT DISTINCT approver_id
+              FROM contract_approval_tasks
+             WHERE approval_id = ? AND status = 'approved'
+            """,
+            (approval_id,),
+        ).fetchall()
+        approved_ids = {int(row["approver_id"]) for row in approved_rows}
+        approvers = [
+            approver for approver in approvers if approver["id"] not in approved_ids
+        ]
     now = utcnow()
-    for approver in approvers:
+    mode = str(node.get("mode") or "any")
+    for index, approver in enumerate(approvers):
+        is_active = 1 if mode != "sequential" or index == 0 else 0
         conn.execute(
             """
             INSERT OR IGNORE INTO contract_approval_tasks(
                 approval_id, contract_id, node_key, node_name,
-                approver_id, approver_name, status, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
+                approver_id, approver_name, status, is_active, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)
             """,
             (
                 approval_id,
@@ -535,16 +681,98 @@ def _create_node_tasks(conn, approval_id: int, contract, node: dict) -> list[dic
                 node["name"],
                 approver["id"],
                 approver["name"],
+                is_active,
                 now,
             ),
         )
     return approvers
 
 
+def _resolve_cc_users(conn, node: dict, contract) -> list[dict]:
+    cc_type = str(node.get("cc_type") or "user")
+    rows = []
+    if cc_type == "creator":
+        rows = conn.execute(
+            """
+            SELECT id, display_name, supervisor, union_id, role, roles_json
+              FROM users
+             WHERE id = ?
+            """,
+            (contract["creator_id"],),
+        ).fetchall()
+    elif cc_type == "supervisor":
+        rows = _supervisor_approvers(conn, contract)
+    elif cc_type == "department_head":
+        rows = _department_head_approvers(conn, contract)
+    elif cc_type == "role":
+        roles = [str(item) for item in node.get("cc_roles") or []]
+        if roles:
+            rows = [
+                row
+                for row in conn.execute(
+                    """
+                    SELECT id, display_name, supervisor, union_id, role, roles_json
+                      FROM users
+                    """
+                ).fetchall()
+                if has_any_role(dict(row), *roles)
+            ]
+    else:
+        ids = [int(item) for item in node.get("cc_user_ids") or []]
+        if ids:
+            placeholders = ", ".join(["?"] * len(ids))
+            rows = conn.execute(
+                f"""
+                SELECT id, display_name, supervisor, union_id, role, roles_json
+                  FROM users
+                 WHERE id IN ({placeholders})
+                """,
+                ids,
+            ).fetchall()
+    return _dedupe_people(_transfer_departed_approvers(conn, [dict(row) for row in rows]))
+
+
+def _create_node_cc(
+    conn,
+    approval_id: int,
+    contract,
+    node: dict,
+) -> list[dict]:
+    recipients = _resolve_cc_users(conn, node, contract)
+    now = utcnow()
+    for user in recipients:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO contract_approval_cc(
+                approval_id, contract_id, node_key, node_name,
+                user_id, user_name, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                approval_id,
+                contract["id"],
+                node["key"],
+                node["name"],
+                user["id"],
+                user["name"],
+                now,
+            ),
+        )
+    return recipients
+
+
 def _approval_dict(conn, row) -> dict:
     tasks = conn.execute(
         """
         SELECT * FROM contract_approval_tasks
+         WHERE approval_id = ?
+         ORDER BY id ASC
+        """,
+        (row["id"],),
+    ).fetchall()
+    cc_rows = conn.execute(
+        """
+        SELECT * FROM contract_approval_cc
          WHERE approval_id = ?
          ORDER BY id ASC
         """,
@@ -567,10 +795,22 @@ def _approval_dict(conn, row) -> dict:
                 "approver_id": int(task["approver_id"]),
                 "approver_name": str(task["approver_name"]),
                 "status": str(task["status"]),
+                "is_active": bool(task["is_active"]),
                 "comment": str(task["comment"] or ""),
                 "acted_at": task["acted_at"],
             }
             for task in tasks
+        ],
+        "cc": [
+            {
+                "id": int(item["id"]),
+                "node_key": str(item["node_key"]),
+                "node_name": str(item["node_name"]),
+                "user_id": int(item["user_id"]),
+                "user_name": str(item["user_name"]),
+                "created_at": item["created_at"],
+            }
+            for item in cc_rows
         ],
         "started_at": row["started_at"],
         "finished_at": row["finished_at"],
@@ -607,6 +847,7 @@ def _collect_active_nodes(
     nodes: list[dict],
     trace: list[dict],
     active_nodes: list[dict],
+    cc_nodes: list[dict],
 ) -> None:
     for node in nodes:
         passed, reason = _evaluate_condition(contract, node.get("condition"))
@@ -622,8 +863,18 @@ def _collect_active_nodes(
         if not passed:
             continue
         node_type = str(node.get("type") or "approval")
+        if node_type == "cc":
+            cc_nodes.append(node)
+            continue
         if node_type in {"approval", "handler"}:
             active_nodes.append(node)
+            if (
+                node.get("cc_user_ids")
+                or node.get("cc_roles")
+                or str(node.get("cc_type") or "")
+                in {"creator", "supervisor", "department_head"}
+            ):
+                cc_nodes.append(node)
             continue
         for branch in node.get("branches") or []:
             branch_passed, branch_reason = _evaluate_condition(
@@ -646,6 +897,7 @@ def _collect_active_nodes(
                 branch.get("nodes") or [],
                 trace,
                 active_nodes,
+                cc_nodes,
             )
             if node_type == "condition":
                 break
@@ -673,11 +925,13 @@ def start_contract_approval(conn, contract, user: dict) -> dict | None:
     definition = _json(version["definition_json"], {"nodes": []})
     trace = []
     active_nodes = []
+    cc_nodes = []
     _collect_active_nodes(
         contract,
         definition.get("nodes") or [],
         trace,
         active_nodes,
+        cc_nodes,
     )
     if not active_nodes:
         raise ApprovalFlowError("审批流程没有可执行的节点")
@@ -711,7 +965,10 @@ def start_contract_approval(conn, contract, user: dict) -> dict | None:
         ),
     )
     approval_id = int(cursor.lastrowid)
-    _create_node_tasks(conn, approval_id, contract, first)
+    duplicate_policy = str(definition.get("duplicate_approver_policy") or "skip")
+    _create_node_tasks(conn, approval_id, contract, first, duplicate_policy)
+    for cc_node in cc_nodes:
+        _create_node_cc(conn, approval_id, contract, cc_node)
     row = conn.execute(
         "SELECT * FROM contract_approvals WHERE id = ?", (approval_id,)
     ).fetchone()
@@ -774,7 +1031,8 @@ def act_on_approval(
     task = conn.execute(
         """
         SELECT * FROM contract_approval_tasks
-         WHERE approval_id = ? AND node_key = ? AND approver_id = ? AND status = 'pending'
+         WHERE approval_id = ? AND node_key = ? AND approver_id = ?
+           AND status = 'pending' AND is_active = 1
          LIMIT 1
         """,
         (approval["id"], current_key, user["id"]),
@@ -785,7 +1043,7 @@ def act_on_approval(
     conn.execute(
         """
         UPDATE contract_approval_tasks
-           SET status = ?, comment = ?, acted_at = ?
+           SET status = ?, is_active = 0, comment = ?, acted_at = ?
          WHERE id = ?
         """,
         ("approved" if decision == "approve" else "rejected", comment, now, task["id"]),
@@ -794,7 +1052,7 @@ def act_on_approval(
         conn.execute(
             """
             UPDATE contract_approval_tasks
-               SET status = 'skipped'
+               SET status = 'skipped', is_active = 0
              WHERE approval_id = ? AND status = 'pending'
             """,
             (approval["id"],),
@@ -824,6 +1082,30 @@ def act_on_approval(
         (approval["id"], current_key),
     ).fetchall()
     mode = str(node.get("mode") or "any")
+    if mode == "sequential" and int(remaining["total"] or 0) > 0:
+        next_task = conn.execute(
+            """
+            SELECT id FROM contract_approval_tasks
+             WHERE approval_id = ? AND node_key = ?
+               AND status = 'pending' AND is_active = 0
+             ORDER BY id ASC
+             LIMIT 1
+            """,
+            (approval["id"], current_key),
+        ).fetchone()
+        if next_task:
+            conn.execute(
+                """
+                UPDATE contract_approval_tasks
+                   SET is_active = 1
+                 WHERE id = ?
+                """,
+                (next_task["id"],),
+            )
+        return {
+            "status": "pending",
+            "current_node_key": current_key,
+        }
     node_complete = (
         mode == "any"
         or int(remaining["total"] or 0) == 0
@@ -838,7 +1120,7 @@ def act_on_approval(
         conn.execute(
             """
             UPDATE contract_approval_tasks
-               SET status = 'skipped'
+               SET status = 'skipped', is_active = 0
              WHERE approval_id = ? AND node_key = ? AND status = 'pending'
             """,
             (approval["id"], current_key),
@@ -849,6 +1131,9 @@ def act_on_approval(
         current_key,
     )
     while next_node:
+        duplicate_policy = str(
+            definition.get("duplicate_approver_policy") or "skip"
+        )
         approvers = _create_node_tasks(
             conn,
             int(approval["id"]),
@@ -859,6 +1144,7 @@ def act_on_approval(
                 ).fetchone()["creator_id"],
             },
             next_node,
+            duplicate_policy,
         )
         if approvers:
             conn.execute(

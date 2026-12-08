@@ -9,6 +9,7 @@ import {
   EditOutlined,
   FileDoneOutlined,
   FullscreenOutlined,
+  InfoCircleOutlined,
   PlusOutlined,
   RocketOutlined,
   SendOutlined,
@@ -23,6 +24,7 @@ import {
   Dropdown,
   Empty,
   Input,
+  Modal,
   Radio,
   Select,
   Skeleton,
@@ -178,6 +180,9 @@ function createNode(type: ApprovalNodeType, field = ""): ApprovalNode {
     roles: [],
     user_ids: [],
     mode: "any",
+    empty_approver_action: "transfer_admin",
+    empty_approver_user_id: null,
+    same_submitter_action: "skip",
     condition: null,
     cc_type: "user",
     cc_roles: [],
@@ -200,7 +205,10 @@ function emptyDraft(
     description: catalogDescription,
     catalog_id: catalogId,
     applicable_template_ids: [],
-    definition: { nodes: [createNode("approval")] },
+    definition: {
+      nodes: [createNode("approval")],
+      duplicate_approver_policy: "skip",
+    },
   };
 }
 
@@ -208,6 +216,12 @@ function normalizeNode(node: ApprovalNode): ApprovalNode {
   return {
     ...node,
     roles: normalizeRoles(node.roles || []),
+    mode: node.mode || "any",
+    empty_approver_action:
+      node.empty_approver_action || "transfer_admin",
+    empty_approver_user_id: node.empty_approver_user_id ?? null,
+    same_submitter_action:
+      node.same_submitter_action || "skip",
     cc_type: node.cc_type || "user",
     cc_roles: normalizeRoles(node.cc_roles || []),
     cc_user_ids: node.cc_user_ids || [],
@@ -381,7 +395,10 @@ function detailToDraft(
   catalogDescription: string,
 ): ApprovalFlowPayload {
   const version = detail.draft || detail.published || detail.versions[0];
-  const definition = version?.definition || { nodes: [] };
+  const definition = version?.definition || {
+    nodes: [],
+    duplicate_approver_policy: "skip",
+  };
   const nodes = definition.nodes.map(normalizeNode);
   return {
     name: detail.name || (catalogName ? `${catalogName}审批流程` : ""),
@@ -391,6 +408,8 @@ function detailToDraft(
     applicable_template_ids: detail.applicable_template_ids || [],
     definition: {
       nodes: nodes.length ? nodes : [createNode("approval")],
+      duplicate_approver_policy:
+        definition.duplicate_approver_policy || "skip",
     },
   };
 }
@@ -444,7 +463,12 @@ function nodeSummary(
   fieldLabels: Map<string, string>,
 ): string {
   if (node.type === "approval") {
-    const mode = node.mode === "all" ? "会签" : "或签";
+    const mode =
+      node.mode === "all"
+        ? "会签"
+        : node.mode === "sequential"
+          ? "依次审批"
+          : "或签";
     const condition = node.condition
       ? ` · ${conditionText(node.condition, fieldLabels)}`
       : "";
@@ -513,6 +537,7 @@ export function ApprovalFlowDesigner({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [panning, setPanning] = useState(false);
+  const [moreSettingsOpen, setMoreSettingsOpen] = useState(false);
   const panDragRef = useRef<PanDragState | null>(null);
 
   const userById = useMemo(
@@ -614,7 +639,10 @@ export function ApprovalFlowDesigner({
   const updateNodes = (nodes: ApprovalNode[]) => {
     setDraft((current) => ({
       ...current,
-      definition: { nodes },
+      definition: {
+        ...current.definition,
+        nodes,
+      },
     }));
   };
 
@@ -804,6 +832,12 @@ export function ApprovalFlowDesigner({
         if (node.approver_type === "role" && !node.roles.length) {
           return `「${node.name}」请选择审批角色`;
         }
+        if (
+          node.empty_approver_action === "assign_user" &&
+          !node.empty_approver_user_id
+        ) {
+          return `「${node.name}」请选择审批人为空时的处理人员`;
+        }
       }
       if (node.type === "cc") {
         if (node.cc_type === "user" && !node.cc_user_ids.length) {
@@ -850,6 +884,8 @@ export function ApprovalFlowDesigner({
         description: draft.description.trim(),
         definition: {
           nodes: trimNodeNames(draft.definition.nodes),
+          duplicate_approver_policy:
+            draft.definition.duplicate_approver_policy || "skip",
         },
       };
       const result = detail
@@ -999,6 +1035,217 @@ export function ApprovalFlowDesigner({
       </div>
     );
   };
+
+  const renderCcEditor = (node: ApprovalNode) => {
+    const selected =
+      node.cc_type === "role"
+        ? node.cc_roles.length > 0
+        : node.cc_type === "user"
+          ? node.cc_user_ids.length > 0
+          : true;
+    return (
+      <div className="approval-node-editor-section">
+        <div className="approval-node-editor-section-head">
+          <div>
+            <h4>抄送人设置</h4>
+            <span>抄送人只接收通知，不需要处理审批</span>
+          </div>
+          {selected && (
+            <Button
+              type="link"
+              size="small"
+              onClick={() =>
+                updateNode(node.key, {
+                  cc_type: "user",
+                  cc_user_ids: [],
+                  cc_roles: [],
+                })
+              }
+            >
+              清空抄送
+            </Button>
+          )}
+        </div>
+        <Radio.Group
+          value={node.cc_type}
+          className="approval-setting-radio"
+          onChange={(event) =>
+            updateNode(node.key, {
+              cc_type: event.target.value,
+              cc_user_ids: [],
+              cc_roles: [],
+            })
+          }
+        >
+          <Radio value="user">指定成员</Radio>
+          <Radio value="role">角色</Radio>
+          <Radio value="creator">提交人本人</Radio>
+          <Radio value="supervisor">上级</Radio>
+          <Radio value="department_head">部门负责人</Radio>
+        </Radio.Group>
+        {node.cc_type === "user" && (
+          <Select
+            mode="multiple"
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            value={node.cc_user_ids}
+            onChange={(value: number[]) =>
+              updateNode(node.key, { cc_user_ids: value })
+            }
+            options={users.map((item) => ({
+              value: item.id,
+              label: `${item.display_name} · ${item.job_title || roleLabel(item.role)}${item.department ? ` · ${item.department}` : ""}`,
+            }))}
+            placeholder="请选择抄送人"
+          />
+        )}
+        {node.cc_type === "role" && (
+          <Select
+            mode="multiple"
+            allowClear
+            value={node.cc_roles}
+            onChange={(value: Role[]) =>
+              updateNode(node.key, { cc_roles: value })
+            }
+            options={availableRoleOptions}
+            placeholder="请选择抄送角色"
+          />
+        )}
+        {node.cc_type === "creator" && (
+          <div className="approval-node-editor-tip">
+            抄送给流程提交人本人。
+          </div>
+        )}
+        {node.cc_type === "supervisor" && (
+          <div className="approval-node-editor-tip">
+            抄送给提交人在人员信息中配置的直属上级。
+          </div>
+        )}
+        {node.cc_type === "department_head" && (
+          <div className="approval-node-editor-tip">
+            抄送给提交人所在部门的部门负责人。
+          </div>
+        )}
+        <p className="approval-setting-footnote">
+          未选择具体抄送人时，本节点不会产生抄送通知；单个节点最多支持 100 人。
+        </p>
+      </div>
+    );
+  };
+
+  const renderApprovalSettingsEditor = (node: ApprovalNode) => (
+    <>
+      <div className="approval-node-editor-section">
+        <div className="approval-node-editor-section-head">
+          <div>
+            <h4>多人审批时采用的审批方式</h4>
+            <span>决定多人审批时如何完成当前节点</span>
+          </div>
+        </div>
+        <Radio.Group
+          value={node.mode}
+          className="approval-setting-radio"
+          onChange={(event) =>
+            updateNode(node.key, { mode: event.target.value })
+          }
+        >
+          <Radio value="any">或签（一名审批人同意即可）</Radio>
+          <Radio value="all">会签（需所有审批人同意）</Radio>
+          <Radio value="sequential">依次审批（按顺序依次审批）</Radio>
+        </Radio.Group>
+      </div>
+
+      <div className="approval-node-editor-section">
+        <div className="approval-node-editor-section-head">
+          <div>
+            <h4>审批人为空时</h4>
+            <span>角色或部门下没有匹配人员时如何处理</span>
+          </div>
+        </div>
+        <Radio.Group
+          value={node.empty_approver_action}
+          className="approval-setting-radio"
+          onChange={(event) =>
+            updateNode(node.key, {
+              empty_approver_action: event.target.value,
+            })
+          }
+        >
+          <Radio value="transfer_admin">转交给系统管理员</Radio>
+          <Radio value="auto_pass">自动通过</Radio>
+          <Radio value="assign_user">指定人员审批</Radio>
+        </Radio.Group>
+        {node.empty_approver_action === "assign_user" && (
+          <Select
+            showSearch
+            optionFilterProp="label"
+            value={node.empty_approver_user_id}
+            onChange={(value: number | null) =>
+              updateNode(node.key, { empty_approver_user_id: value })
+            }
+            options={users.map((item) => ({
+              value: item.id,
+              label: `${item.display_name} · ${item.job_title || roleLabel(item.role)}${item.department ? ` · ${item.department}` : ""}`,
+            }))}
+            placeholder="请选择兜底审批人"
+          />
+        )}
+        {node.empty_approver_action === "transfer_admin" && (
+          <div className="approval-node-editor-tip">
+            系统会自动选择一名系统管理员作为兜底审批人。
+          </div>
+        )}
+        {node.empty_approver_action === "auto_pass" && (
+          <div className="approval-node-editor-tip">
+            没有匹配审批人时，当前节点自动通过并进入下一节点。
+          </div>
+        )}
+      </div>
+
+      <div className="approval-node-editor-section">
+        <div className="approval-node-editor-section-head">
+          <div>
+            <h4>审批人与提交人为同一人时</h4>
+            <span>处理审批人就是流程发起人的场景</span>
+          </div>
+        </div>
+        <Radio.Group
+          value={node.same_submitter_action}
+          className="approval-setting-radio"
+          onChange={(event) =>
+            updateNode(node.key, {
+              same_submitter_action: event.target.value,
+            })
+          }
+        >
+          <Radio value="skip">自动跳过</Radio>
+          <Radio value="self">由提交人对自己审批</Radio>
+          <Radio value="supervisor">转交给直属上级审批</Radio>
+          <Radio value="department_head">转交给部门负责人审批</Radio>
+        </Radio.Group>
+      </div>
+
+      <div className="approval-settings-hint">
+        <InfoCircleOutlined />
+        <div>
+          <p>若审批人离职，会自动转交给审批人的上级代为处理。</p>
+          <p>
+            若同一审批人在流程中重复出现，默认只审批一次。
+            <Button
+              type="link"
+              size="small"
+              onClick={() => setMoreSettingsOpen(true)}
+            >
+              更多设置
+            </Button>
+          </p>
+        </div>
+      </div>
+
+      {renderCcEditor(node)}
+    </>
+  );
 
   const renderInsertAfter = (afterKey: string | null) => (
     <div className="flow-edge">
@@ -1317,20 +1564,7 @@ export function ApprovalFlowDesigner({
 
             {editingNode.type === "approval" && (
               <>
-                <div className="approval-node-editor-section">
-                  <div className="approval-node-editor-section-head">
-                    <h4>审批方式</h4>
-                  </div>
-                  <Radio.Group
-                    value={editingNode.mode}
-                    onChange={(event) =>
-                      updateNode(editingNode.key, { mode: event.target.value })
-                    }
-                  >
-                    <Radio value="any">或签：任一人通过</Radio>
-                    <Radio value="all">会签：所有人通过</Radio>
-                  </Radio.Group>
-                </div>
+                {renderApprovalSettingsEditor(editingNode)}
                 <div className="approval-node-editor-section">
                   <div className="approval-node-editor-section-head">
                     <div>
@@ -1550,6 +1784,38 @@ export function ApprovalFlowDesigner({
           </div>
         )}
       </Drawer>
+
+      <Modal
+        open={moreSettingsOpen}
+        title="更多设置"
+        footer={null}
+        width={460}
+        onCancel={() => setMoreSettingsOpen(false)}
+      >
+        <div className="approval-more-settings">
+          <div>
+            <strong>同一审批人重复出现时只审批一次</strong>
+            <span>
+              开启后，同一审批人在后续节点中再次出现时会自动跳过；关闭后每个节点都会产生审批任务。
+            </span>
+          </div>
+          <Switch
+            checked={
+              (draft.definition.duplicate_approver_policy || "skip") ===
+              "skip"
+            }
+            onChange={(checked) =>
+              setDraft((current) => ({
+                ...current,
+                definition: {
+                  ...current.definition,
+                  duplicate_approver_policy: checked ? "skip" : "repeat",
+                },
+              }))
+            }
+          />
+        </div>
+      </Modal>
     </div>
   );
 }

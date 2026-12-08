@@ -197,13 +197,20 @@ class ApprovalNode(BaseModel):
     ] = "role"
     roles: list[str] = Field(default_factory=list, max_length=20)
     user_ids: list[int] = Field(default_factory=list)
-    mode: Literal["any", "all"] = "any"
+    mode: Literal["any", "all", "sequential"] = "any"
+    empty_approver_action: Literal[
+        "auto_pass", "assign_user", "transfer_admin"
+    ] = "transfer_admin"
+    empty_approver_user_id: int | None = None
+    same_submitter_action: Literal[
+        "self", "skip", "supervisor", "department_head"
+    ] = "skip"
     condition: ApprovalCondition | None = None
     cc_type: Literal[
         "role", "user", "creator", "supervisor", "department_head"
     ] = "user"
     cc_roles: list[str] = Field(default_factory=list, max_length=20)
-    cc_user_ids: list[int] = Field(default_factory=list)
+    cc_user_ids: list[int] = Field(default_factory=list, max_length=100)
     branches: list[ApprovalBranch] = Field(default_factory=list, max_length=10)
 
     @model_validator(mode="after")
@@ -229,6 +236,16 @@ class ApprovalNode(BaseModel):
                 raise ValueError("请选择审批角色")
             if self.approver_type == "user" and not self.user_ids:
                 raise ValueError("请选择审批人员")
+            if (
+                self.empty_approver_action == "assign_user"
+                and not self.empty_approver_user_id
+            ):
+                raise ValueError("请选择审批人为空时的处理人员")
+            if (
+                self.empty_approver_user_id is not None
+                and int(self.empty_approver_user_id) <= 0
+            ):
+                self.empty_approver_user_id = None
         if self.type in {"condition", "parallel"} and not self.branches:
             raise ValueError("请至少添加一个分支")
         return self
@@ -246,6 +263,7 @@ def _iter_approval_nodes(nodes: list[ApprovalNode]):
 
 class ApprovalFlowDefinition(BaseModel):
     nodes: list[ApprovalNode] = Field(default_factory=list, max_length=30)
+    duplicate_approver_policy: Literal["skip", "repeat"] = "skip"
 
     @model_validator(mode="after")
     def validate_nodes(self):

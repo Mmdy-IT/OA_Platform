@@ -276,6 +276,7 @@ MYSQL_SCHEMA_STATEMENTS: tuple[str, ...] = (
         approver_id BIGINT NOT NULL,
         approver_name VARCHAR(150) NOT NULL,
         status VARCHAR(20) NOT NULL DEFAULT 'pending',
+        is_active TINYINT NOT NULL DEFAULT 1,
         comment TEXT NOT NULL DEFAULT (''),
         acted_at VARCHAR(40) NULL,
         created_at VARCHAR(40) NOT NULL,
@@ -293,6 +294,29 @@ MYSQL_SCHEMA_STATEMENTS: tuple[str, ...] = (
             FOREIGN KEY (approver_id) REFERENCES oa_users(id),
         CONSTRAINT chk_oa_contract_approval_tasks_status
             CHECK (status IN ('pending', 'approved', 'rejected', 'skipped'))
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_contract_approval_cc (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        approval_id BIGINT NOT NULL,
+        contract_id BIGINT NOT NULL,
+        node_key VARCHAR(100) NOT NULL,
+        node_name VARCHAR(255) NOT NULL,
+        user_id BIGINT NOT NULL,
+        user_name VARCHAR(150) NOT NULL,
+        created_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uk_oa_contract_approval_cc (approval_id, node_key, user_id),
+        KEY idx_oa_contract_approval_cc_user (user_id, contract_id),
+        CONSTRAINT fk_oa_contract_approval_cc_approval
+            FOREIGN KEY (approval_id) REFERENCES oa_contract_approvals(id)
+            ON DELETE CASCADE,
+        CONSTRAINT fk_oa_contract_approval_cc_contract
+            FOREIGN KEY (contract_id) REFERENCES oa_contracts(id)
+            ON DELETE CASCADE,
+        CONSTRAINT fk_oa_contract_approval_cc_user
+            FOREIGN KEY (user_id) REFERENCES oa_users(id)
     ) {TABLE_OPTIONS}
     """,
     f"""

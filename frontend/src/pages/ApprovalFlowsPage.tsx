@@ -68,6 +68,9 @@ function newNode(index: number): ApprovalNode {
     roles: [],
     user_ids: [],
     mode: "any",
+    empty_approver_action: "transfer_admin",
+    empty_approver_user_id: null,
+    same_submitter_action: "skip",
     condition: null,
     cc_type: "user",
     cc_roles: [],
@@ -104,7 +107,10 @@ function emptyDraft(
     description: "",
     catalog_id: catalogId,
     applicable_template_ids: [],
-    definition: { nodes: [newNode(0)] },
+    definition: {
+      nodes: [newNode(0)],
+      duplicate_approver_policy: "skip",
+    },
   };
 }
 
@@ -116,7 +122,10 @@ function detailToDraft(detail: ApprovalFlowDetail): ApprovalFlowPayload {
     description: detail.description,
     catalog_id: detail.catalog_id,
     applicable_template_ids: detail.applicable_template_ids || [],
-    definition: version?.definition || { nodes: [newNode(0)] },
+    definition: version?.definition || {
+      nodes: [newNode(0)],
+      duplicate_approver_policy: "skip",
+    },
   };
 }
 
@@ -307,7 +316,10 @@ export function ApprovalFlowsPage() {
       name: draft.name.trim(),
       code: draft.code.trim(),
       description: draft.description.trim(),
-      definition: { nodes },
+      definition: {
+        ...draft.definition,
+        nodes,
+      },
     };
     setSaving(true);
     try {
@@ -368,6 +380,7 @@ export function ApprovalFlowsPage() {
     setDraft((current) => ({
       ...current,
       definition: {
+        ...current.definition,
         nodes: current.definition.nodes.map((node, nodeIndex) =>
           nodeIndex === index ? { ...node, ...patch } : node,
         ),
@@ -381,7 +394,10 @@ export function ApprovalFlowsPage() {
     setDraft((current) => {
       const nodes = [...current.definition.nodes];
       [nodes[index], nodes[next]] = [nodes[next], nodes[index]];
-      return { ...current, definition: { nodes } };
+      return {
+        ...current,
+        definition: { ...current.definition, nodes },
+      };
     });
     setEditingNodeIndex(next);
   };
@@ -390,6 +406,7 @@ export function ApprovalFlowsPage() {
     setDraft((current) => ({
       ...current,
       definition: {
+        ...current.definition,
         nodes: current.definition.nodes.filter((_, nodeIndex) => nodeIndex !== index),
       },
     }));
@@ -401,6 +418,7 @@ export function ApprovalFlowsPage() {
     setDraft((current) => ({
       ...current,
       definition: {
+        ...current.definition,
         nodes: [
           ...current.definition.nodes.slice(0, targetIndex),
           newNode(targetIndex),
@@ -787,6 +805,7 @@ export function ApprovalFlowsPage() {
                 options={[
                   { label: "或签：任一人通过", value: "any" },
                   { label: "会签：所有人通过", value: "all" },
+                  { label: "依次审批：按顺序依次审批", value: "sequential" },
                 ]}
               />
             </label>
