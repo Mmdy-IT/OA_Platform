@@ -1601,6 +1601,7 @@ export function ApprovalCatalogPage() {
         title={editing ? "编辑审批" : "新增审批"}
         onCancel={() => setOpen(false)}
         width={1240}
+        style={{ top: 32 }}
         footer={
           <div className="approval-editor-footer">
             <Button onClick={() => setPreviewOpen(true)}>预览</Button>

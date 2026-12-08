@@ -319,6 +319,108 @@ def test_flow_condition_skips_node_when_amount_is_below_threshold(client, login_
     assert approved.json()["status"] == "approved"
 
 
+def test_flow_condition_branch_runs_nodes_inside_matching_branch(client, login_as):
+    login_as(client, "legal", "Legal@123")
+    template = create_plain_template(client, "分支节点审批测试模板")
+    response = client.post(
+        "/api/approval-flows",
+        json={
+            "name": "分支节点审批流程",
+            "code": "BRANCH_NODE_APPROVAL",
+            "applicable_template_ids": [template["id"]],
+            "definition": {
+                "nodes": [
+                    {
+                        "key": "amount_route",
+                        "name": "金额分流",
+                        "type": "condition",
+                        "branches": [
+                            {
+                                "key": "small_branch",
+                                "name": "小额分支",
+                                "condition": {
+                                    "field": "contract_amount",
+                                    "operator": "lt",
+                                    "value": "5000",
+                                },
+                                "nodes": [
+                                    {
+                                        "key": "small_legal",
+                                        "name": "小额法务审批",
+                                        "type": "approval",
+                                        "approver_type": "role",
+                                        "roles": ["legal"],
+                                        "mode": "any",
+                                    }
+                                ],
+                            },
+                            {
+                                "key": "large_branch",
+                                "name": "大额分支",
+                                "condition": {
+                                    "field": "contract_amount",
+                                    "operator": "gte",
+                                    "value": "5000",
+                                },
+                                "nodes": [
+                                    {
+                                        "key": "large_admin",
+                                        "name": "大额管理员审批",
+                                        "type": "approval",
+                                        "approver_type": "role",
+                                        "roles": ["admin"],
+                                        "mode": "any",
+                                    }
+                                ],
+                            },
+                        ],
+                    },
+                    {
+                        "key": "final_admin",
+                        "name": "归档确认",
+                        "type": "approval",
+                        "approver_type": "role",
+                        "roles": ["admin"],
+                        "mode": "any",
+                    },
+                ]
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    flow = response.json()
+    assert client.post(f"/api/approval-flows/{flow['id']}/publish").status_code == 200
+
+    login_as(client, "business", "Business@123")
+    contract = create_contract(client, template["id"], "分支节点合同")
+    assert client.post(f"/api/contracts/{contract['id']}/submit").status_code == 200
+
+    detail = client.get(f"/api/contracts/{contract['id']}").json()["approval"]
+    assert detail["current_node_key"] == "small_legal"
+    assert detail["condition_trace"]["active_node_keys"] == [
+        "small_legal",
+        "final_admin",
+    ]
+
+    login_as(client, "legal", "Legal@123")
+    advanced = client.post(
+        f"/api/contracts/{contract['id']}/review",
+        json={"decision": "approve", "comment": "小额分支通过"},
+    )
+    assert advanced.status_code == 200, advanced.text
+    assert advanced.json()["status"] == "pending"
+    detail = client.get(f"/api/contracts/{contract['id']}").json()["approval"]
+    assert detail["current_node_key"] == "final_admin"
+
+    login_as(client, "admin", "Admin@123")
+    approved = client.post(
+        f"/api/contracts/{contract['id']}/review",
+        json={"decision": "approve", "comment": "归档确认通过"},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved"
+
+
 def test_flow_supports_cc_handler_and_branch_nodes(client, login_as):
     login_as(client, "legal", "Legal@123")
     template = create_plain_template(client, "多节点审批模板")

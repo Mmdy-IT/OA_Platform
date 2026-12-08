@@ -8,10 +8,13 @@ import {
   DeleteOutlined,
   EditOutlined,
   FileDoneOutlined,
+  FullscreenOutlined,
   PlusOutlined,
   RocketOutlined,
   SendOutlined,
   UserOutlined,
+  ZoomInOutlined,
+  ZoomOutOutlined,
 } from "@ant-design/icons";
 import {
   Alert,
@@ -24,11 +27,14 @@ import {
   Select,
   Skeleton,
   Switch,
-  Tag,
+  Tooltip,
   message,
 } from "antd";
-import { Fragment, useEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  PointerEvent as ReactPointerEvent,
+  ReactNode,
+} from "react";
 import { api, ApiError } from "../api";
 import type {
   ApprovalBranch,
@@ -105,6 +111,19 @@ const ROLE_LABEL: Record<Role, string> = {
   department_head: "部门负责人",
 };
 
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 2;
+const ZOOM_STEP = 0.1;
+
+interface PanDragState {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  originX: number;
+  originY: number;
+  moved: boolean;
+}
+
 function randomKey(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random()
     .toString(36)
@@ -130,6 +149,7 @@ function defaultBranch(index: number): ApprovalBranch {
     key: randomKey("branch"),
     name: `分支 ${index + 1}`,
     condition: defaultCondition(),
+    nodes: [],
   };
 }
 
@@ -178,8 +198,163 @@ function normalizeNode(node: ApprovalNode): ApprovalNode {
     branches: (node.branches || []).map((branch) => ({
       ...branch,
       condition: branch.condition || defaultCondition(),
+      nodes: (branch.nodes || []).map(normalizeNode),
     })),
   };
+}
+
+function flattenNodes(nodes: ApprovalNode[]): ApprovalNode[] {
+  return nodes.flatMap((node) => [
+    node,
+    ...node.branches.flatMap((branch) => flattenNodes(branch.nodes || [])),
+  ]);
+}
+
+function findNodeInTree(
+  nodes: ApprovalNode[],
+  key: string,
+): ApprovalNode | null {
+  for (const node of nodes) {
+    if (node.key === key) return node;
+    for (const branch of node.branches) {
+      const nested = findNodeInTree(branch.nodes || [], key);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+function locateNodeInTree(
+  nodes: ApprovalNode[],
+  key: string,
+): { siblings: ApprovalNode[]; index: number } | null {
+  const index = nodes.findIndex((node) => node.key === key);
+  if (index >= 0) return { siblings: nodes, index };
+  for (const node of nodes) {
+    for (const branch of node.branches) {
+      const nested = locateNodeInTree(branch.nodes || [], key);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+function mapNodeInTree(
+  nodes: ApprovalNode[],
+  key: string,
+  updater: (node: ApprovalNode) => ApprovalNode,
+): ApprovalNode[] {
+  return nodes.map((node) => {
+    if (node.key === key) return updater(node);
+    return {
+      ...node,
+      branches: node.branches.map((branch) => ({
+        ...branch,
+        nodes: mapNodeInTree(branch.nodes || [], key, updater),
+      })),
+    };
+  });
+}
+
+function insertNodeAfter(
+  nodes: ApprovalNode[],
+  afterKey: string | null,
+  newNode: ApprovalNode,
+): ApprovalNode[] {
+  if (!afterKey) return [newNode, ...nodes];
+  const index = nodes.findIndex((node) => node.key === afterKey);
+  if (index >= 0) {
+    const next = [...nodes];
+    next.splice(index + 1, 0, newNode);
+    return next;
+  }
+  return nodes.map((node) => ({
+    ...node,
+    branches: node.branches.map((branch) => ({
+      ...branch,
+      nodes: insertNodeAfter(branch.nodes || [], afterKey, newNode),
+    })),
+  }));
+}
+
+function appendNodeToBranch(
+  nodes: ApprovalNode[],
+  nodeKey: string,
+  branchKey: string,
+  newNode: ApprovalNode,
+): ApprovalNode[] {
+  return nodes.map((node) => {
+    if (node.key === nodeKey) {
+      return {
+        ...node,
+        branches: node.branches.map((branch) =>
+          branch.key === branchKey
+            ? { ...branch, nodes: [...(branch.nodes || []), newNode] }
+            : branch,
+        ),
+      };
+    }
+    return {
+      ...node,
+      branches: node.branches.map((branch) => ({
+        ...branch,
+        nodes: appendNodeToBranch(
+          branch.nodes || [],
+          nodeKey,
+          branchKey,
+          newNode,
+        ),
+      })),
+    };
+  });
+}
+
+function removeNodeFromTree(
+  nodes: ApprovalNode[],
+  key: string,
+): ApprovalNode[] {
+  return nodes
+    .filter((node) => node.key !== key)
+    .map((node) => ({
+      ...node,
+      branches: node.branches.map((branch) => ({
+        ...branch,
+        nodes: removeNodeFromTree(branch.nodes || [], key),
+      })),
+    }));
+}
+
+function moveNodeInTree(
+  nodes: ApprovalNode[],
+  key: string,
+  direction: -1 | 1,
+): ApprovalNode[] {
+  const directIndex = nodes.findIndex((node) => node.key === key);
+  if (directIndex >= 0) {
+    const target = directIndex + direction;
+    if (target < 0 || target >= nodes.length) return nodes;
+    const next = [...nodes];
+    [next[directIndex], next[target]] = [next[target], next[directIndex]];
+    return next;
+  }
+  return nodes.map((node) => ({
+    ...node,
+    branches: node.branches.map((branch) => ({
+      ...branch,
+      nodes: moveNodeInTree(branch.nodes || [], key, direction),
+    })),
+  }));
+}
+
+function trimNodeNames(nodes: ApprovalNode[]): ApprovalNode[] {
+  return nodes.map((node) => ({
+    ...node,
+    name: node.name.trim(),
+    branches: node.branches.map((branch) => ({
+      ...branch,
+      nodes: trimNodeNames(branch.nodes || []),
+    })),
+  }));
 }
 
 function detailToDraft(
@@ -308,16 +483,21 @@ export function ApprovalFlowDesigner({
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [panning, setPanning] = useState(false);
+  const panDragRef = useRef<PanDragState | null>(null);
 
   const userById = useMemo(
     () => new Map(users.map((user) => [user.id, user])),
     [users],
   );
-  const editingIndex = editingKey
-    ? draft.definition.nodes.findIndex((node) => node.key === editingKey)
-    : -1;
-  const editingNode =
-    editingIndex >= 0 ? draft.definition.nodes[editingIndex] : null;
+  const editingNode = editingKey
+    ? findNodeInTree(draft.definition.nodes, editingKey)
+    : null;
+  const editingPosition = editingKey
+    ? locateNodeInTree(draft.definition.nodes, editingKey)
+    : null;
 
   useEffect(() => {
     api
@@ -325,6 +505,11 @@ export function ApprovalFlowDesigner({
       .then((result) => setUsers(result.items))
       .catch(() => setUsers([]));
   }, []);
+
+  useEffect(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, [catalogId]);
 
   useEffect(() => {
     if (!open) return;
@@ -381,11 +566,73 @@ export function ApprovalFlowDesigner({
     }));
   };
 
+  const zoomBy = (delta: number) => {
+    setZoom((current) =>
+      Math.min(
+        ZOOM_MAX,
+        Math.max(ZOOM_MIN, Math.round((current + delta) * 100) / 100),
+      ),
+    );
+  };
+
+  const resetView = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  };
+
+  const startPan = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (
+      target.closest(
+        "button, a, input, textarea, select, .ant-dropdown, .flow-zoom-controls",
+      )
+    ) {
+      return;
+    }
+    panDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: pan.x,
+      originY: pan.y,
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setPanning(true);
+  };
+
+  const movePan = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = panDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const deltaX = event.clientX - drag.startX;
+    const deltaY = event.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(deltaX, deltaY) > 3) {
+      drag.moved = true;
+    }
+    if (!drag.moved) return;
+    setPan({
+      x: drag.originX + deltaX,
+      y: drag.originY + deltaY,
+    });
+  };
+
+  const endPan = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = panDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    panDragRef.current = null;
+    setPanning(false);
+  };
+
   const updateNode = (key: string, patch: Partial<ApprovalNode>) => {
     updateNodes(
-      draft.definition.nodes.map((node) =>
-        node.key === key ? { ...node, ...patch } : node,
-      ),
+      mapNodeInTree(draft.definition.nodes, key, (node) => ({
+        ...node,
+        ...patch,
+      })),
     );
   };
 
@@ -394,7 +641,7 @@ export function ApprovalFlowDesigner({
     branchKey: string,
     patch: Partial<ApprovalBranch>,
   ) => {
-    const node = draft.definition.nodes.find((item) => item.key === nodeKey);
+    const node = findNodeInTree(draft.definition.nodes, nodeKey);
     if (!node) return;
     updateNode(nodeKey, {
       branches: node.branches.map((branch) =>
@@ -408,7 +655,7 @@ export function ApprovalFlowDesigner({
     branchKey: string,
     patch: Partial<ApprovalCondition>,
   ) => {
-    const node = draft.definition.nodes.find((item) => item.key === nodeKey);
+    const node = findNodeInTree(draft.definition.nodes, nodeKey);
     const branch = node?.branches.find((item) => item.key === branchKey);
     if (!branch) return;
     updateBranch(nodeKey, branchKey, {
@@ -419,28 +666,35 @@ export function ApprovalFlowDesigner({
     });
   };
 
-  const insertNode = (afterIndex: number, type: ApprovalNodeType) => {
-    const targetIndex = Math.max(-1, afterIndex) + 1;
-    const nodes = [...draft.definition.nodes];
+  const insertNode = (afterKey: string | null, type: ApprovalNodeType) => {
     const node = createNode(type);
-    nodes.splice(targetIndex, 0, node);
-    updateNodes(nodes);
+    updateNodes(insertNodeAfter(draft.definition.nodes, afterKey, node));
+    setEditingKey(node.key);
+  };
+
+  const appendBranchNode = (
+    nodeKey: string,
+    branchKey: string,
+    type: ApprovalNodeType,
+  ) => {
+    const node = createNode(type);
+    updateNodes(
+      appendNodeToBranch(
+        draft.definition.nodes,
+        nodeKey,
+        branchKey,
+        node,
+      ),
+    );
     setEditingKey(node.key);
   };
 
   const moveNode = (key: string, direction: -1 | 1) => {
-    const index = draft.definition.nodes.findIndex((node) => node.key === key);
-    const target = index + direction;
-    if (index < 0 || target < 0 || target >= draft.definition.nodes.length) {
-      return;
-    }
-    const nodes = [...draft.definition.nodes];
-    [nodes[index], nodes[target]] = [nodes[target], nodes[index]];
-    updateNodes(nodes);
+    updateNodes(moveNodeInTree(draft.definition.nodes, key, direction));
   };
 
   const removeNode = (key: string) => {
-    updateNodes(draft.definition.nodes.filter((node) => node.key !== key));
+    updateNodes(removeNodeFromTree(draft.definition.nodes, key));
     setEditingKey(null);
   };
 
@@ -467,14 +721,15 @@ export function ApprovalFlowDesigner({
   const validate = (): string => {
     if (!draft.name.trim()) return "请填写流程名称";
     if (!draft.definition.nodes.length) return "请至少添加一个节点";
+    const allNodes = flattenNodes(draft.definition.nodes);
     if (
-      !draft.definition.nodes.some(
+      !allNodes.some(
         (node) => node.type === "approval" || node.type === "handler",
       )
     ) {
       return "请至少添加一个审批人或办理人节点";
     }
-    for (const node of draft.definition.nodes) {
+    for (const node of allNodes) {
       if (!node.name.trim()) return "请填写所有节点名称";
       if (node.type === "approval" || node.type === "handler") {
         if (node.approver_type === "user" && !node.user_ids.length) {
@@ -516,10 +771,7 @@ export function ApprovalFlowDesigner({
         code: draft.code.trim(),
         description: draft.description.trim(),
         definition: {
-          nodes: draft.definition.nodes.map((node) => ({
-            ...node,
-            name: node.name.trim(),
-          })),
+          nodes: trimNodeNames(draft.definition.nodes),
         },
       };
       const result = detail
@@ -571,12 +823,20 @@ export function ApprovalFlowDesigner({
     }
   };
 
-  const addMenuItems = (afterIndex: number) =>
+  const addMenuItems = (afterKey: string | null) =>
     (Object.keys(NODE_TYPE_META) as ApprovalNodeType[]).map((type) => ({
       key: type,
       icon: NODE_TYPE_META[type].icon,
       label: NODE_TYPE_META[type].label,
-      onClick: () => insertNode(afterIndex, type),
+      onClick: () => insertNode(afterKey, type),
+    }));
+
+  const branchAddMenuItems = (nodeKey: string, branchKey: string) =>
+    (Object.keys(NODE_TYPE_META) as ApprovalNodeType[]).map((type) => ({
+      key: type,
+      icon: NODE_TYPE_META[type].icon,
+      label: NODE_TYPE_META[type].label,
+      onClick: () => appendBranchNode(nodeKey, branchKey, type),
     }));
 
   const renderSelectionEditor = (
@@ -662,6 +922,142 @@ export function ApprovalFlowDesigner({
     );
   };
 
+  const renderInsertAfter = (afterKey: string | null) => (
+    <div className="flow-edge">
+      <span className="flow-edge-line" />
+      <Dropdown
+        menu={{ items: addMenuItems(afterKey) }}
+        trigger={["click"]}
+      >
+        <button
+          type="button"
+          className="flow-add-node"
+          aria-label="添加节点"
+          title="添加节点"
+        >
+          <PlusOutlined />
+        </button>
+      </Dropdown>
+    </div>
+  );
+
+  const renderNodeCard = (node: ApprovalNode) => {
+    const meta = NODE_TYPE_META[node.type];
+    const summary =
+      node.type === "condition" || node.type === "parallel"
+        ? `${node.branches.length} 个分支 · ${
+            node.type === "parallel" ? "同时流转" : "按条件流转"
+          }`
+        : nodeSummary(node, userById);
+    return (
+      <button
+        type="button"
+        className={`flow-node-card is-${node.type} ${
+          editingKey === node.key ? "is-active" : ""
+        }`}
+        onClick={() => setEditingKey(node.key)}
+      >
+        <span className="flow-node-icon">{meta.icon}</span>
+        <span className="flow-node-content">
+          <span className="flow-node-title">
+            <strong>{node.name || meta.label}</strong>
+            <span className="flow-node-type">{meta.label}</span>
+          </span>
+          <span className="flow-node-detail" title={summary}>
+            {summary}
+          </span>
+        </span>
+        <span className="flow-node-edit">
+          <EditOutlined />
+        </span>
+      </button>
+    );
+  };
+
+  const renderBranchTree = (node: ApprovalNode) => (
+    <div className={`flow-branch-tree is-${node.type}`}>
+      <span className="flow-branch-trunk" />
+      <div
+        className="flow-branch-columns"
+        style={{
+          gridTemplateColumns: `repeat(${Math.max(
+            node.branches.length,
+            1,
+          )}, minmax(202px, 1fr))`,
+        }}
+      >
+        {node.branches.map((branch, index) => (
+          <div
+            className={`flow-branch-column ${
+              index === 0 ? "is-first" : ""
+            } ${index === node.branches.length - 1 ? "is-last" : ""}`}
+            key={branch.key}
+          >
+            <div className="flow-branch-card">
+              <span className="flow-branch-order">
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              <span className="flow-branch-copy">
+                <strong>{branch.name}</strong>
+                <small>
+                  {branch.condition
+                    ? conditionText(branch.condition)
+                    : "其他情况"}
+                </small>
+              </span>
+            </div>
+            <span className="flow-branch-stem" />
+            <div className="flow-branch-body">
+              {branch.nodes.length ? (
+                renderSequence(branch.nodes)
+              ) : (
+                <Dropdown
+                  menu={{
+                    items: branchAddMenuItems(node.key, branch.key),
+                  }}
+                  trigger={["click"]}
+                >
+                  <button
+                    type="button"
+                    className="flow-branch-empty"
+                    aria-label="添加分支节点"
+                  >
+                    <PlusOutlined />
+                    <span>添加节点</span>
+                  </button>
+                </Dropdown>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+      <span className="flow-branch-merge" />
+      <div className="flow-branch-actions">
+        <Button
+          type="text"
+          size="small"
+          icon={<PlusOutlined />}
+          onClick={() => addBranch(node)}
+        >
+          添加分支
+        </Button>
+      </div>
+    </div>
+  );
+
+  function renderSequence(
+    nodes: ApprovalNode[],
+  ): ReactNode {
+    return nodes.map((node) => (
+      <Fragment key={node.key}>
+        {renderNodeCard(node)}
+        {(node.type === "condition" || node.type === "parallel") &&
+          renderBranchTree(node)}
+        {renderInsertAfter(node.key)}
+      </Fragment>
+    ));
+  }
+
   if (!open) return null;
 
   return (
@@ -707,154 +1103,94 @@ export function ApprovalFlowDesigner({
             </div>
           </div>
 
-          <div className="approval-flow-meta approval-flow-designer-meta">
-            <label>
-              <span className="approval-flow-label">
-                <em>*</em> 流程名称
-              </span>
-              <Input
-                value={draft.name}
-                onChange={(event) =>
-                  setDraft((current) => ({
-                    ...current,
-                    name: event.target.value,
-                  }))
-                }
-                maxLength={120}
-                placeholder="例如：采购合同审批流程"
-              />
-            </label>
-            <label>
-              <span className="approval-flow-label">流程编码</span>
-              <Input
-                value={draft.code}
-                onChange={(event) =>
-                  setDraft((current) => ({
-                    ...current,
-                    code: event.target.value,
-                  }))
-                }
-                maxLength={60}
-              />
-            </label>
-            <label className="approval-flow-description">
-              <span className="approval-flow-label">流程说明</span>
-              <Input.TextArea
-                rows={2}
-                maxLength={1000}
-                value={draft.description}
-                onChange={(event) =>
-                  setDraft((current) => ({
-                    ...current,
-                    description: event.target.value,
-                  }))
-                }
-                placeholder="说明该流程适用的审批要求"
-              />
-            </label>
-          </div>
-
-          <div className="approval-flow-designer-toolbar">
-            <span>审批画布</span>
-            <Dropdown
-              menu={{ items: addMenuItems(draft.definition.nodes.length - 1) }}
-              trigger={["click"]}
-            >
-              <Button icon={<PlusOutlined />}>添加节点</Button>
-            </Dropdown>
-          </div>
-
           <div className="approval-flow-canvas approval-flow-designer-canvas">
-            <div className="approval-flow-node is-start">
-              <span className="approval-flow-node-icon">
-                <UserOutlined />
-              </span>
-              <div className="approval-flow-node-main">
-                <div className="approval-flow-node-title">
-                  <strong>提交</strong>
-                  <Tag bordered={false}>发起人</Tag>
-                </div>
-                <div className="approval-flow-node-muted">
-                  提交后进入审批画布
+            <div
+              className={`flow-stage ${panning ? "is-panning" : ""}`}
+              onPointerDown={startPan}
+              onPointerMove={movePan}
+              onPointerUp={endPan}
+              onPointerCancel={endPan}
+            >
+              <div
+                className="flow-camera"
+                style={{
+                  transform: `translate3d(${pan.x}px, ${pan.y}px, 0)`,
+                }}
+              >
+                <div
+                  className="flow-zoom-layer"
+                  style={{ transform: `scale(${zoom})` }}
+                >
+                  <div className="flow-track">
+                    <div className="flow-endpoint is-start">
+                      <span className="flow-endpoint-icon">
+                        <UserOutlined />
+                      </span>
+                      <span>
+                        <strong>提交</strong>
+                        <small>发起人</small>
+                      </span>
+                    </div>
+
+                    {renderInsertAfter(null)}
+                    {renderSequence(draft.definition.nodes)}
+
+                    <span className="flow-end-line" />
+                    <div className="flow-endpoint is-end">
+                      <span className="flow-endpoint-icon">
+                        <CheckCircleOutlined />
+                      </span>
+                      <span>
+                        <strong>结束</strong>
+                        <small>流程完成</small>
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
-
-            {draft.definition.nodes.map((node, index) => {
-              const meta = NODE_TYPE_META[node.type];
-              return (
-                <Fragment key={node.key}>
-                  <div className="approval-flow-connector" />
-                  <div
-                    className={`approval-flow-node is-approval is-${node.type} ${
-                      editingKey === node.key ? "is-active" : ""
-                    }`}
-                  >
-                    <span className="approval-flow-node-icon">
-                      {meta.icon}
-                    </span>
-                    <div className="approval-flow-node-main">
-                      <div className="approval-flow-node-title">
-                        <strong>{node.name || meta.label}</strong>
-                        <span className="approval-flow-node-head-actions">
-                          <Tag bordered={false}>{meta.label}</Tag>
-                          <Button
-                            type="text"
-                            size="small"
-                            icon={<EditOutlined />}
-                            onClick={() => setEditingKey(node.key)}
-                          />
-                        </span>
-                      </div>
-                      <div className="approval-flow-node-detail">
-                        {nodeSummary(node, userById)}
-                      </div>
-                      {node.type === "approval" && node.condition && (
-                        <div className="approval-flow-node-muted">
-                          进入条件：{conditionText(node.condition)}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  <div className="approval-flow-insert">
-                    <span className="approval-flow-connector-line" />
-                    <Dropdown
-                      menu={{ items: addMenuItems(index) }}
-                      trigger={["click"]}
-                    >
-                      <Button
-                        type="dashed"
-                        size="small"
-                        icon={<PlusOutlined />}
-                      >
-                        添加节点
-                      </Button>
-                    </Dropdown>
-                  </div>
-                </Fragment>
-              );
-            })}
-
-            <div className="approval-flow-connector" />
-            <div className="approval-flow-node is-end">
-              <span className="approval-flow-node-icon">
-                <CheckCircleOutlined />
-              </span>
-              <div className="approval-flow-node-main">
-                <div className="approval-flow-node-title">
-                  <strong>结束</strong>
-                </div>
-                <div className="approval-flow-node-muted">
-                  所有节点处理完成后流程结束
-                </div>
-              </div>
+            <div className="flow-zoom-controls">
+              <Tooltip title="缩小">
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<ZoomOutOutlined />}
+                  disabled={zoom <= ZOOM_MIN + 0.001}
+                  onClick={() => zoomBy(-ZOOM_STEP)}
+                />
+              </Tooltip>
+              <button
+                type="button"
+                className="flow-zoom-value"
+                title="恢复 100%"
+                onClick={resetView}
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <Tooltip title="放大">
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<ZoomInOutlined />}
+                  disabled={zoom >= ZOOM_MAX - 0.001}
+                  onClick={() => zoomBy(ZOOM_STEP)}
+                />
+              </Tooltip>
+              <Tooltip title="复位画布">
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<FullscreenOutlined />}
+                  onClick={resetView}
+                />
+              </Tooltip>
             </div>
           </div>
 
           {!draft.definition.nodes.length && (
             <Empty
               image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description="暂无审批节点，请从上方添加"
+              description="暂无审批节点，点击流程中的加号添加"
             />
           )}
         </>
@@ -1073,7 +1409,7 @@ export function ApprovalFlowDesigner({
             <div className="approval-node-editor-actions">
               <Button
                 icon={<ArrowUpOutlined />}
-                disabled={editingIndex <= 0}
+                disabled={!editingPosition || editingPosition.index <= 0}
                 onClick={() => moveNode(editingNode.key, -1)}
               >
                 上移
@@ -1081,7 +1417,9 @@ export function ApprovalFlowDesigner({
               <Button
                 icon={<ArrowDownOutlined />}
                 disabled={
-                  editingIndex >= draft.definition.nodes.length - 1
+                  !editingPosition ||
+                  editingPosition.index >=
+                    editingPosition.siblings.length - 1
                 }
                 onClick={() => moveNode(editingNode.key, 1)}
               >

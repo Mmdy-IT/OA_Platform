@@ -372,6 +372,7 @@ export interface ApprovalBranch {
   key: string;
   name: string;
   condition: ApprovalCondition | null;
+  nodes: ApprovalNode[];
 }
 
 export interface ApprovalNode {

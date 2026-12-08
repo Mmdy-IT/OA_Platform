@@ -24,7 +24,7 @@ import { ContractPaper } from "../components/ContractPaper";
 import { ContractAttachments } from "../components/ContractAttachments";
 import { PageHeader } from "../components/PageHeader";
 import { StatusTag } from "../components/StatusTag";
-import type { Contract } from "../types";
+import type { ApprovalNode, Contract } from "../types";
 import {
   EVENT_META,
   formatDateTime,
@@ -37,6 +37,18 @@ const REVIEW_SHORTCUTS = [
   "服务范围/交付物描述不够具体，请补充量化标准。",
   "请调整保密期限，原则上不少于三年。",
 ];
+
+function flattenApprovalProgress(
+  nodes: ApprovalNode[],
+  depth = 0,
+): Array<{ node: ApprovalNode; depth: number }> {
+  return nodes.flatMap((node) => [
+    { node, depth },
+    ...node.branches.flatMap((branch) =>
+      flattenApprovalProgress(branch.nodes || [], depth + 1),
+    ),
+  ]);
+}
 
 export function ContractDetailPage() {
   const { id } = useParams();
@@ -378,7 +390,9 @@ export function ContractDetailPage() {
                 </Tag>
               </div>
               <div className="approval-progress-list">
-                {contract.approval.definition.nodes.map((node, index) => {
+                {flattenApprovalProgress(
+                  contract.approval.definition.nodes,
+                ).map(({ node, depth }, index) => {
                   const tasks = contract.approval?.tasks.filter((task) => task.node_key === node.key) || [];
                   const active = contract.approval?.condition_trace.active_node_keys?.includes(node.key) ?? true;
                   const rejected = tasks.some((task) => task.status === "rejected");
@@ -386,7 +400,11 @@ export function ContractDetailPage() {
                   const current = contract.approval?.status === "pending" && contract.approval.current_node_key === node.key;
                   const tone = rejected ? "rejected" : approved ? "approved" : current ? "current" : active ? "waiting" : "skipped";
                   return (
-                    <div className={`approval-progress-item ${tone}`} key={node.key}>
+                    <div
+                      className={`approval-progress-item ${tone}`}
+                      key={node.key}
+                      style={depth ? { paddingLeft: 12 + depth * 10 } : undefined}
+                    >
                       <span className="approval-progress-index">{String(index + 1).padStart(2, "0")}</span>
                       <div>
                         <strong>{node.name}</strong>

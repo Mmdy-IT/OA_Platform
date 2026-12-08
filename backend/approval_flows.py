@@ -599,6 +599,55 @@ def _active_approval(conn, contract_id: int):
     ).fetchone()
 
 
+def _collect_active_nodes(
+    contract,
+    nodes: list[dict],
+    trace: list[dict],
+    active_nodes: list[dict],
+) -> None:
+    for node in nodes:
+        passed, reason = _evaluate_condition(contract, node.get("condition"))
+        trace.append(
+            {
+                "node_key": node.get("key"),
+                "node_name": node.get("name"),
+                "node_type": node.get("type") or "approval",
+                "passed": passed,
+                "reason": reason,
+            }
+        )
+        if not passed:
+            continue
+        node_type = str(node.get("type") or "approval")
+        if node_type in {"approval", "handler"}:
+            active_nodes.append(node)
+            continue
+        for branch in node.get("branches") or []:
+            branch_passed, branch_reason = _evaluate_condition(
+                contract, branch.get("condition")
+            )
+            trace.append(
+                {
+                    "node_key": branch.get("key"),
+                    "parent_node_key": node.get("key"),
+                    "node_name": branch.get("name"),
+                    "node_type": "branch",
+                    "passed": branch_passed,
+                    "reason": branch_reason,
+                }
+            )
+            if not branch_passed:
+                continue
+            _collect_active_nodes(
+                contract,
+                branch.get("nodes") or [],
+                trace,
+                active_nodes,
+            )
+            if node_type == "condition":
+                break
+
+
 def start_contract_approval(conn, contract, user: dict) -> dict | None:
     if not contract["template_id"]:
         return None
@@ -619,21 +668,14 @@ def start_contract_approval(conn, contract, user: dict) -> dict | None:
     if not version:
         raise ApprovalFlowError("审批流程尚未发布")
     definition = _json(version["definition_json"], {"nodes": []})
-    nodes = definition.get("nodes") or []
     trace = []
     active_nodes = []
-    for node in nodes:
-        passed, reason = _evaluate_condition(contract, node.get("condition"))
-        trace.append(
-            {
-                "node_key": node.get("key"),
-                "node_name": node.get("name"),
-                "passed": passed,
-                "reason": reason,
-            }
-        )
-        if passed and str(node.get("type") or "approval") in {"approval", "handler"}:
-            active_nodes.append(node)
+    _collect_active_nodes(
+        contract,
+        definition.get("nodes") or [],
+        trace,
+        active_nodes,
+    )
     if not active_nodes:
         raise ApprovalFlowError("审批流程没有可执行的节点")
 
@@ -673,8 +715,15 @@ def start_contract_approval(conn, contract, user: dict) -> dict | None:
     return _approval_dict(conn, row)
 
 
+def _iter_definition_nodes(nodes: list[dict]):
+    for node in nodes:
+        yield node
+        for branch in node.get("branches") or []:
+            yield from _iter_definition_nodes(branch.get("nodes") or [])
+
+
 def _approval_node(definition: dict, node_key: str) -> dict | None:
-    for node in definition.get("nodes") or []:
+    for node in _iter_definition_nodes(definition.get("nodes") or []):
         if str(node.get("key")) == node_key:
             return node
     return None
@@ -682,9 +731,14 @@ def _approval_node(definition: dict, node_key: str) -> dict | None:
 
 def _next_active_node(definition: dict, condition_trace: dict, current_key: str) -> dict | None:
     active_keys = condition_trace.get("active_node_keys") or []
+    if current_key in active_keys:
+        next_index = active_keys.index(current_key) + 1
+        if next_index < len(active_keys):
+            return _approval_node(definition, str(active_keys[next_index]))
+        return None
     nodes = definition.get("nodes") or []
     started = False
-    for node in nodes:
+    for node in _iter_definition_nodes(nodes):
         key = str(node.get("key"))
         if key == current_key:
             started = True

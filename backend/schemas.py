@@ -177,6 +177,9 @@ class ApprovalBranch(BaseModel):
     key: str = Field(min_length=1, max_length=60)
     name: str = Field(min_length=1, max_length=100)
     condition: ApprovalCondition | None = None
+    nodes: list["ApprovalNode"] = Field(default_factory=list, max_length=30)
+
+    model_config = {"extra": "ignore"}
 
     @model_validator(mode="after")
     def strip_fields(self):
@@ -225,6 +228,16 @@ class ApprovalNode(BaseModel):
         return self
 
 
+ApprovalBranch.model_rebuild()
+
+
+def _iter_approval_nodes(nodes: list[ApprovalNode]):
+    for node in nodes:
+        yield node
+        for branch in node.branches:
+            yield from _iter_approval_nodes(branch.nodes)
+
+
 class ApprovalFlowDefinition(BaseModel):
     nodes: list[ApprovalNode] = Field(default_factory=list, max_length=30)
 
@@ -232,10 +245,11 @@ class ApprovalFlowDefinition(BaseModel):
     def validate_nodes(self):
         if not self.nodes:
             raise ValueError("审批流程至少需要一个节点")
-        keys = [node.key for node in self.nodes]
+        all_nodes = list(_iter_approval_nodes(self.nodes))
+        keys = [node.key for node in all_nodes]
         if len(keys) != len(set(keys)):
             raise ValueError("审批节点标识不能重复")
-        if not any(node.type in {"approval", "handler"} for node in self.nodes):
+        if not any(node.type in {"approval", "handler"} for node in all_nodes):
             raise ValueError("审批流程至少需要一个审批人或办理人节点")
         return self
 
