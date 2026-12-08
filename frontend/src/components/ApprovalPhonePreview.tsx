@@ -29,7 +29,7 @@ const PLACEHOLDERS: Record<ApprovalFieldType, string> = {
   date: "请选择日期",
   date_range: "请选择日期区间",
   select: "请选择",
-  multi_select: "请选择（可多选）",
+  multi_select: "请选择",
   attachment: "上传附件",
   description: "",
   table: "填写明细",
@@ -96,10 +96,10 @@ function PhoneField({
 }) {
   const rawPlaceholder = field.placeholder?.trim() || "";
   const placeholderHint =
-    ["department", "contact"].includes(field.type) &&
+    (["department", "contact", "select", "multi_select"].includes(field.type) &&
     rawPlaceholder === "请输入"
       ? ""
-      : rawPlaceholder;
+      : rawPlaceholder);
   const placeholder = (
     field.default_value?.trim() ||
     placeholderHint ||

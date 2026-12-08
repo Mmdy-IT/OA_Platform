@@ -73,6 +73,27 @@ const NON_REQUIRED_TYPES: ApprovalFieldType[] = [
   "serial_number",
 ];
 
+function defaultApprovalPlaceholder(type: ApprovalFieldType): string {
+  if (type === "description") return "填写说明文字";
+  if (type === "serial_number") return "系统自动生成";
+  if (type === "formula") return "自动计算";
+  if (type === "department" || type === "contact") return "请选择";
+  if (OPTION_TYPES.includes(type)) return "请选择";
+  return "请输入";
+}
+
+export function normalizeApprovalFieldPlaceholder(
+  field: ApprovalFormField,
+): ApprovalFormField {
+  if (
+    (field.type === "select" || field.type === "multi_select") &&
+    (!field.placeholder || field.placeholder === "请输入")
+  ) {
+    return { ...field, placeholder: "请选择" };
+  }
+  return field;
+}
+
 export function createApprovalField(type: ApprovalFieldType): ApprovalFormField {
   const label = approvalFieldLabel(type);
   return {
@@ -80,16 +101,7 @@ export function createApprovalField(type: ApprovalFieldType): ApprovalFormField 
     label,
     type,
     required: !NON_REQUIRED_TYPES.includes(type),
-    placeholder:
-      type === "description"
-        ? "填写说明文字"
-        : type === "serial_number"
-          ? "系统自动生成"
-          : type === "formula"
-            ? "自动计算"
-            : type === "department" || type === "contact"
-              ? "请选择"
-            : "请输入",
+    placeholder: defaultApprovalPlaceholder(type),
     options: OPTION_TYPES.includes(type) ? ["选项一", "选项二"] : [],
     default_value: "",
     settings: {},

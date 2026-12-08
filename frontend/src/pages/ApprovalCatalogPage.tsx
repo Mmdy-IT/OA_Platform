@@ -37,6 +37,7 @@ import {
   APPROVAL_FIELD_GROUPS,
   APPROVAL_FIELD_TYPES,
   createApprovalField,
+  normalizeApprovalFieldPlaceholder,
 } from "../approvalFields";
 import { api, ApiError } from "../api";
 import { ApprovalFlowDesigner } from "../components/ApprovalFlowDesigner";
@@ -156,6 +157,15 @@ function filterDepartmentTree(
     .filter((item): item is ApprovalDepartmentNode => Boolean(item));
 }
 
+function flattenDepartmentMembers(
+  nodes: ApprovalDepartmentNode[],
+): ApprovalDepartmentMember[] {
+  return nodes.flatMap((node) => [
+    ...node.members,
+    ...flattenDepartmentMembers(node.children),
+  ]);
+}
+
 export function ApprovalCatalogPage() {
   const [items, setItems] = useState<ApprovalCatalogItem[]>([]);
   const [flows, setFlows] = useState<ApprovalFlowSummary[]>([]);
@@ -234,7 +244,9 @@ export function ApprovalCatalogPage() {
       name: item.name,
       category: item.category,
       description: item.description,
-      form_schema: item.form_schema || [],
+      form_schema: (item.form_schema || []).map(
+        normalizeApprovalFieldPlaceholder,
+      ),
       settings: normalizeApprovalSettings(item.settings),
       status: item.status,
       sort_order: item.sort_order,
@@ -821,48 +833,124 @@ export function ApprovalCatalogPage() {
           </>
         );
       case "contact":
-        return (
-          <>
-            <label className="approval-settings-field">
-              <span>选择方式</span>
-              <Radio.Group
-                value={Boolean(setting("multiple", false)) ? "multiple" : "single"}
-                onChange={(event) =>
-                  setSetting("multiple", event.target.value === "multiple")
-                }
-              >
-                <Radio value="single">单选</Radio>
-                <Radio value="multiple">多选</Radio>
-              </Radio.Group>
-            </label>
-            <label className="approval-settings-field">
-              <span>可选自己</span>
-              <Radio.Group
-                value={Boolean(setting("allow_self", true))}
-                onChange={(event) =>
-                  setSetting("allow_self", event.target.value)
-                }
-              >
-                <Radio value={true}>是</Radio>
-                <Radio value={false}>否</Radio>
-              </Radio.Group>
-            </label>
-            <label className="approval-settings-field">
-              <span>默认值设置</span>
-              <Select
-                allowClear
-                value={String(setting("default_type", "none"))}
-                onChange={(value) =>
-                  setSetting("default_type", value || "none")
-                }
-                options={[
-                  { value: "none", label: "不设置" },
-                  { value: "initiator", label: "审批发起人" },
-                ]}
-              />
-            </label>
-          </>
-        );
+        {
+          const defaultType = String(setting("default_type", "none"));
+          const defaultUserIds = Array.isArray(
+            setting("default_user_ids", []),
+          )
+            ? (setting("default_user_ids", []) as unknown[])
+                .map((value) => Number(value))
+                .filter((value) => Number.isFinite(value) && value > 0)
+            : [];
+          const memberById = new Map(
+            flattenDepartmentMembers(departmentTree).map((member) => [
+              member.id,
+              member,
+            ]),
+          );
+          const handleDefaultUsersCheck = (checked: unknown) => {
+            const keys: string[] = Array.isArray(checked)
+              ? (checked as string[])
+              : ((checked as { checked?: string[] })?.checked || []);
+            const userIds = keys
+              .filter((key) => key.startsWith("user:"))
+              .map((key) => Number(key.slice(5)))
+              .filter((value) => Number.isFinite(value) && value > 0);
+            const names = userIds
+              .map((id) => memberById.get(id)?.display_name)
+              .filter((name): name is string => Boolean(name));
+            updateField(index, {
+              default_value: names.join("、"),
+              settings: {
+                ...(field.settings || {}),
+                default_type: "specified",
+                default_user_ids: userIds,
+              },
+            });
+          };
+          return (
+            <>
+              <label className="approval-settings-field">
+                <span>选择方式</span>
+                <Radio.Group
+                  value={
+                    Boolean(setting("multiple", false)) ? "multiple" : "single"
+                  }
+                  onChange={(event) =>
+                    setSetting("multiple", event.target.value === "multiple")
+                  }
+                >
+                  <Radio value="single">单选</Radio>
+                  <Radio value="multiple">多选</Radio>
+                </Radio.Group>
+              </label>
+              <label className="approval-settings-field">
+                <span>可选自己</span>
+                <Radio.Group
+                  value={Boolean(setting("allow_self", true))}
+                  onChange={(event) =>
+                    setSetting("allow_self", event.target.value)
+                  }
+                >
+                  <Radio value={true}>是</Radio>
+                  <Radio value={false}>否</Radio>
+                </Radio.Group>
+              </label>
+              <label className="approval-settings-field">
+                <span>默认值设置</span>
+                <Select
+                  value={defaultType}
+                  onChange={(value) => {
+                    const next = value || "none";
+                    updateField(index, {
+                      default_value:
+                        next === "specified" ? field.default_value || "" : "",
+                      settings: {
+                        ...(field.settings || {}),
+                        default_type: next,
+                        ...(next === "specified"
+                          ? {}
+                          : { default_user_ids: [] }),
+                      },
+                    });
+                  }}
+                  options={[
+                    { value: "none", label: "不设置" },
+                    { value: "initiator", label: "审批发起人" },
+                    { value: "specified", label: "指定人员" },
+                  ]}
+                />
+              </label>
+              {defaultType === "specified" && (
+                <div className="approval-contact-default-picker">
+                  <span>选择默认人员</span>
+                  {departmentTree.length ? (
+                    <div className="approval-submitter-tree-body">
+                      <Tree
+                        checkable
+                        blockNode
+                        showLine
+                        defaultExpandAll
+                        treeData={departmentNodesToTree(departmentTree)}
+                        checkedKeys={defaultUserIds.map(
+                          (userId) => `user:${userId}`,
+                        )}
+                        onCheck={handleDefaultUsersCheck}
+                      />
+                    </div>
+                  ) : (
+                    <div className="approval-submitter-empty">
+                      暂无部门数据，请先同步人员权限
+                    </div>
+                  )}
+                  <div className="approval-submitter-selected">
+                    已选 {defaultUserIds.length} 名人员
+                  </div>
+                </div>
+              )}
+            </>
+          );
+        }
       case "related_approval":
         return (
           <>

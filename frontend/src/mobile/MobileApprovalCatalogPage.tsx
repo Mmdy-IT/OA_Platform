@@ -22,6 +22,7 @@ import { useEffect, useState } from "react";
 import {
   APPROVAL_FIELD_TYPES,
   createApprovalField,
+  normalizeApprovalFieldPlaceholder,
 } from "../approvalFields";
 import { api, ApiError } from "../api";
 import type {
@@ -119,7 +120,9 @@ export function MobileApprovalCatalogPage() {
       name: item.name,
       category: item.category,
       description: item.description,
-      form_schema: item.form_schema || [],
+      form_schema: (item.form_schema || []).map(
+        normalizeApprovalFieldPlaceholder,
+      ),
       settings: normalizeSettings(item.settings),
       status: item.status,
       sort_order: item.sort_order,
@@ -438,11 +441,17 @@ export function MobileApprovalCatalogPage() {
                         <div className="mobile-field-row">
                           <Select
                             value={field.type}
-                            onChange={(value) =>
+                            onChange={(value) => {
+                              const fresh = createApprovalField(
+                                value as ApprovalFieldType,
+                              );
                               updateField(index, {
-                                type: value as ApprovalFieldType,
-                              })
-                            }
+                                ...fresh,
+                                key: field.key,
+                                label: field.label,
+                                required: field.required,
+                              });
+                            }}
                             options={APPROVAL_FIELD_TYPES.map((item) => ({
                               label: item.label,
                               value: item.type,
@@ -515,7 +524,14 @@ export function MobileApprovalCatalogPage() {
                                 ? "multiple"
                                 : undefined
                             }
-                            placeholder={field.placeholder}
+                            placeholder={
+                              (field.type === "select" ||
+                                field.type === "multi_select") &&
+                              (!field.placeholder ||
+                                field.placeholder === "请输入")
+                                ? "请选择"
+                                : field.placeholder
+                            }
                             options={field.options.map((option) => ({
                               label: option,
                               value: option,

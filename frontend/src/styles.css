@@ -9818,6 +9818,18 @@ button.template-card:hover {
   font-style: normal;
 }
 
+.approval-contact-default-picker {
+  display: flex;
+  color: var(--palette-sage);
+  flex-direction: column;
+  gap: 6px;
+  font-size: 10px;
+}
+
+.approval-contact-default-picker .approval-submitter-tree-body {
+  margin-top: 0;
+}
+
 .approval-settings-line {
   display: flex;
   align-items: center;
