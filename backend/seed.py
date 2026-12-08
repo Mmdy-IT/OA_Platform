@@ -4,7 +4,7 @@ import json
 import logging
 from datetime import datetime, timedelta, timezone
 
-from .db import db_cursor, utcnow
+from .db import db_cursor
 from .security import hash_password
 from .seed_data import TEMPLATE_SEEDS
 
@@ -67,7 +67,7 @@ def seed_database() -> None:
         if existing:
             return
 
-        now = utcnow()
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         users = [
             ("admin", hash_password("Admin@123"), "系统管理员", "admin", "信息技术部", now),
             ("legal", hash_password("Legal@123"), "林静 · 法务专员", "legal", "法务合规部", now),
@@ -75,7 +75,7 @@ def seed_database() -> None:
         ]
         conn.executemany(
             """
-            INSERT INTO users(username, password_hash, display_name, role, department, created_at)
+            INSERT INTO users(username, password_hash, display_name, role, dept_level1, created_at)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
             users,

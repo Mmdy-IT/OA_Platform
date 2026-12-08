@@ -112,6 +112,86 @@ class _FakeReviewConnection:
         return None
 
 
+class _RoleSyncCursor:
+    def __init__(self, rows):
+        self.rows = rows
+        self.updates: list[tuple] = []
+
+    def execute(self, *_args, **_kwargs):
+        return None
+
+    def fetchall(self):
+        return self.rows
+
+    def executemany(self, _statement, params):
+        self.updates.extend(params)
+
+
+def test_sync_employee_roles_uses_supervisor_rules():
+    cursor = _RoleSyncCursor(
+        [
+            {
+                "id": 1,
+                "username": "mmdy000048",
+                "role": "business",
+                "supervisor": "赵子涵",
+                "dept_level1": "总经办",
+            },
+            {
+                "id": 2,
+                "username": "mmdy000005",
+                "role": "business",
+                "supervisor": "赵子涵",
+                "dept_level1": "总经办",
+            },
+            {
+                "id": 3,
+                "username": "mmdy000099",
+                "role": "business",
+                "supervisor": "赵子涵",
+                "dept_level1": "财务中心",
+            },
+            {
+                "id": 4,
+                "username": "mmdy001507",
+                "role": "business",
+                "supervisor": "",
+                "dept_level1": "达人内容部",
+            },
+            {
+                "id": 5,
+                "username": "mmdy000100",
+                "role": "department_head",
+                "supervisor": "其他人",
+                "dept_level1": "市场中心",
+            },
+            {
+                "id": 6,
+                "username": "legal",
+                "role": "legal",
+                "supervisor": "",
+                "dept_level1": "法务合规部",
+            },
+            {
+                "id": 7,
+                "username": "admin",
+                "role": "admin",
+                "supervisor": "赵子涵",
+                "dept_level1": "总经办",
+            },
+        ]
+    )
+
+    updated = user_permissions._sync_employee_roles(cursor)
+
+    assert updated == 3
+    assert {(row[2], row[0]) for row in cursor.updates} == {
+        (1, "department_head"),
+        (4, "department_head"),
+        (5, "business"),
+    }
+
+
 def test_login_returns_module_permissions(client, login_as):
     login_as(client, "business", "Business@123")
     me = client.get("/api/auth/me")

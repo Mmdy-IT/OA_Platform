@@ -1,4 +1,4 @@
-export type Role = "admin" | "legal" | "business";
+export type Role = "admin" | "legal" | "business" | "department_head";
 export type PermissionKey =
   | "dashboard"
   | "contracts"
@@ -361,15 +361,42 @@ export interface ApprovalCondition {
   value: string;
 }
 
+export type ApprovalNodeType =
+  | "approval"
+  | "cc"
+  | "handler"
+  | "condition"
+  | "parallel";
+
+export interface ApprovalBranch {
+  key: string;
+  name: string;
+  condition: ApprovalCondition | null;
+}
+
 export interface ApprovalNode {
   key: string;
   name: string;
-  type: "approval";
-  approver_type: "role" | "user" | "creator";
+  type: ApprovalNodeType;
+  approver_type:
+    | "role"
+    | "user"
+    | "creator"
+    | "supervisor"
+    | "department_head";
   roles: Role[];
   user_ids: number[];
   mode: "any" | "all";
   condition: ApprovalCondition | null;
+  cc_type:
+    | "role"
+    | "user"
+    | "creator"
+    | "supervisor"
+    | "department_head";
+  cc_roles: Role[];
+  cc_user_ids: number[];
+  branches: ApprovalBranch[];
 }
 
 export interface ApprovalFlowDefinition {

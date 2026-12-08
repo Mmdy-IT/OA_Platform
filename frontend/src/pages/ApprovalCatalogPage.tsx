@@ -5,7 +5,6 @@ import {
   CopyOutlined,
   DeleteOutlined,
   EditOutlined,
-  EyeOutlined,
   PauseCircleOutlined,
   PlayCircleOutlined,
   PlusOutlined,
@@ -34,13 +33,13 @@ import type { ColumnsType } from "antd/es/table";
 import type { DataNode } from "antd/es/tree";
 import dayjs from "dayjs";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import {
   APPROVAL_FIELD_GROUPS,
   APPROVAL_FIELD_TYPES,
   createApprovalField,
 } from "../approvalFields";
 import { api, ApiError } from "../api";
+import { ApprovalFlowDesigner } from "../components/ApprovalFlowDesigner";
 import { ApprovalPhonePreview } from "../components/ApprovalPhonePreview";
 import { PageHeader } from "../components/PageHeader";
 import type {
@@ -158,7 +157,6 @@ function filterDepartmentTree(
 }
 
 export function ApprovalCatalogPage() {
-  const navigate = useNavigate();
   const [items, setItems] = useState<ApprovalCatalogItem[]>([]);
   const [flows, setFlows] = useState<ApprovalFlowSummary[]>([]);
   const [groups, setGroups] = useState<ApprovalGroup[]>([]);
@@ -1486,22 +1484,13 @@ export function ApprovalCatalogPage() {
             menu={{
               items: [
                 {
-                  key: "view-flow",
-                  icon: <EyeOutlined />,
-                  label: "查看流程",
-                  onClick: () =>
-                    navigate(
-                      `/approvals/flows?catalog_id=${item.id}&mode=view`,
-                    ),
-                },
-                {
-                  key: "edit-flow",
+                  key: "design-flow",
                   icon: <ApartmentOutlined />,
-                  label: "编辑流程",
-                  onClick: () =>
-                    navigate(
-                      `/approvals/flows?catalog_id=${item.id}&mode=edit`,
-                    ),
+                  label: "流程设计",
+                  onClick: () => {
+                    openEdit(item);
+                    setActiveTab("flow");
+                  },
                 },
                 {
                   key: "copy",
@@ -1550,8 +1539,6 @@ export function ApprovalCatalogPage() {
       ),
     },
   ];
-
-  const currentFlow = editing ? flowByCatalog.get(editing.id) : undefined;
 
   return (
     <div className="page-stack">
@@ -1921,46 +1908,16 @@ export function ApprovalCatalogPage() {
               key: "flow",
               label: "流程设计",
               children: (
-                <div className="approval-editor-flow">
-                  <div>
-                    <span className="panel-eyebrow">APPROVAL FLOW</span>
-                    <h3>{currentFlow?.name || "尚未配置审批流程"}</h3>
-                    <p>
-                      {currentFlow
-                        ? `当前版本 ${currentFlow.current_version || "未发布"}，状态：${
-                            currentFlow.status === "active" ? "已发布" : "草稿"
-                          }`
-                        : "配置审批节点和审批人后，审批才能进入审批中心流转。"}
-                    </p>
-                  </div>
-                  <div className="approval-editor-flow-actions">
-                    {currentFlow && (
-                      <Button
-                        icon={<EyeOutlined />}
-                        onClick={() =>
-                          navigate(
-                            `/approvals/flows?catalog_id=${editing?.id}&mode=view`,
-                          )
-                        }
-                      >
-                        查看流程
-                      </Button>
-                    )}
-                    <Button
-                      type="primary"
-                      icon={<ApartmentOutlined />}
-                      onClick={() =>
-                        editing
-                          ? navigate(
-                              `/approvals/flows?catalog_id=${editing.id}&mode=edit`,
-                            )
-                          : message.info("请先保存审批后再配置流程")
-                      }
-                    >
-                      {currentFlow ? "编辑流程" : "配置流程"}
-                    </Button>
-                  </div>
-                </div>
+                <ApprovalFlowDesigner
+                  open={open && activeTab === "flow"}
+                  catalogId={editing?.id || null}
+                  catalogName={form.name}
+                  catalogDescription={form.description}
+                  flowSummary={
+                    editing ? flowByCatalog.get(editing.id) : undefined
+                  }
+                  onSaved={load}
+                />
               ),
             },
             {

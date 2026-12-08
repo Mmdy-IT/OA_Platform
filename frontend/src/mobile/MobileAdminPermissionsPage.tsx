@@ -13,6 +13,7 @@ const ROLE_LABEL: Record<Role, string> = {
   admin: "管理员",
   legal: "法务",
   business: "业务",
+  department_head: "负责人",
 };
 
 export function MobileAdminPermissionsPage() {

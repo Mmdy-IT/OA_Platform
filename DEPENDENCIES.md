@@ -143,7 +143,7 @@ npm run build
 | `mmdy_party_info` | 甲方/乙方主体信息 |
 | `mmdy_warehouse_info` | 仓库简称和地址 |
 | `oa_contract_info` | 合同归档信息 |
-| `oa_users` | 人员身份、角色、四级部门、岗位、头像和功能权限；`id` 为业务外键，`union_id` 为飞书唯一标识 |
+| `oa_users` | 人员身份、角色、直属上级、四级部门、岗位、头像和功能权限；`id` 为业务外键，`union_id` 为飞书唯一标识 |
 | `oa_permission_module` | 功能模块注册表，驱动权限清单、侧边栏菜单和模块启停 |
 | `oa_contracts` / `oa_templates` | OA 合同与合同模板 |
 | `oa_approval_flows` / `oa_approval_catalog` | 审批流程与审批目录 |

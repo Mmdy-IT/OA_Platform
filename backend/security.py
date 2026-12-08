@@ -10,7 +10,7 @@ from fastapi import Depends, HTTPException, Request, status
 
 from .config import get_session_ttl_hours
 from .db import db_cursor
-from .user_permissions import resolve_access_profile
+from .user_permissions import department_text, resolve_access_profile
 
 
 SESSION_COOKIE = "oa_session"
@@ -57,6 +57,15 @@ def create_session(user_id: int) -> tuple[str, int]:
     expires = now + timedelta(hours=ttl_hours)
     created_at = now.isoformat(timespec="seconds")
     with db_cursor(commit=True) as conn:
+        row = conn.execute(
+            "SELECT password_hash FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+        password_value = str(row["password_hash"] or "") if row else ""
+        if password_value in {"", "!"}:
+            conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (hash_password(secrets.token_urlsafe(24)), user_id),
+            )
         conn.execute(
             "DELETE FROM sessions WHERE expires_at <= ?",
             (created_at,),
@@ -106,7 +115,8 @@ def get_current_user(request: Request) -> dict:
     with db_cursor() as conn:
         row = conn.execute(
             """
-            SELECT u.id, u.username, u.display_name, u.role, u.department,
+            SELECT u.id, u.username, u.display_name, u.role,
+                   u.dept_level1, u.dept_level2, u.dept_level3, u.dept_level4,
                    s.expires_at
               FROM sessions s
               JOIN users u ON u.id = s.user_id
@@ -134,7 +144,7 @@ def get_current_user(request: Request) -> dict:
         "username": row["username"],
         "display_name": row["display_name"],
         "role": row["role"],
-        "department": row["department"],
+        "department": department_text(row),
     }
     profile = resolve_access_profile(user)
     user.update(

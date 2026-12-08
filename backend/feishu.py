@@ -31,6 +31,7 @@ class FeishuClient:
         path: str,
         *,
         json: dict | None = None,
+        params: dict | None = None,
         headers: dict[str, str] | None = None,
     ) -> dict:
         try:
@@ -39,6 +40,7 @@ class FeishuClient:
                     method,
                     self.OPEN_API_BASE + path,
                     json=json,
+                    params=params,
                     headers=headers,
                 )
                 response.raise_for_status()
@@ -50,6 +52,66 @@ class FeishuClient:
             message = payload.get("msg") or payload.get("message") or "未知错误"
             raise FeishuAuthError(f"飞书接口返回错误：{message}")
         return payload
+
+    def fetch_employee_leaders(
+        self, union_ids: list[str]
+    ) -> dict[str, str | None]:
+        """Return union_id -> 直属上级 union_id (None means no configured leader)."""
+        employee_ids = [
+            str(item).strip() for item in union_ids if str(item).strip()
+        ]
+        if not employee_ids:
+            return {}
+        token = self.get_app_access_token()
+        headers = {"Authorization": f"Bearer {token}"}
+        leader_ids: dict[str, str] = {}
+        queried: set[str] = set()
+
+        def fetch(batch: list[str]) -> None:
+            payload = self._request(
+                "POST",
+                "/directory/v1/employees/mget",
+                params={
+                    "employee_id_type": "union_id",
+                    "is_admin_role": "false",
+                },
+                json={
+                    "employee_ids": batch,
+                    "required_fields": [
+                        "base_info.employee_id",
+                        "base_info.leader_id",
+                        "base_info.name",
+                    ],
+                },
+                headers=headers,
+            )
+            data = payload.get("data") or {}
+            items = data.get("employees") or data.get("items") or []
+            for item in items:
+                base_info = item.get("base_info") or {}
+                if not isinstance(base_info, dict):
+                    base_info = {}
+                union_id = str(
+                    base_info.get("employee_id")
+                    or item.get("employee_id")
+                    or ""
+                )
+                if not union_id:
+                    continue
+                leader_id = str(
+                    base_info.get("leader_id") or item.get("leader_id") or ""
+                )
+                queried.add(union_id)
+                leader_ids[union_id] = leader_id
+
+        for start in range(0, len(employee_ids), 50):
+            fetch(employee_ids[start : start + 50])
+            time.sleep(0.2)
+
+        return {
+            union_id: (leader_ids.get(union_id) or None)
+            for union_id in queried
+        }
 
     def get_app_access_token(self) -> str:
         now = time.time()

@@ -127,7 +127,13 @@ export const api = {
       approval_groups: ApprovalItemGroup[];
     }>("/admin/permissions"),
   syncEmployees: () =>
-    request<{ ok: boolean; synced: number }>(
+    request<{
+      ok: boolean;
+      synced: number;
+      supervisors_updated: number;
+      roles_updated: number;
+      supervisor_warning: string;
+    }>(
       "/admin/permissions/sync-employees",
       { method: "POST" },
     ),

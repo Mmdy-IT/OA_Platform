@@ -62,6 +62,7 @@ const ROLE_NAME: Record<Role, string> = {
   admin: "管理员",
   legal: "法务",
   business: "业务人员",
+  department_head: "部门负责人",
 };
 
 function newNode(index: number): ApprovalNode {
@@ -74,6 +75,10 @@ function newNode(index: number): ApprovalNode {
     user_ids: [],
     mode: "any",
     condition: null,
+    cc_type: "user",
+    cc_roles: [],
+    cc_user_ids: [],
+    branches: [],
   };
 }
 

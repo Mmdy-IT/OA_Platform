@@ -452,7 +452,15 @@ def _contract_summary(row) -> dict:
         "review_comment",
     )
     data = {key: row[key] for key in keys}
-    if "creator_department" in row.keys():
+    if "creator_dept_level1" in row.keys():
+        levels = [
+            str(row[f"creator_dept_level{index}"] or "").strip()
+            for index in range(1, 5)
+        ]
+        data["creator_department"] = "/".join(
+            level for level in levels if level
+        )
+    elif "creator_department" in row.keys():
         data["creator_department"] = str(row["creator_department"] or "")
     if "flow_current_handler" in row.keys() or "current_handler" in row.keys():
         flow_handler = (
@@ -1108,7 +1116,7 @@ def login(payload: LoginRequest, response: Response):
         "username": row["username"],
         "display_name": row["display_name"],
         "role": row["role"],
-        "department": row["department"],
+        "department": user_permissions.department_text(row),
     }
     profile = resolve_access_profile(user)
     user.update(
@@ -2019,7 +2027,7 @@ def approval_handover_users(
                     "display_name": str(row["display_name"]),
                     "username": str(row["username"]),
                     "role": str(row["role"]),
-                    "department": str(row["department"]),
+                    "department": user_permissions.department_text(row),
                     "job_title": "",
                     "avatar_url": "",
                 }
@@ -2763,7 +2771,10 @@ def list_contracts(
         rows = conn.execute(
             f"""
             SELECT contracts.*,
-                   users.department AS creator_department,
+                   users.dept_level1 AS creator_dept_level1,
+                   users.dept_level2 AS creator_dept_level2,
+                   users.dept_level3 AS creator_dept_level3,
+                   users.dept_level4 AS creator_dept_level4,
                    (
                      SELECT GROUP_CONCAT(DISTINCT t.approver_name)
                        FROM contract_approvals ca
@@ -3767,10 +3778,10 @@ def sync_employee_permissions(
     _user: dict = Depends(require_roles("admin")),
 ):
     try:
-        count = user_permissions.sync_employee_permissions()
+        result = user_permissions.sync_employee_permissions()
     except user_permissions.UserPermissionError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return {"ok": True, "synced": count}
+    return {"ok": True, **result}
 
 
 @app.get("/api/admin/permissions")

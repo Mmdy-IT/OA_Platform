@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from backend import db
+from backend.approval_flows import _resolve_approvers
+
 
 def create_plain_template(client, name: str = "审批流程测试模板") -> dict:
     response = client.post(
@@ -207,6 +210,62 @@ def test_flow_creates_tasks_and_advances_by_node(client, login_as):
     assert final.json()["status"] == "approved"
 
 
+def test_resolve_supervisor_and_department_head_approvers(client):
+    with db.db_cursor(commit=True) as conn:
+        creator = conn.execute(
+            "SELECT id FROM users WHERE username = 'business'"
+        ).fetchone()
+        creator_id = int(creator["id"])
+        conn.execute(
+            """
+            UPDATE users
+               SET supervisor = ?, dept_level1 = ?, dept_level2 = ?
+             WHERE id = ?
+            """,
+            ("直属上级甲", "供应链中心", "采购部", creator_id),
+        )
+        supervisor_id = conn.execute(
+            """
+            INSERT INTO users(
+                username, password_hash, display_name, role, created_at
+            ) VALUES (?, '!', ?, 'business', '2026-12-08 00:00:00')
+            """,
+            ("supervisor_test", "直属上级甲"),
+        ).lastrowid
+        center_head_id = conn.execute(
+            """
+            INSERT INTO users(
+                username, password_hash, display_name, role,
+                dept_level1, created_at
+            ) VALUES (?, '!', ?, 'department_head', ?, '2026-12-08 00:00:00')
+            """,
+            ("center_head_test", "中心负责人", "供应链中心"),
+        ).lastrowid
+        dept_head_id = conn.execute(
+            """
+            INSERT INTO users(
+                username, password_hash, display_name, role,
+                dept_level1, dept_level2, created_at
+            ) VALUES (
+                ?, '!', ?, 'department_head', ?, ?, '2026-12-08 00:00:00'
+            )
+            """,
+            ("dept_head_test", "采购负责人", "供应链中心", "采购部"),
+        ).lastrowid
+
+        contract = {"id": 0, "creator_id": creator_id}
+        supervisors = _resolve_approvers(
+            conn, {"approver_type": "supervisor"}, contract
+        )
+        department_heads = _resolve_approvers(
+            conn, {"approver_type": "department_head"}, contract
+        )
+
+    assert [item["id"] for item in supervisors] == [supervisor_id]
+    assert [item["id"] for item in department_heads] == [dept_head_id]
+    assert center_head_id not in [item["id"] for item in department_heads]
+
+
 def test_flow_condition_skips_node_when_amount_is_below_threshold(client, login_as):
     login_as(client, "legal", "Legal@123")
     template = create_plain_template(client, "条件审批测试模板")
@@ -258,6 +317,95 @@ def test_flow_condition_skips_node_when_amount_is_below_threshold(client, login_
     )
     assert approved.status_code == 200, approved.text
     assert approved.json()["status"] == "approved"
+
+
+def test_flow_supports_cc_handler_and_branch_nodes(client, login_as):
+    login_as(client, "legal", "Legal@123")
+    template = create_plain_template(client, "多节点审批模板")
+    response = client.post(
+        "/api/approval-flows",
+        json={
+            "name": "多节点审批流程",
+            "code": "MULTI_NODE",
+            "applicable_template_ids": [template["id"]],
+            "definition": {
+                "nodes": [
+                    {
+                        "key": "cc",
+                        "name": "抄送财务",
+                        "type": "cc",
+                        "cc_type": "role",
+                        "cc_roles": ["business"],
+                    },
+                    {
+                        "key": "legal",
+                        "name": "法务审批",
+                        "type": "approval",
+                        "approver_type": "role",
+                        "roles": ["legal"],
+                        "mode": "any",
+                    },
+                    {
+                        "key": "branch",
+                        "name": "金额分支",
+                        "type": "condition",
+                        "branches": [
+                            {
+                                "key": "big",
+                                "name": "大额",
+                                "condition": {
+                                    "field": "contract_amount",
+                                    "operator": "gte",
+                                    "value": "5000",
+                                },
+                            }
+                        ],
+                    },
+                    {
+                        "key": "handler",
+                        "name": "用印办理",
+                        "type": "handler",
+                        "approver_type": "role",
+                        "roles": ["admin"],
+                        "mode": "any",
+                    },
+                ]
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    flow = response.json()
+    assert [node["type"] for node in flow["versions"][0]["definition"]["nodes"]] == [
+        "cc",
+        "approval",
+        "condition",
+        "handler",
+    ]
+    assert client.post(f"/api/approval-flows/{flow['id']}/publish").status_code == 200
+
+    login_as(client, "business", "Business@123")
+    contract = create_contract(client, template["id"], "多节点合同")
+    assert client.post(f"/api/contracts/{contract['id']}/submit").status_code == 200
+
+    detail = client.get(f"/api/contracts/{contract['id']}").json()
+    assert detail["approval"]["current_node_key"] == "legal"
+
+    login_as(client, "legal", "Legal@123")
+    first = client.post(
+        f"/api/contracts/{contract['id']}/review",
+        json={"decision": "approve", "comment": "法务通过"},
+    )
+    assert first.status_code == 200, first.text
+    detail = client.get(f"/api/contracts/{contract['id']}").json()
+    assert detail["approval"]["current_node_key"] == "handler"
+
+    login_as(client, "admin", "Admin@123")
+    final = client.post(
+        f"/api/contracts/{contract['id']}/review",
+        json={"decision": "approve", "comment": "办理完成"},
+    )
+    assert final.status_code == 200, final.text
+    assert final.json()["status"] == "approved"
 
 
 def test_handover_updates_running_snapshot_and_flow_definition(client, login_as):

@@ -43,6 +43,7 @@ const ROLE_FILTERS: { key: RoleFilter; label: string }[] = [
   { key: "admin", label: "管理员" },
   { key: "legal", label: "法务" },
   { key: "business", label: "业务" },
+  { key: "department_head", label: "部门负责人" },
 ];
 
 const EMPTY_MODULE: PermissionModuleRecord = {
@@ -142,7 +143,12 @@ export function AdminPermissionsPage() {
     setSyncingEmployees(true);
     try {
       const result = await api.syncEmployees();
-      message.success(`已同步 ${result.synced} 名在职/暂停使用员工`);
+      message.success(
+        `已同步 ${result.synced} 名在职员工，更新直属上级 ${result.supervisors_updated} 条、角色 ${result.roles_updated} 条`,
+      );
+      if (result.supervisor_warning) {
+        message.warning(`直属上级同步未完成：${result.supervisor_warning}`);
+      }
       await load();
     } catch (caught) {
       message.error(caught instanceof ApiError ? caught.message : "员工同步失败");

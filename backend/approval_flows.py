@@ -361,9 +361,17 @@ def _condition_value(contract, field: str) -> str:
     if field == "creator_department":
         with db_cursor() as conn:
             row = conn.execute(
-                "SELECT department FROM users WHERE id = ?", (contract["creator_id"],)
+                "SELECT dept_level1, dept_level2, dept_level3, dept_level4 "
+                "FROM users WHERE id = ?",
+                (contract["creator_id"],),
             ).fetchone()
-        return str(row["department"] or "") if row else ""
+        if not row:
+            return ""
+        levels = [
+            str(row[f"dept_level{index}"] or "").strip()
+            for index in range(1, 5)
+        ]
+        return "/".join(level for level in levels if level)
     if field == "creator_id":
         return str(contract["creator_id"] or "")
     if field == "title":
@@ -418,6 +426,59 @@ def _evaluate_condition(contract, condition: dict | None) -> tuple[bool, str]:
     return passed, f"{field}={actual} {operator} {expected}"
 
 
+def _supervisor_approvers(conn, contract) -> list:
+    creator = conn.execute(
+        "SELECT supervisor FROM users WHERE id = ?",
+        (contract["creator_id"],),
+    ).fetchone()
+    if not creator:
+        return []
+    supervisor = str(creator["supervisor"] or "").strip()
+    if not supervisor:
+        return []
+    return conn.execute(
+        """
+        SELECT id, display_name
+          FROM users
+         WHERE TRIM(display_name) = ?
+            OR display_name LIKE ?
+         ORDER BY id ASC
+        """,
+        (supervisor, f"{supervisor} ·%"),
+    ).fetchall()
+
+
+def _department_head_approvers(conn, contract) -> list:
+    creator = conn.execute(
+        """
+        SELECT id, dept_level1, dept_level2, dept_level3, dept_level4
+          FROM users
+         WHERE id = ?
+        """,
+        (contract["creator_id"],),
+    ).fetchone()
+    if not creator:
+        return []
+    for level in range(4, 0, -1):
+        department = str(creator[f"dept_level{level}"] or "").strip()
+        if not department:
+            continue
+        rows = conn.execute(
+            f"""
+            SELECT id, display_name
+              FROM users
+             WHERE role = 'department_head'
+               AND TRIM(`dept_level{level}`) = ?
+               AND id <> ?
+             ORDER BY id ASC
+            """,
+            (department, contract["creator_id"]),
+        ).fetchall()
+        if rows:
+            return rows
+    return []
+
+
 def _resolve_approvers(conn, node: dict, contract) -> list[dict]:
     approver_type = str(node.get("approver_type") or "role")
     rows = []
@@ -426,6 +487,10 @@ def _resolve_approvers(conn, node: dict, contract) -> list[dict]:
             "SELECT id, display_name FROM users WHERE id = ?",
             (contract["creator_id"],),
         ).fetchall()
+    elif approver_type == "supervisor":
+        rows = _supervisor_approvers(conn, contract)
+    elif approver_type == "department_head":
+        rows = _department_head_approvers(conn, contract)
     elif approver_type == "user":
         ids = [int(item) for item in node.get("user_ids") or []]
         if ids:
@@ -567,7 +632,7 @@ def start_contract_approval(conn, contract, user: dict) -> dict | None:
                 "reason": reason,
             }
         )
-        if passed:
+        if passed and str(node.get("type") or "approval") in {"approval", "handler"}:
             active_nodes.append(node)
     if not active_nodes:
         raise ApprovalFlowError("审批流程没有可执行的节点")
@@ -624,7 +689,11 @@ def _next_active_node(definition: dict, condition_trace: dict, current_key: str)
         if key == current_key:
             started = True
             continue
-        if started and key in active_keys:
+        if (
+            started
+            and key in active_keys
+            and str(node.get("type") or "approval") in {"approval", "handler"}
+        ):
             return node
     return None
 

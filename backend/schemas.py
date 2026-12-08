@@ -173,15 +173,35 @@ class ApprovalCondition(BaseModel):
     value: str = Field(default="", max_length=200)
 
 
+class ApprovalBranch(BaseModel):
+    key: str = Field(min_length=1, max_length=60)
+    name: str = Field(min_length=1, max_length=100)
+    condition: ApprovalCondition | None = None
+
+    @model_validator(mode="after")
+    def strip_fields(self):
+        self.key = self.key.strip()
+        self.name = self.name.strip()
+        return self
+
+
 class ApprovalNode(BaseModel):
     key: str = Field(min_length=1, max_length=60)
     name: str = Field(min_length=1, max_length=100)
-    type: Literal["approval"] = "approval"
-    approver_type: Literal["role", "user", "creator"] = "role"
+    type: Literal["approval", "cc", "handler", "condition", "parallel"] = "approval"
+    approver_type: Literal[
+        "role", "user", "creator", "supervisor", "department_head"
+    ] = "role"
     roles: list[str] = Field(default_factory=list)
     user_ids: list[int] = Field(default_factory=list)
     mode: Literal["any", "all"] = "any"
     condition: ApprovalCondition | None = None
+    cc_type: Literal[
+        "role", "user", "creator", "supervisor", "department_head"
+    ] = "user"
+    cc_roles: list[str] = Field(default_factory=list)
+    cc_user_ids: list[int] = Field(default_factory=list)
+    branches: list[ApprovalBranch] = Field(default_factory=list, max_length=10)
 
     @model_validator(mode="after")
     def validate_approver(self):
@@ -189,10 +209,19 @@ class ApprovalNode(BaseModel):
         self.name = self.name.strip()
         self.roles = [role for role in self.roles if role in {"admin", "legal", "business"}]
         self.user_ids = [int(user_id) for user_id in self.user_ids if int(user_id) > 0]
-        if self.approver_type == "role" and not self.roles:
-            raise ValueError("请选择审批角色")
-        if self.approver_type == "user" and not self.user_ids:
-            raise ValueError("请选择审批人员")
+        self.cc_roles = [
+            role for role in self.cc_roles if role in {"admin", "legal", "business"}
+        ]
+        self.cc_user_ids = [
+            int(user_id) for user_id in self.cc_user_ids if int(user_id) > 0
+        ]
+        if self.type in {"approval", "handler"}:
+            if self.approver_type == "role" and not self.roles:
+                raise ValueError("请选择审批角色")
+            if self.approver_type == "user" and not self.user_ids:
+                raise ValueError("请选择审批人员")
+        if self.type in {"condition", "parallel"} and not self.branches:
+            raise ValueError("请至少添加一个分支")
         return self
 
 
@@ -206,6 +235,8 @@ class ApprovalFlowDefinition(BaseModel):
         keys = [node.key for node in self.nodes]
         if len(keys) != len(set(keys)):
             raise ValueError("审批节点标识不能重复")
+        if not any(node.type in {"approval", "handler"} for node in self.nodes):
+            raise ValueError("审批流程至少需要一个审批人或办理人节点")
         return self
 
 

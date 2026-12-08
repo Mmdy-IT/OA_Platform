@@ -8292,6 +8292,155 @@ button.template-card:hover {
   border-top: 1px solid var(--palette-moss);
 }
 
+.approval-flow-designer {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.approval-flow-designer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.approval-flow-designer-head h3 {
+  margin: 4px 0 5px;
+  color: var(--palette-sage);
+  font-size: 16px;
+}
+
+.approval-flow-designer-head p {
+  margin: 0;
+  color: var(--palette-sage-soft);
+  font-size: 10.5px;
+}
+
+.approval-flow-designer-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.approval-flow-designer-meta {
+  padding: 14px;
+  border: 1px solid var(--palette-moss);
+  border-radius: 12px;
+  background: #f8f9f4;
+}
+
+.approval-flow-designer-toolbar {
+  display: flex;
+  padding: 10px 14px;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid var(--palette-moss);
+  border-radius: 12px;
+  color: var(--palette-sage);
+  background: #fcfcfb;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.approval-flow-designer-canvas {
+  max-height: 560px;
+  overflow-y: auto;
+}
+
+.approval-flow-node.is-cc {
+  border-color: #d9e2cf;
+  background: #f7faf2;
+}
+
+.approval-flow-node.is-handler {
+  border-color: #e3dcc8;
+  background: #fbf9f2;
+}
+
+.approval-flow-node.is-condition,
+.approval-flow-node.is-parallel {
+  border-color: #e6d8b7;
+  background: #fcf8ec;
+}
+
+.approval-flow-node-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.approval-flow-node-head-actions .ant-tag {
+  margin-inline-end: 0;
+}
+
+.approval-node-editor-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--palette-moss);
+  border-radius: 12px;
+  background: #fafbf7;
+}
+
+.approval-node-editor-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.approval-node-editor-section-head h4 {
+  margin: 0;
+  color: var(--palette-sage);
+  font-size: 12px;
+}
+
+.approval-node-editor-section-head span {
+  color: var(--palette-sage-soft);
+  font-size: 9.5px;
+}
+
+.approval-node-type-radio {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.approval-node-type-radio .ant-radio-button-wrapper {
+  font-size: 10px;
+}
+
+.approval-node-editor-tip {
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: #6a7659;
+  background: #f0f4e8;
+  font-size: 10px;
+  line-height: 1.7;
+}
+
+.approval-node-branches {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.approval-node-branch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #e4e8dd;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.approval-node-branch-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .approval-node-card {
   padding: 16px;
   border: 1px solid var(--palette-moss);

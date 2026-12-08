@@ -45,8 +45,8 @@ CREATE TABLE IF NOT EXISTS users (
     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
     password_hash TEXT NOT NULL,
     display_name TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('admin', 'legal', 'business')),
-    department TEXT NOT NULL DEFAULT '',
+    supervisor TEXT,
+    role TEXT NOT NULL CHECK (role IN ('admin', 'legal', 'business', 'department_head')),
     dept_level1 TEXT NOT NULL DEFAULT '',
     dept_level2 TEXT NOT NULL DEFAULT '',
     dept_level3 TEXT NOT NULL DEFAULT '',
@@ -471,6 +471,7 @@ def _init_sqlite() -> None:
         }
         for column, definition in (
             ("union_id", "TEXT"),
+            ("supervisor", "TEXT"),
             ("dept_level1", "TEXT NOT NULL DEFAULT ''"),
             ("dept_level2", "TEXT NOT NULL DEFAULT ''"),
             ("dept_level3", "TEXT NOT NULL DEFAULT ''"),
