@@ -195,14 +195,14 @@ class ApprovalNode(BaseModel):
     approver_type: Literal[
         "role", "user", "creator", "supervisor", "department_head"
     ] = "role"
-    roles: list[str] = Field(default_factory=list)
+    roles: list[str] = Field(default_factory=list, max_length=20)
     user_ids: list[int] = Field(default_factory=list)
     mode: Literal["any", "all"] = "any"
     condition: ApprovalCondition | None = None
     cc_type: Literal[
         "role", "user", "creator", "supervisor", "department_head"
     ] = "user"
-    cc_roles: list[str] = Field(default_factory=list)
+    cc_roles: list[str] = Field(default_factory=list, max_length=20)
     cc_user_ids: list[int] = Field(default_factory=list)
     branches: list[ApprovalBranch] = Field(default_factory=list, max_length=10)
 
@@ -210,11 +210,17 @@ class ApprovalNode(BaseModel):
     def validate_approver(self):
         self.key = self.key.strip()
         self.name = self.name.strip()
-        self.roles = [role for role in self.roles if role in {"admin", "legal", "business"}]
+        self.roles = [
+            str(role).strip()
+            for role in self.roles
+            if str(role).strip()
+        ][:20]
         self.user_ids = [int(user_id) for user_id in self.user_ids if int(user_id) > 0]
         self.cc_roles = [
-            role for role in self.cc_roles if role in {"admin", "legal", "business"}
-        ]
+            str(role).strip()
+            for role in self.cc_roles
+            if str(role).strip()
+        ][:20]
         self.cc_user_ids = [
             int(user_id) for user_id in self.cc_user_ids if int(user_id) > 0
         ]
@@ -446,6 +452,7 @@ class BatchReviewRequest(ReviewRequest):
 class PermissionUpdate(BaseModel):
     permissions: list[str] = Field(default_factory=list, max_length=20)
     union_id: str = Field(default="", max_length=64)
+    roles: list[str] | None = Field(default=None, max_length=20)
     approval_enabled: bool | None = None
     approval_scope: Literal["all", "custom"] | None = None
     approval_items: list[str] | None = Field(default=None, max_length=500)
@@ -470,9 +477,7 @@ class PermissionModulePayload(BaseModel):
     admin_only: bool = False
     visible_scope: Literal["all", "permission", "admin"] = "permission"
     permission_key: str = Field(default="", max_length=64)
-    default_roles: list[Literal["admin", "legal", "business"]] = Field(
-        default_factory=list
-    )
+    default_roles: list[str] = Field(default_factory=list, max_length=20)
     status: Literal["enabled", "disabled"] = "enabled"
 
     @model_validator(mode="after")

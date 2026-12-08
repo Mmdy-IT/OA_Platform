@@ -31,20 +31,16 @@ import type {
   PermissionKey,
   PermissionModule,
   PermissionModuleRecord,
-  Role,
   UserPermissionRecord,
 } from "../types";
-import { formatDateTime, initials, ROLE_META } from "../utils";
-
-type RoleFilter = "all" | Role;
-
-const ROLE_FILTERS: { key: RoleFilter; label: string }[] = [
-  { key: "all", label: "全部人员" },
-  { key: "admin", label: "管理员" },
-  { key: "legal", label: "法务" },
-  { key: "business", label: "业务" },
-  { key: "department_head", label: "部门负责人" },
-];
+import {
+  DEFAULT_ROLE_NAMES,
+  normalizeRoles,
+  roleLabel,
+  roleOptions,
+  roleTone,
+} from "../roles";
+import { formatDateTime, initials } from "../utils";
 
 const EMPTY_MODULE: PermissionModuleRecord = {
   module_key: "",
@@ -85,12 +81,14 @@ const MODULE_ICON_OPTIONS = [
 export function AdminPermissionsPage() {
   const [items, setItems] = useState<UserPermissionRecord[]>([]);
   const [modules, setModules] = useState<PermissionModule[]>([]);
+  const [roles, setRoles] = useState<string[]>([...DEFAULT_ROLE_NAMES]);
   const [approvalGroups, setApprovalGroups] = useState<ApprovalItemGroup[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
-  const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
+  const [roleFilter, setRoleFilter] = useState("all");
   const [editing, setEditing] = useState<UserPermissionRecord | null>(null);
+  const [draftRoles, setDraftRoles] = useState<string[]>([]);
   const [draftPermissions, setDraftPermissions] = useState<PermissionKey[]>([]);
   const [draftApprovalEnabled, setDraftApprovalEnabled] = useState(true);
   const [draftApprovalScope, setDraftApprovalScope] = useState<"all" | "custom">("all");
@@ -114,6 +112,7 @@ export function AdminPermissionsPage() {
       const result = await api.adminPermissions();
       setItems(result.items);
       setModules(result.modules);
+      setRoles(result.roles?.length ? result.roles : [...DEFAULT_ROLE_NAMES]);
       setApprovalGroups(result.approval_groups);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "人员权限加载失败");
@@ -193,7 +192,7 @@ export function AdminPermissionsPage() {
   const disableModule = (record: PermissionModuleRecord) => {
     Modal.confirm({
       title: "停用模块？",
-      content: `停用「${record.label}」后，权限管理中将不再显示该模块，菜单也不再展示。`,
+      content: `停用「${record.label}」后，员工管理中将不再显示该模块，菜单也不再展示。`,
       okText: "停用",
       okButtonProps: { danger: true },
       cancelText: "取消",
@@ -239,7 +238,12 @@ export function AdminPermissionsPage() {
   const filtered = useMemo(() => {
     const keyword = query.trim().toLowerCase();
     return items.filter((item) => {
-      if (roleFilter !== "all" && item.role !== roleFilter) return false;
+      if (
+        roleFilter !== "all" &&
+        !normalizeRoles(item.roles).includes(roleFilter)
+      ) {
+        return false;
+      }
       if (!keyword) return true;
       return [item.display_name, item.username, item.department, item.job_title]
         .join(" ")
@@ -249,13 +253,16 @@ export function AdminPermissionsPage() {
   }, [items, query, roleFilter]);
 
   const unionCount = items.filter((item) => item.union_id).length;
-  const adminCount = items.filter((item) => item.role === "admin").length;
+  const adminCount = items.filter((item) =>
+    normalizeRoles(item.roles).includes("系统管理员"),
+  ).length;
   const contractGranted = items.filter((item) =>
     item.permissions.some((key) => key === "contracts" || key === "reviews" || key === "templates"),
   ).length;
 
   const openEditor = (record: UserPermissionRecord) => {
     setEditing(record);
+    setDraftRoles(normalizeRoles(record.roles?.length ? record.roles : [record.role]));
     setDraftPermissions(
       record.permissions.filter((key) => configurableKeys.has(key)),
     );
@@ -309,6 +316,7 @@ export function AdminPermissionsPage() {
       const updated = await api.updateUserPermission(previousUserKey, {
         permissions: draftPermissions,
         union_id: draftUnionId.trim(),
+        roles: draftRoles,
         approval_enabled: draftApprovalEnabled,
         approval_scope: draftApprovalScope,
         approval_items:
@@ -322,6 +330,7 @@ export function AdminPermissionsPage() {
         ),
       );
       setEditing(updated);
+      setDraftRoles(normalizeRoles(updated.roles?.length ? updated.roles : [updated.role]));
       setDraftPermissions(updated.permissions);
       setDraftApprovalEnabled(updated.approval_enabled ?? true);
       setDraftApprovalScope(updated.approval_scope ?? "all");
@@ -371,14 +380,26 @@ export function AdminPermissionsPage() {
     },
     {
       title: "角色",
-      dataIndex: "role",
       key: "role",
-      width: 110,
-      render: (role: Role) => (
-        <Tag bordered={false} className={`permission-role role-${role}`}>
-          {ROLE_META[role]?.label || role}
-        </Tag>
-      ),
+      width: 190,
+      render: (_, record) => {
+        const recordRoles = normalizeRoles(
+          record.roles?.length ? record.roles : [record.role],
+        );
+        return (
+          <div className="permission-tags">
+            {recordRoles.map((role) => (
+              <Tag
+                key={role}
+                bordered={false}
+                className={`permission-role role-${roleTone(role)}`}
+              >
+                {roleLabel(role)}
+              </Tag>
+            ))}
+          </div>
+        );
+      },
     },
     {
       title: "已开通功能",
@@ -440,8 +461,8 @@ export function AdminPermissionsPage() {
     <div className="page-stack">
       <PageHeader
         eyebrow="ACCESS CONTROL"
-        title="人员权限管理"
-        description="按人员配置功能权限和审批权限。功能权限统一保存在 mmdy_db 的 oa_users 表，审批权限按审批项单独配置。"
+        title="员工管理"
+        description="维护员工角色、功能权限和审批权限。一个员工可以同时拥有多个角色，也可以直接输入新角色。"
         actions={
           <>
             <Button onClick={openModuleManager}>模块管理</Button>
@@ -487,14 +508,27 @@ export function AdminPermissionsPage() {
       <div className="panel permission-panel">
         <div className="contracts-toolbar">
           <div className="filter-pills">
-            {ROLE_FILTERS.map((item) => (
+            {[
+              { key: "all", label: "全部人员" },
+              ...roleOptions(roles).map((item) => ({
+                key: item.value,
+                label: item.label,
+              })),
+            ].map((item) => (
               <button
                 type="button"
                 key={item.key}
                 className={roleFilter === item.key ? "active" : ""}
                 onClick={() => setRoleFilter(item.key)}
               >
-                {item.label} <span>{item.key === "all" ? items.length : items.filter((row) => row.role === item.key).length}</span>
+                {item.label}{" "}
+                <span>
+                  {item.key === "all"
+                    ? items.length
+                    : items.filter((row) =>
+                        normalizeRoles(row.roles).includes(item.key),
+                      ).length}
+                </span>
               </button>
             ))}
           </div>
@@ -521,7 +555,7 @@ export function AdminPermissionsPage() {
         open={!!editing}
         onClose={closeEditor}
         width={660}
-        title="配置人员权限"
+        title="配置员工角色与权限"
         className="permission-drawer"
       >
         {editing && (
@@ -537,10 +571,39 @@ export function AdminPermissionsPage() {
               <div>
                 <strong>{editing.display_name || editing.username}</strong>
                 <span>{editing.username} · {editing.department || "未设置部门"}</span>
-                <Tag bordered={false} className={`permission-role role-${editing.role}`}>
-                  {ROLE_META[editing.role]?.label || editing.role}
-                </Tag>
+                <div className="permission-tags">
+                  {normalizeRoles(
+                    editing.roles?.length ? editing.roles : [editing.role],
+                  ).map((role) => (
+                    <Tag
+                      key={role}
+                      bordered={false}
+                      className={`permission-role role-${roleTone(role)}`}
+                    >
+                      {roleLabel(role)}
+                    </Tag>
+                  ))}
+                </div>
               </div>
+            </div>
+
+            <div className="permission-editor-section">
+              <div className="permission-section-head">
+                <strong>员工角色</strong>
+                <span>可多选；输入后按回车可新增角色</span>
+              </div>
+              <Select
+                mode="tags"
+                value={draftRoles}
+                onChange={(value: string[]) => setDraftRoles(value)}
+                options={roleOptions(roles)}
+                tokenSeparators={[",", "，"]}
+                placeholder="选择已有角色，或输入新角色"
+                className="permission-role-select"
+              />
+              <p className="muted-text">
+                系统管理员、法务人员等角色会影响管理入口和审批权限；自定义角色可用于审批节点匹配。
+              </p>
             </div>
 
             <div className="permission-editor-section">
@@ -736,8 +799,8 @@ export function AdminPermissionsPage() {
             <Alert
               type="info"
               showIcon
-              message="权限变更后，用户刷新页面或重新登录即可生效。"
-              description="管理员账号始终可以进入当前权限管理页面。"
+              message="角色与权限变更后，用户刷新页面或重新登录即可生效。"
+              description="系统管理员始终可以进入员工管理页面。"
             />
 
             <div className="permission-editor-actions">
@@ -974,11 +1037,8 @@ export function AdminPermissionsPage() {
                   default_roles: value,
                 }))
               }
-              options={[
-                { value: "admin", label: "管理员" },
-                { value: "legal", label: "法务" },
-                { value: "business", label: "业务" },
-              ]}
+              options={roleOptions(roles)}
+              placeholder="选择角色"
             />
           </label>
           <label>

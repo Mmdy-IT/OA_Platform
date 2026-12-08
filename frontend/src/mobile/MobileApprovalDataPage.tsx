@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
+import { hasRole } from "../roles";
 import type { ContractStatus, ContractSummary } from "../types";
 import { compactDate, STATUS_LABEL, statusTone } from "./contractUtils";
 
@@ -17,7 +18,7 @@ const FILTERS: { key: "" | ContractStatus; label: string }[] = [
 export function MobileApprovalDataPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const canViewAll = user?.role === "admin";
+  const canViewAll = hasRole(user, "系统管理员");
   const [items, setItems] = useState<ContractSummary[]>([]);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"" | ContractStatus>("");

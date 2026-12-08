@@ -1,4 +1,4 @@
-export type Role = "admin" | "legal" | "business" | "department_head";
+export type Role = string;
 export type PermissionKey =
   | "dashboard"
   | "contracts"
@@ -20,6 +20,7 @@ export interface User {
   username: string;
   display_name: string;
   role: Role;
+  roles: Role[];
   department: string;
   job_title: string;
   avatar_url: string;
@@ -57,6 +58,7 @@ export interface UserPermissionRecord {
   username: string;
   display_name: string;
   role: Role;
+  roles: Role[];
   department: string;
   job_title: string;
   avatar_url: string;
@@ -460,6 +462,7 @@ export interface ApprovalFlowUser {
   display_name: string;
   username: string;
   role: Role;
+  roles: Role[];
   department: string;
   job_title: string;
   avatar_url: string;
@@ -558,6 +561,7 @@ export interface ApprovalDepartmentMember {
   display_name: string;
   username: string;
   role: Role;
+  roles: Role[];
   department: string;
   job_title: string;
   avatar_url: string;

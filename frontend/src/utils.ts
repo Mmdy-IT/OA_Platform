@@ -1,5 +1,11 @@
 import dayjs from "dayjs";
-import type { ContractStatus, Role, TemplateField, TemplateFieldType } from "./types";
+import type { ContractStatus, TemplateField, TemplateFieldType } from "./types";
+import {
+  DEFAULT_ROLE_NAMES,
+  roleLabel,
+  roleShort,
+  roleTone,
+} from "./roles";
 
 export function isUniversalCategory(category: string): boolean {
   return category === "通用类";
@@ -35,12 +41,17 @@ export const STATUS_META: Record<
   },
 };
 
-export const ROLE_META: Record<Role, { label: string; short: string; tone: string }> = {
-  admin: { label: "系统管理员", short: "管理员", tone: "violet" },
-  legal: { label: "法务人员", short: "法务", tone: "blue" },
-  business: { label: "业务人员", short: "业务", tone: "teal" },
-  department_head: { label: "部门负责人", short: "负责人", tone: "amber" },
-};
+export const ROLE_META: Record<string, { label: string; short: string; tone: string }> =
+  Object.fromEntries(
+    DEFAULT_ROLE_NAMES.map((role) => [
+      role,
+      {
+        label: roleLabel(role),
+        short: roleShort(role),
+        tone: roleTone(role),
+      },
+    ]),
+  );
 
 export const EVENT_META: Record<string, { label: string; tone: string }> = {
   created: { label: "创建合同", tone: "slate" },

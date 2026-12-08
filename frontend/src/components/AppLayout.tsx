@@ -28,6 +28,7 @@ import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import brandLogo from "../assets/brand-logo-transparent.png";
 import { api } from "../api";
 import { useAuth } from "../auth";
+import { hasRole, roleTone, userRoles } from "../roles";
 import type { NotificationItem, PermissionModuleRecord } from "../types";
 import { formatDateTime, initials } from "../utils";
 
@@ -47,7 +48,7 @@ const PAGE_NAMES: Record<string, string> = {
   "/approvals/handover": "审批管理 / 审批交接",
   "/approvals/catalog": "审批管理 / 审批管理",
   "/permission-requests": "系统管理 / 权限申请",
-  "/admin/permissions": "系统管理 / 权限管理",
+  "/admin/permissions": "系统管理 / 员工管理",
 };
 
 function pageNameFor(pathname: string): string {
@@ -154,7 +155,7 @@ export function AppLayout() {
     return () => {
       active = false;
     };
-  }, [user?.role]);
+  }, [user?.roles, user?.role]);
 
   useEffect(() => {
     let active = true;
@@ -207,10 +208,10 @@ export function AppLayout() {
       new URLSearchParams(location.search).get("category") || "";
     const canSee = (module: PermissionModuleRecord) => {
       if (module.status !== "enabled") return false;
-      if (module.admin_only && user?.role !== "admin") return false;
-      if (module.visible_scope === "admin") return user?.role === "admin";
+      if (module.admin_only && !hasRole(user, "admin")) return false;
+      if (module.visible_scope === "admin") return hasRole(user, "admin");
       if (module.visible_scope === "all") return true;
-      if (user?.role === "admin") return true;
+      if (hasRole(user, "admin")) return true;
       return !module.permission_key || granted.has(module.permission_key);
     };
 
@@ -308,7 +309,7 @@ export function AppLayout() {
     return topLevel
       .sort((left, right) => left.sort - right.sort)
       .map((entry) => entry.item);
-  }, [modules, user?.permissions, user?.role, location.search, navigate]);
+  }, [modules, user?.permissions, user?.roles, user?.role, location.search, navigate]);
 
   const selectedKey = currentPath;
 
@@ -464,7 +465,7 @@ export function AppLayout() {
                 <Avatar
                   size={38}
                   src={user?.avatar_url || undefined}
-                  className={`user-avatar role-${user?.role}`}
+                  className={`user-avatar role-${roleTone(userRoles(user)[0])}`}
                 >
                   {initials(user?.display_name)}
                 </Avatar>

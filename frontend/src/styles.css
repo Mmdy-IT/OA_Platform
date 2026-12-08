@@ -4604,6 +4604,10 @@ button.template-card:hover {
   gap: 10px;
 }
 
+.permission-role-select {
+  width: 100%;
+}
+
 .permission-section-head {
   display: flex;
   align-items: baseline;
@@ -7623,6 +7627,14 @@ button.template-card:hover {
   opacity: 0.58;
 }
 
+.mobile-permission-role-field {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.mobile-permission-role-field .ant-select {
+  width: 100%;
+}
+
 .mobile-permission-option strong,
 .mobile-permission-option small {
   display: block;
@@ -9476,7 +9488,9 @@ button.template-card:hover {
 
 .permission-role.role-admin,
 .permission-role.role-legal,
-.permission-role.role-business {
+.permission-role.role-business,
+.permission-role.role-department_head,
+.permission-role.role-custom {
   color: var(--palette-sage) !important;
   background: var(--palette-moss) !important;
 }

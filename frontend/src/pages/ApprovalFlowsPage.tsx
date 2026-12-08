@@ -27,6 +27,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
+import { roleLabel } from "../roles";
 import { PageHeader } from "../components/PageHeader";
 import type {
   ApprovalFlowDetail,
@@ -57,13 +58,6 @@ const OPERATORS = [
   { label: "包含", value: "contains" },
   { label: "属于（逗号分隔）", value: "in" },
 ];
-
-const ROLE_NAME: Record<Role, string> = {
-  admin: "管理员",
-  legal: "法务",
-  business: "业务人员",
-  department_head: "部门负责人",
-};
 
 function newNode(index: number): ApprovalNode {
   return {
@@ -778,7 +772,7 @@ export function ApprovalFlowsPage() {
                 }
                 options={users.map((item) => ({
                   value: item.id,
-                  label: `${item.display_name} · ${item.job_title || ROLE_NAME[item.role]}${item.department ? ` · ${item.department}` : ""}`,
+                  label: `${item.display_name} · ${item.job_title || roleLabel(item.role)}${item.department ? ` · ${item.department}` : ""}`,
                 }))}
                 placeholder="请选择审批人"
               />

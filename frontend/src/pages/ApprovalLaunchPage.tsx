@@ -146,7 +146,7 @@ export function ApprovalLaunchPage() {
           type="warning"
           showIcon
           message="当前账号未开通审批使用权"
-          description="请联系管理员在「系统管理 / 权限管理」中开通后再发起审批。"
+          description="请联系管理员在「系统管理 / 员工管理」中开通后再发起审批。"
         />
       )}
 

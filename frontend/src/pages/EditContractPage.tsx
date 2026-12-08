@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
+import { hasRole } from "../roles";
 import { ContractComposer } from "../components/ContractComposer";
 import { PageHeader } from "../components/PageHeader";
 import type { Contract, ContractTableAdjustments, Template } from "../types";
@@ -55,7 +56,7 @@ export function EditContractPage() {
   }
 
   const canEdit =
-    (contract.creator_id === user?.id || user?.role === "admin") &&
+    (contract.creator_id === user?.id || hasRole(user, "系统管理员")) &&
     (contract.status === "draft" || contract.status === "rejected");
 
   if (!canEdit) {

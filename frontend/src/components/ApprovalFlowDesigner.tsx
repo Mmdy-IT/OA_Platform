@@ -48,6 +48,7 @@ import type {
   ApprovalNodeType,
   Role,
 } from "../types";
+import { normalizeRoles, roleLabel, roleOptions } from "../roles";
 
 const NODE_TYPE_META: Record<
   ApprovalNodeType,
@@ -115,19 +116,6 @@ const OPERATORS = [
   { label: "包含", value: "contains" },
   { label: "属于（逗号分隔）", value: "in" },
 ];
-
-const ROLE_OPTIONS = [
-  { label: "管理员", value: "admin" },
-  { label: "法务", value: "legal" },
-  { label: "业务人员", value: "business" },
-];
-
-const ROLE_LABEL: Record<Role, string> = {
-  admin: "管理员",
-  legal: "法务",
-  business: "业务人员",
-  department_head: "部门负责人",
-};
 
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 2;
@@ -219,8 +207,9 @@ function emptyDraft(
 function normalizeNode(node: ApprovalNode): ApprovalNode {
   return {
     ...node,
+    roles: normalizeRoles(node.roles || []),
     cc_type: node.cc_type || "user",
-    cc_roles: node.cc_roles || [],
+    cc_roles: normalizeRoles(node.cc_roles || []),
     cc_user_ids: node.cc_user_ids || [],
     branches: (node.branches || []).map((branch) => ({
       ...branch,
@@ -438,7 +427,7 @@ function selectionText(
   if (type === "role") {
     if (!roles.length) return "未选择角色";
     return roles
-      .map((role) => ROLE_OPTIONS.find((item) => item.value === role)?.label || role)
+      .map((role) => roleLabel(role))
       .join("、");
   }
   if (!userIds.length) return "未选择成员";
@@ -528,6 +517,15 @@ export function ApprovalFlowDesigner({
 
   const userById = useMemo(
     () => new Map(users.map((user) => [user.id, user])),
+    [users],
+  );
+  const availableRoleOptions = useMemo(
+    () =>
+      roleOptions(
+        users.flatMap((user) =>
+          normalizeRoles(user.roles?.length ? user.roles : [user.role]),
+        ),
+      ),
     [users],
   );
   const conditionFieldOptions = useMemo(
@@ -967,7 +965,7 @@ export function ApprovalFlowDesigner({
             }
             options={users.map((item) => ({
               value: item.id,
-              label: `${item.display_name} · ${item.job_title || ROLE_LABEL[item.role] || item.role}${item.department ? ` · ${item.department}` : ""}`,
+              label: `${item.display_name} · ${item.job_title || roleLabel(item.role)}${item.department ? ` · ${item.department}` : ""}`,
             }))}
             placeholder={`请选择${label}`}
           />
@@ -979,7 +977,7 @@ export function ApprovalFlowDesigner({
             onChange={(value: Role[]) =>
               updateSelection(isCc ? { cc_roles: value } : { roles: value })
             }
-            options={ROLE_OPTIONS}
+            options={availableRoleOptions}
             placeholder={`请选择${label}角色`}
           />
         )}

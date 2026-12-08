@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
+import { hasAnyRole } from "../roles";
 import { PageHeader } from "../components/PageHeader";
 import { StatusTag } from "../components/StatusTag";
 import type { ContractStatus, ContractSummary } from "../types";
@@ -40,7 +41,7 @@ export function ContractsPage() {
   const activeStatus = STATUS_FILTERS.some((item) => item.key === statusParam)
     ? (statusParam as ContractStatus)
     : "all";
-  const canManage = user?.role === "admin" || user?.role === "legal";
+  const canManage = hasAnyRole(user, ["系统管理员", "法务人员"]);
 
   useEffect(() => {
     let active = true;

@@ -14,6 +14,19 @@ from .config import get_database_name, get_table_name
 from .db import db_cursor
 from .feishu import FeishuAuthError, get_feishu_client
 from .party_db import connection_config
+from .roles import (
+    DEFAULT_ROLE_NAMES,
+    ROLE_ADMIN,
+    ROLE_BUSINESS,
+    ROLE_DEPARTMENT_HEAD,
+    ROLE_LEGAL,
+    has_any_role,
+    legacy_role_key,
+    normalize_role,
+    normalize_roles,
+    primary_role,
+    roles_from_values,
+)
 
 
 class UserPermissionError(RuntimeError):
@@ -329,7 +342,7 @@ DEFAULT_MODULES: list[dict[str, Any]] = [
     {
         "module_key": "admin_permissions",
         "parent_key": "system-management",
-        "label": "权限管理",
+        "label": "员工管理",
         "group_name": "系统管理",
         "kind": "page",
         "description": "配置人员功能权限和审批权限。",
@@ -378,8 +391,7 @@ ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
 
 NEW_USER_PERMISSIONS: tuple[str, ...] = ROLE_DEFAULT_PERMISSIONS["business"]
 
-ALLOWED_USER_ROLES = ("admin", "legal", "business", "department_head")
-DEPARTMENT_HEAD_ROLE = "department_head"
+DEPARTMENT_HEAD_ROLE = ROLE_DEPARTMENT_HEAD
 DEPARTMENT_HEAD_TARGET_SUPERVISOR = "赵子涵"
 DEPARTMENT_HEAD_EXCLUDED_DEPARTMENTS = frozenset({"财务中心", "IP部"})
 DEPARTMENT_HEAD_EXCLUDED_USERNAMES = frozenset({"mmdy000005"})  # 马骏
@@ -406,6 +418,7 @@ DEPARTMENT_LEVEL_COLUMNS = (
 
 
 def permission_defaults(role: str) -> tuple[str, ...]:
+    role_name = normalize_role(role)
     modules = module_definitions()
     if modules:
         order = module_order_map()
@@ -418,13 +431,16 @@ def permission_defaults(role: str) -> tuple[str, ...]:
                 item.get("configurable")
                 or item.get("module_key") in INTERNAL_PERMISSION_KEYS
             )
-            and role in (item.get("default_roles") or [])
+            and role_name
+            in normalize_roles(item.get("default_roles") or [])
         ]
         if keys:
             return tuple(
                 sorted(set(keys), key=lambda key: order.get(key, 9999))
             )
-    return ROLE_DEFAULT_PERMISSIONS.get(role, ROLE_DEFAULT_PERMISSIONS["business"])
+    return ROLE_DEFAULT_PERMISSIONS.get(
+        legacy_role_key(role_name), ROLE_DEFAULT_PERMISSIONS["business"]
+    )
 
 
 def new_user_permissions() -> tuple[str, ...]:
@@ -555,6 +571,30 @@ def _ensure_permission_module_table(cursor) -> None:
          WHERE `module_key` = 'approval_flows'
         """
     )
+    cursor.execute(
+        f"""
+        UPDATE {table}
+           SET `label` = '员工管理',
+               `description` = '管理员工角色、功能权限和审批权限。'
+         WHERE `module_key` = 'admin_permissions'
+        """
+    )
+    cursor.execute(
+        f"SELECT `module_key`, `default_roles_json` FROM {table}"
+    )
+    for row in cursor.fetchall():
+        current = _parse_json_list(row.get("default_roles_json"))
+        normalized = normalize_roles(current)
+        if current == normalized:
+            continue
+        cursor.execute(
+            f"UPDATE {table} SET `default_roles_json` = %s "
+            "WHERE `module_key` = %s",
+            (
+                json.dumps(normalized, ensure_ascii=False),
+                str(row.get("module_key") or ""),
+            ),
+        )
     if total:
         return
     for item in DEFAULT_MODULES:
@@ -581,7 +621,10 @@ def _ensure_permission_module_table(cursor) -> None:
                 1 if item.get("admin_only") else 0,
                 item.get("visible_scope") or "permission",
                 item.get("permission_key") or "",
-                json.dumps(item.get("default_roles") or [], ensure_ascii=False),
+                json.dumps(
+                    normalize_roles(item.get("default_roles") or []),
+                    ensure_ascii=False,
+                ),
                 item.get("status") or "enabled",
             ),
         )
@@ -606,7 +649,7 @@ def _module_record(row: dict) -> dict[str, Any]:
         "admin_only": bool(row.get("admin_only")),
         "visible_scope": str(row.get("visible_scope") or "permission"),
         "permission_key": str(row.get("permission_key") or ""),
-        "default_roles": [str(item) for item in roles if str(item)],
+        "default_roles": normalize_roles(roles),
         "status": str(row.get("status") or "enabled"),
     }
 
@@ -661,7 +704,7 @@ def module_definitions() -> list[dict[str, Any]]:
             {
                 **item,
                 "status": item.get("status") or "enabled",
-                "default_roles": list(item.get("default_roles") or []),
+                "default_roles": normalize_roles(item.get("default_roles") or []),
             }
             for item in DEFAULT_MODULES
         ]
@@ -761,11 +804,7 @@ def _validate_module_payload(payload: dict, *, creating: bool) -> dict:
     status = str(payload.get("status") or "enabled")
     if status not in {"enabled", "disabled"}:
         raise UserPermissionValidationError("模块状态不正确")
-    roles = [
-        str(item)
-        for item in (payload.get("default_roles") or [])
-        if str(item) in {"admin", "legal", "business"}
-    ]
+    roles = normalize_roles(payload.get("default_roles") or [])
     permission_key = str(payload.get("permission_key") or "").strip()
     configurable = bool(payload.get("configurable")) and kind == "page"
     if kind == "page" and configurable and not permission_key:
@@ -1086,39 +1125,56 @@ def _drop_department_column(cursor) -> None:
         cursor.execute(f"ALTER TABLE {table} DROP COLUMN `department`")
 
 
-def _ensure_role_constraint(cursor) -> None:
-    """Allow department_head in oa_users.role on older databases."""
+def _ensure_role_storage(cursor) -> None:
+    """Store Chinese, multi-role values while keeping legacy English data usable."""
     table = _full_table()
+    cursor.execute(f"SHOW COLUMNS FROM {table}")
+    columns = {str(row.get("Field") or "") for row in cursor.fetchall()}
+    if "roles_json" not in columns:
+        cursor.execute(
+            f"ALTER TABLE {table} "
+            "ADD COLUMN `roles_json` LONGTEXT NULL "
+            "COMMENT '员工角色 JSON 数组（中文）' AFTER `role`"
+        )
+    for statement in (
+        f"ALTER TABLE {table} DROP CHECK `chk_oa_users_role`",
+        f"ALTER TABLE {table} DROP CONSTRAINT `chk_oa_users_role`",
+    ):
+        try:
+            cursor.execute(statement)
+            break
+        except pymysql.MySQLError:
+            continue
     try:
         cursor.execute(
-            """
-            SELECT `CHECK_CLAUSE`
-              FROM `information_schema`.`CHECK_CONSTRAINTS`
-             WHERE `CONSTRAINT_SCHEMA` = DATABASE()
-               AND `CONSTRAINT_NAME` = 'chk_oa_users_role'
-            """
-        )
-        row = cursor.fetchone()
-        clause = str(row.get("CHECK_CLAUSE") or "") if row else ""
-        if clause and all(role in clause for role in ALLOWED_USER_ROLES):
-            return
-        cursor.execute(f"SELECT DISTINCT `role` FROM {table}")
-        invalid = [
-            str(item.get("role") or "")
-            for item in cursor.fetchall()
-            if str(item.get("role") or "") not in ALLOWED_USER_ROLES
-        ]
-        if invalid:
-            return
-        if row:
-            cursor.execute(f"ALTER TABLE {table} DROP CHECK `chk_oa_users_role`")
-        values = ", ".join(f"'{role}'" for role in ALLOWED_USER_ROLES)
-        cursor.execute(
-            f"ALTER TABLE {table} ADD CONSTRAINT `chk_oa_users_role` "
-            f"CHECK (`role` IN ({values}))"
+            f"ALTER TABLE {table} MODIFY `role` VARCHAR(40) NOT NULL "
+            "DEFAULT '业务人员' COMMENT '主角色（中文）'"
         )
     except pymysql.MySQLError:
-        return
+        pass
+
+    cursor.execute(f"SELECT `id`, `role`, `roles_json` FROM {table}")
+    updates: list[tuple[str, str, int]] = []
+    for row in cursor.fetchall():
+        roles = roles_from_values(row.get("role"), row.get("roles_json"))
+        normalized = normalize_roles(roles, default=ROLE_BUSINESS)
+        current = _parse_json_list(row.get("roles_json"))
+        current_primary = str(row.get("role") or "")
+        new_primary = primary_role(normalized)
+        if current == normalized and current_primary == new_primary:
+            continue
+        updates.append(
+            (
+                new_primary,
+                json.dumps(normalized, ensure_ascii=False),
+                int(row.get("id")),
+            )
+        )
+    if updates:
+        cursor.executemany(
+            f"UPDATE {table} SET `role` = %s, `roles_json` = %s WHERE `id` = %s",
+            updates,
+        )
 
 
 def _remap_catalog_user_ids(cursor, mapping: dict[int, int]) -> None:
@@ -1301,9 +1357,8 @@ def _merge_legacy_permission_table(cursor) -> None:
         username = str(row.get("username") or "").strip()
         if not union_id and not username:
             continue
-        role = str(row.get("role") or "business")
-        if role not in {"admin", "legal", "business"}:
-            role = "business"
+        role = normalize_role(row.get("role"), default=ROLE_BUSINESS)
+        roles_json = json.dumps([role], ensure_ascii=False)
         display_name = str(row.get("display_name") or "").strip()
         department = str(row.get("department") or "").strip()
         levels = [
@@ -1348,6 +1403,7 @@ def _merge_legacy_permission_table(cursor) -> None:
                    SET `union_id` = COALESCE(NULLIF(%s, ''), `union_id`),
                        `display_name` = COALESCE(NULLIF(%s, ''), `display_name`),
                        `role` = %s,
+                       `roles_json` = %s,
                        `dept_level1` = %s,
                        `dept_level2` = %s,
                        `dept_level3` = %s,
@@ -1362,6 +1418,7 @@ def _merge_legacy_permission_table(cursor) -> None:
                     union_id,
                     display_name,
                     role,
+                    roles_json,
                     *levels,
                     job_title,
                     avatar_url,
@@ -1381,16 +1438,17 @@ def _merge_legacy_permission_table(cursor) -> None:
             f"""
             INSERT INTO {users_table} (
                 `union_id`, `username`, `password_hash`, `display_name`,
-                `role`, `dept_level1`, `dept_level2`,
+                `role`, `roles_json`, `dept_level1`, `dept_level2`,
                 `dept_level3`, `dept_level4`, `job_title`, `avatar_url`,
                 `permissions_json`, `created_at`, `updated_at`
-            ) VALUES (%s, %s, '!', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ) VALUES (%s, %s, '!', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 union_id or None,
                 fallback_username,
                 display_name or fallback_username,
                 role,
+                roles_json,
                 *levels,
                 job_title,
                 avatar_url,
@@ -1426,14 +1484,14 @@ def _migrate_module_permissions(cursor) -> None:
 
         cursor.execute(
             f"""
-            SELECT `union_id`, `role`, `permissions_json`
+            SELECT `union_id`, `role`, `roles_json`, `permissions_json`
               FROM {table}
              WHERE `union_id` IS NOT NULL AND `union_id` <> ''
             """
         )
         rows = cursor.fetchall()
         for row in rows:
-            role = str(row.get("role") or "business")
+            role = primary_role(roles_from_values(row.get("role"), row.get("roles_json")))
             existing = set(
                 _parse_permission_keys(row.get("permissions_json")) or ()
             )
@@ -1475,7 +1533,7 @@ def _migrate_contract_approval_permissions(cursor) -> None:
 
         cursor.execute(
             f"""
-            SELECT `union_id`, `role`, `permissions_json`
+            SELECT `union_id`, `role`, `roles_json`, `permissions_json`
               FROM {table}
              WHERE `union_id` IS NOT NULL AND `union_id` <> ''
             """
@@ -1490,7 +1548,7 @@ def _migrate_contract_approval_permissions(cursor) -> None:
             if "templates" in existing and "bundle_rules" not in existing:
                 existing.add("bundle_rules")
                 changed = True
-            if str(row.get("role") or "") == "admin":
+            if has_any_role(row, "admin"):
                 for key in ("approvals_catalog", "approvals_handover"):
                     if key not in existing:
                         existing.add(key)
@@ -1546,6 +1604,7 @@ def _sync_employee_permissions(cursor, *, force: bool = False) -> int:
     default_permissions = json.dumps(
         new_user_permissions(), ensure_ascii=False
     )
+    default_roles = json.dumps([ROLE_BUSINESS], ensure_ascii=False)
     params: list[tuple[Any, ...]] = []
     for row in rows:
         union_id = str(row.get("union_id") or "").strip()
@@ -1562,6 +1621,7 @@ def _sync_employee_permissions(cursor, *, force: bool = False) -> int:
                 union_id,
                 username[:150],
                 display_name,
+                default_roles,
                 *(level[:100] for level in levels),
                 job_title,
                 default_permissions,
@@ -1575,11 +1635,13 @@ def _sync_employee_permissions(cursor, *, force: bool = False) -> int:
             f"""
             INSERT INTO {table} (
                 `union_id`, `username`, `password_hash`, `display_name`, `role`,
+                `roles_json`,
                 `dept_level1`, `dept_level2`, `dept_level3`, `dept_level4`,
                 `job_title`, `avatar_url`, `permissions_json`,
                 `created_at`, `updated_at`
             ) VALUES (
-                %s, %s, '!', %s, 'business',
+                %s, %s, '!', %s, '业务人员',
+                %s,
                 %s, %s, %s, %s,
                 %s, '', %s,
                 %s, %s
@@ -1729,39 +1791,50 @@ def _sync_employee_roles(cursor) -> int:
     table = _full_table()
     cursor.execute(
         f"""
-        SELECT `id`, `username`, `role`, `supervisor`, `dept_level1`
+        SELECT `id`, `username`, `role`, `roles_json`, `supervisor`, `dept_level1`
           FROM {table}
         """
     )
     now = _user_now()
-    updates: list[tuple[str, str, int]] = []
+    updates: list[tuple[str, str, str, int]] = []
     for row in cursor.fetchall():
-        old_role = str(row.get("role") or "business")
+        old_roles = roles_from_values(row.get("role"), row.get("roles_json"))
         username = str(row.get("username") or "")
         supervisor = str(row.get("supervisor") or "").strip()
         dept_level1 = str(row.get("dept_level1") or "").strip()
-        if old_role in {"admin", "legal"}:
-            new_role = old_role
-        elif username in DEPARTMENT_HEAD_FIXED_USERNAMES:
-            new_role = DEPARTMENT_HEAD_ROLE
-        elif (
-            supervisor == DEPARTMENT_HEAD_TARGET_SUPERVISOR
-            and dept_level1 not in DEPARTMENT_HEAD_EXCLUDED_DEPARTMENTS
-            and username not in DEPARTMENT_HEAD_EXCLUDED_USERNAMES
-        ):
-            new_role = DEPARTMENT_HEAD_ROLE
-        elif old_role == DEPARTMENT_HEAD_ROLE:
-            new_role = "business"
-        else:
-            new_role = old_role
-        if new_role == old_role:
+        new_roles = list(old_roles)
+        protected = has_any_role(row, "admin", "legal")
+        should_be_head = (
+            username in DEPARTMENT_HEAD_FIXED_USERNAMES
+            or (
+                supervisor == DEPARTMENT_HEAD_TARGET_SUPERVISOR
+                and dept_level1 not in DEPARTMENT_HEAD_EXCLUDED_DEPARTMENTS
+                and username not in DEPARTMENT_HEAD_EXCLUDED_USERNAMES
+            )
+        )
+        if not protected:
+            if should_be_head and DEPARTMENT_HEAD_ROLE not in new_roles:
+                new_roles.append(DEPARTMENT_HEAD_ROLE)
+            elif not should_be_head and DEPARTMENT_HEAD_ROLE in new_roles:
+                new_roles = [
+                    role for role in new_roles if role != DEPARTMENT_HEAD_ROLE
+                ]
+        if not new_roles:
+            new_roles = [ROLE_BUSINESS]
+        normalized = normalize_roles(new_roles, default=ROLE_BUSINESS)
+        new_role = primary_role(normalized)
+        current_roles = _parse_json_list(row.get("roles_json"))
+        if new_role == str(row.get("role") or "") and normalized == current_roles:
             continue
-        updates.append((new_role, now, int(row.get("id"))))
+        updates.append(
+            (new_role, json.dumps(normalized, ensure_ascii=False), now, int(row.get("id")))
+        )
     if updates:
         cursor.executemany(
             f"""
             UPDATE {table}
                SET `role` = %s,
+                   `roles_json` = %s,
                    `updated_at` = %s
              WHERE `id` = %s
             """,
@@ -1833,7 +1906,8 @@ def _ensure_table(cursor) -> None:
           `password_hash` VARCHAR(255) NOT NULL,
           `display_name` VARCHAR(150) NOT NULL,
           `supervisor` VARCHAR(150) NULL COMMENT '直属上级姓名',
-          `role` VARCHAR(20) NOT NULL DEFAULT 'business' COMMENT '系统角色：admin/legal/business/department_head',
+          `role` VARCHAR(40) NOT NULL DEFAULT '业务人员' COMMENT '主角色（中文）',
+          `roles_json` LONGTEXT NULL COMMENT '员工角色 JSON 数组（中文）',
           `dept_level1` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '一级部门',
           `dept_level2` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '二级部门',
           `dept_level3` VARCHAR(100) NOT NULL DEFAULT '' COMMENT '三级部门',
@@ -1894,7 +1968,7 @@ def _ensure_table(cursor) -> None:
             f"ALTER TABLE {table} ADD UNIQUE KEY `uk_oa_users_union` (`union_id`)"
         )
     _ensure_department_columns(cursor)
-    _ensure_role_constraint(cursor)
+    _ensure_role_storage(cursor)
     _merge_legacy_permission_table(cursor)
     _backfill_department_levels(cursor)
     _migrate_module_permissions(cursor)
@@ -2002,7 +2076,8 @@ def _normalize_permission_keys(values: list[str]) -> tuple[str, ...]:
 
 
 def _row_to_record(row: dict, oa_user_id: int | None = None) -> dict:
-    role = str(row.get("role") or "business")
+    roles = roles_from_values(row.get("role"), row.get("roles_json"))
+    role = primary_role(roles)
     updated_at = row.get("updated_at")
     if isinstance(updated_at, datetime):
         updated_at = updated_at.isoformat(timespec="seconds")
@@ -2012,6 +2087,7 @@ def _row_to_record(row: dict, oa_user_id: int | None = None) -> dict:
         "username": str(row.get("username") or ""),
         "display_name": str(row.get("display_name") or ""),
         "role": role,
+        "roles": roles,
         "department": _department_text(row),
         "job_title": str(row.get("job_title") or ""),
         "avatar_url": str(row.get("avatar_url") or ""),
@@ -2033,7 +2109,7 @@ def _select_by_union_id(cursor, union_id: str) -> dict | None:
     cursor.execute(
         f"""
         SELECT `union_id`, `username`, `display_name`,
-               `role`, `dept_level1`, `dept_level2`,
+               `role`, `roles_json`, `dept_level1`, `dept_level2`,
                `dept_level3`, `dept_level4`, `job_title`, `avatar_url`,
                `permissions_json`, `updated_at`
           FROM {table}
@@ -2085,7 +2161,7 @@ def _local_user_by_id(user_id: int | None) -> dict | None:
         return None
     with db_cursor() as conn:
         row = conn.execute(
-            "SELECT id, username, display_name, role, dept_level1, dept_level2, "
+            "SELECT id, username, display_name, role, roles_json, dept_level1, dept_level2, "
             "dept_level3, dept_level4 FROM users WHERE id = ?",
             (user_id,),
         ).fetchone()
@@ -2101,7 +2177,7 @@ def _local_user_by_username(username: str) -> dict | None:
         return None
     with db_cursor() as conn:
         row = conn.execute(
-            "SELECT id, username, display_name, role, dept_level1, dept_level2, "
+            "SELECT id, username, display_name, role, roles_json, dept_level1, dept_level2, "
             "dept_level3, dept_level4 FROM users WHERE username = ?",
             (username,),
         ).fetchone()
@@ -2124,7 +2200,8 @@ def _create_or_get_local_user(
     if existing:
         return existing
 
-    clean_role = role if role in {"admin", "legal", "business"} else "business"
+    clean_role = normalize_role(role, default=ROLE_BUSINESS)
+    clean_roles = json.dumps([clean_role], ensure_ascii=False)
     clean_name = display_name or "飞书用户"
     levels = _split_department_levels(department)
     with db_cursor(commit=True) as conn:
@@ -2132,11 +2209,11 @@ def _create_or_get_local_user(
             cursor = conn.execute(
                 """
                 INSERT INTO users(
-                    username, password_hash, display_name, role,
+                    username, password_hash, display_name, role, roles_json,
                     dept_level1, dept_level2, dept_level3, dept_level4, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (username, "!", clean_name, clean_role, *levels, _user_now()),
+                (username, "!", clean_name, clean_role, clean_roles, *levels, _user_now()),
             )
             user_id = int(cursor.lastrowid)
         except Exception:
@@ -2147,7 +2224,7 @@ def _create_or_get_local_user(
                 raise
             user_id = int(row["id"])
         row = conn.execute(
-            "SELECT id, username, display_name, role, dept_level1, dept_level2, "
+            "SELECT id, username, display_name, role, roles_json, dept_level1, dept_level2, "
             "dept_level3, dept_level4 FROM users WHERE id = ?",
             (user_id,),
         ).fetchone()
@@ -2206,7 +2283,15 @@ def ensure_feishu_user(
             if not local_user:
                 if not auto_provision:
                     raise FeishuProvisionError("飞书账号尚未绑定 OA 人员，请联系管理员")
-                role = str(record.get("role") or "business") if record else "business"
+                role = (
+                    primary_role(
+                        roles_from_values(
+                            record.get("role"), record.get("roles_json")
+                        )
+                    )
+                    if record
+                    else ROLE_BUSINESS
+                )
                 username = str(record.get("username") or "").strip() if record else ""
                 local_user = _create_or_get_local_user(
                     union_id=union_value,
@@ -2254,11 +2339,11 @@ def ensure_feishu_user(
                     f"""
                     INSERT INTO {table} (
                         `union_id`, `username`, `password_hash`, `display_name`,
-                        `role`, `dept_level1`, `dept_level2`,
+                        `role`, `roles_json`, `dept_level1`, `dept_level2`,
                         `dept_level3`, `dept_level4`, `job_title`, `avatar_url`,
                         `permissions_json`, `created_at`, `updated_at`
                     ) VALUES (
-                        %s, %s, '!', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                        %s, %s, '!', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
                     )
                     """,
                     (
@@ -2266,6 +2351,13 @@ def ensure_feishu_user(
                         local_user["username"],
                         local_user["display_name"],
                         local_user["role"],
+                        local_user.get("roles_json")
+                        or json.dumps(
+                            roles_from_values(
+                                local_user["role"], local_user.get("roles_json")
+                            ),
+                            ensure_ascii=False,
+                        ),
                         *employee_levels,
                         employee_job_title,
                         avatar_url.strip(),
@@ -2291,7 +2383,7 @@ def _select_record(cursor, union_id: str) -> dict | None:
     cursor.execute(
         f"""
         SELECT `union_id`, `username`, `display_name`,
-               `role`, `dept_level1`, `dept_level2`,
+               `role`, `roles_json`, `dept_level1`, `dept_level2`,
                `dept_level3`, `dept_level4`, `job_title`, `avatar_url`,
                `permissions_json`, `updated_at`
           FROM {table}
@@ -2307,7 +2399,7 @@ def _select_record_by_id(cursor, user_id: int) -> dict | None:
     cursor.execute(
         f"""
         SELECT `id`, `union_id`, `username`, `display_name`,
-               `role`, `dept_level1`, `dept_level2`,
+               `role`, `roles_json`, `dept_level1`, `dept_level2`,
                `dept_level3`, `dept_level4`, `job_title`, `avatar_url`,
                `permissions_json`, `updated_at`
           FROM {table}
@@ -2330,11 +2422,12 @@ def list_user_permissions() -> list[dict]:
             cursor.execute(
                 f"""
                 SELECT `union_id`, `username`, `display_name`,
-                       `role`, `dept_level1`, `dept_level2`, `dept_level3`,
+                       `role`, `roles_json`, `dept_level1`, `dept_level2`, `dept_level3`,
                        `dept_level4`, `job_title`, `avatar_url`,
                        `permissions_json`, `updated_at`
                   FROM {table}
-                 ORDER BY FIELD(`role`, 'admin', 'legal', 'business'), `display_name` ASC, `union_id` ASC
+                 ORDER BY FIELD(`role`, '系统管理员', '法务人员', '部门负责人', '业务人员'),
+                          `display_name` ASC, `union_id` ASC
                 """
             )
             rows = cursor.fetchall()
@@ -2354,6 +2447,30 @@ def list_user_permissions() -> list[dict]:
     ]
 
 
+def list_roles() -> list[str]:
+    table = _full_table()
+    roles = list(DEFAULT_ROLE_NAMES)
+    seen = set(roles)
+    connection = None
+    try:
+        connection = _connect()
+        with connection.cursor() as cursor:
+            _ensure_table(cursor)
+            cursor.execute(f"SELECT `role`, `roles_json` FROM {table}")
+            rows = cursor.fetchall()
+    except pymysql.MySQLError as exc:
+        raise UserPermissionError("员工角色加载失败，请稍后重试") from exc
+    finally:
+        if connection is not None:
+            connection.close()
+    extras: set[str] = set()
+    for row in rows:
+        for role in roles_from_values(row.get("role"), row.get("roles_json")):
+            if role not in seen:
+                extras.add(role)
+    return roles + sorted(extras)
+
+
 def list_approval_flow_users() -> list[dict]:
     table = _full_table()
     connection = None
@@ -2364,11 +2481,11 @@ def list_approval_flow_users() -> list[dict]:
             cursor.execute(
                 f"""
                 SELECT `union_id`, `username`, `display_name`,
-                       `role`, `dept_level1`, `dept_level2`, `dept_level3`,
+                       `role`, `roles_json`, `dept_level1`, `dept_level2`, `dept_level3`,
                        `dept_level4`, `job_title`, `avatar_url`
                   FROM {table}
                  WHERE `display_name` <> ''
-                 ORDER BY FIELD(`role`, 'admin', 'legal', 'business'),
+                 ORDER BY FIELD(`role`, '系统管理员', '法务人员', '部门负责人', '业务人员'),
                           `display_name` ASC, `union_id` ASC
                 """
             )
@@ -2388,7 +2505,8 @@ def list_approval_flow_users() -> list[dict]:
             "id": local_ids[str(row.get("username") or "")],
             "display_name": str(row.get("display_name") or row.get("username") or ""),
             "username": str(row.get("username") or ""),
-            "role": str(row.get("role") or "business"),
+            "role": primary_role(roles_from_values(row.get("role"), row.get("roles_json"))),
+            "roles": roles_from_values(row.get("role"), row.get("roles_json")),
             "department": _department_text(row),
             "job_title": str(row.get("job_title") or ""),
             "avatar_url": str(row.get("avatar_url") or ""),
@@ -2408,7 +2526,7 @@ def department_tree() -> list[dict]:
             cursor.execute(
                 f"""
                 SELECT `union_id`, `username`, `display_name`,
-                       `role`, `dept_level1`, `dept_level2`, `dept_level3`,
+                       `role`, `roles_json`, `dept_level1`, `dept_level2`, `dept_level3`,
                        `dept_level4`, `job_title`, `avatar_url`
                   FROM {table}
                  WHERE `display_name` <> ''
@@ -2449,7 +2567,8 @@ def department_tree() -> list[dict]:
                             row.get("display_name") or row.get("username") or ""
                         ),
                         "username": username,
-                        "role": str(row.get("role") or "business"),
+                        "role": primary_role(roles_from_values(row.get("role"), row.get("roles_json"))),
+                        "roles": roles_from_values(row.get("role"), row.get("roles_json")),
                         "department": _department_text(row),
                         "job_title": str(row.get("job_title") or ""),
                         "avatar_url": str(row.get("avatar_url") or ""),
@@ -2482,7 +2601,8 @@ def department_tree() -> list[dict]:
                         row.get("display_name") or row.get("username") or ""
                     ),
                     "username": username,
-                    "role": str(row.get("role") or "business"),
+                    "role": primary_role(roles_from_values(row.get("role"), row.get("roles_json"))),
+                    "roles": roles_from_values(row.get("role"), row.get("roles_json")),
                     "department": _department_text(row),
                     "job_title": str(row.get("job_title") or ""),
                     "avatar_url": str(row.get("avatar_url") or ""),
@@ -2515,6 +2635,7 @@ def department_tree() -> list[dict]:
 
 
 def list_feishu_recipients(role: str) -> list[dict]:
+    target_role = normalize_role(role, default="")
     table = _full_table()
     connection = None
     try:
@@ -2523,14 +2644,12 @@ def list_feishu_recipients(role: str) -> list[dict]:
             _ensure_table(cursor)
             cursor.execute(
                 f"""
-                SELECT `union_id`, `username`, `display_name`
+                SELECT `union_id`, `username`, `display_name`, `role`, `roles_json`
                   FROM {table}
-                 WHERE `role` = %s
-                   AND `union_id` IS NOT NULL
+                 WHERE `union_id` IS NOT NULL
                    AND `union_id` <> ''
                  ORDER BY `union_id` ASC
-                """,
-                (role,),
+                """
             )
             rows = cursor.fetchall()
     except pymysql.MySQLError as exc:
@@ -2545,6 +2664,9 @@ def list_feishu_recipients(role: str) -> list[dict]:
             "display_name": str(row.get("display_name") or ""),
         }
         for row in rows
+        if target_role
+        and target_role
+        in roles_from_values(row.get("role"), row.get("roles_json"))
     ]
 
 
@@ -2581,6 +2703,7 @@ def update_user_permission(
     *,
     permissions: list[str],
     union_id: str = "",
+    roles: list[str] | None = None,
 ) -> dict:
     current_key = (current_union_id or "").strip()
     if not current_key or len(current_key) > 64:
@@ -2607,6 +2730,16 @@ def update_user_permission(
             existing_keys = set(
                 _parse_permission_keys(existing.get("permissions_json")) or ()
             )
+            if roles is None:
+                normalized_roles = roles_from_values(
+                    existing.get("role"), existing.get("roles_json")
+                )
+            else:
+                normalized_roles = normalize_roles(roles)
+                if not normalized_roles:
+                    raise UserPermissionValidationError("请至少保留一个员工角色")
+            primary = primary_role(normalized_roles)
+            roles_value = json.dumps(normalized_roles, ensure_ascii=False)
             preserved_internal = existing_keys & (
                 INTERNAL_PERMISSION_KEYS - {"dashboard"}
             )
@@ -2625,12 +2758,16 @@ def update_user_permission(
                         f"""
                         UPDATE {table}
                            SET `union_id` = %s,
+                               `role` = %s,
+                               `roles_json` = %s,
                                `permissions_json` = %s,
                                `updated_at` = %s
                          WHERE `id` = %s
                         """,
                         (
                             union_value or None,
+                            primary,
+                            roles_value,
                             json.dumps(normalized, ensure_ascii=False),
                             _user_now(),
                             current_user_id,
@@ -2641,12 +2778,16 @@ def update_user_permission(
                         f"""
                         UPDATE {table}
                            SET `union_id` = %s,
+                               `role` = %s,
+                               `roles_json` = %s,
                                `permissions_json` = %s,
                                `updated_at` = %s
                          WHERE `union_id` = %s
                         """,
                         (
                             union_value,
+                            primary,
+                            roles_value,
                             json.dumps(normalized, ensure_ascii=False),
                             _user_now(),
                             current_key,
@@ -2822,7 +2963,7 @@ def list_permission_requests(user: dict) -> list[dict]:
             _ensure_request_table(cursor)
             where = ""
             params: tuple = ()
-            if user.get("role") != "admin":
+            if not has_any_role(user, "admin"):
                 where = "WHERE `oa_user_id` = %s"
                 params = (user["id"],)
             cursor.execute(
@@ -2952,8 +3093,12 @@ def review_permission_request(
 
 
 def _fallback_access_profile(user: dict, *, default_permissions: bool) -> dict[str, Any]:
-    role = str(user.get("role") or "business")
-    if role == "admin":
+    roles = roles_from_values(
+        user.get("role"),
+        user.get("roles_json") if "roles_json" in user else user.get("roles"),
+    )
+    role = primary_role(roles)
+    if has_any_role(user, "admin"):
         permissions = permission_defaults("admin")
     elif default_permissions:
         permissions = new_user_permissions()
@@ -2961,6 +3106,7 @@ def _fallback_access_profile(user: dict, *, default_permissions: bool) -> dict[s
         permissions = permission_defaults(role)
     return {
         "role": role,
+        "roles": roles,
         "permissions": list(permissions),
         "department": str(user.get("department") or ""),
         "department_levels": ["", "", "", ""],
@@ -2991,7 +3137,7 @@ def _fetch_access_profile_for_user(user: dict) -> dict[str, Any]:
             _ensure_table(cursor)
             cursor.execute(
                 f"""
-                SELECT `role`, `dept_level1`, `dept_level2`, `dept_level3`,
+                SELECT `role`, `roles_json`, `dept_level1`, `dept_level2`, `dept_level3`,
                        `dept_level4`, `job_title`, `avatar_url`,
                        `permissions_json`
                   FROM {table}
@@ -3008,9 +3154,14 @@ def _fetch_access_profile_for_user(user: dict) -> dict[str, Any]:
             connection.close()
     if not row:
         return _fallback_access_profile(user, default_permissions=True)
-    role = str(row.get("role") or user.get("role") or "business")
+    roles = roles_from_values(
+        row.get("role") or user.get("role"),
+        row.get("roles_json") if row.get("roles_json") is not None else user.get("roles"),
+    )
+    role = primary_role(roles)
     return {
         "role": role,
+        "roles": roles,
         "permissions": list(
             _load_permissions_json(row.get("permissions_json"), role)
         ),

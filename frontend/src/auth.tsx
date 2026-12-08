@@ -4,6 +4,7 @@ import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { Spin } from "antd";
 import { api, ApiError } from "./api";
 import type { PermissionKey, Role, User } from "./types";
+import { hasAnyRole, hasRole } from "./roles";
 
 interface AuthContextValue {
   user: User | null;
@@ -35,7 +36,7 @@ export function homePathForUser(user: User | null): string {
   if (!user) return "/login";
   const matched = HOME_ROUTES.find((item) => hasPermission(user, item.permission));
   if (matched) return matched.path;
-  if (user.role === "admin") return "/admin/permissions";
+  if (hasRole(user, "admin")) return "/admin/permissions";
   return "/no-access";
 }
 
@@ -116,7 +117,7 @@ export function RequireAuth() {
 
 export function RequireRole({ roles, children }: { roles: Role[]; children: ReactNode }) {
   const { user } = useAuth();
-  if (!user || !roles.includes(user.role)) {
+  if (!user || !hasAnyRole(user, roles)) {
     return <Navigate to={homePathForUser(user)} replace />;
   }
   return <>{children}</>;

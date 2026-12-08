@@ -1,27 +1,22 @@
 import { EditOutlined, SafetyCertificateOutlined, SearchOutlined } from "@ant-design/icons";
-import { Checkbox, Input, Modal, message } from "antd";
+import { Checkbox, Input, Modal, Select, message } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api";
 import type {
   PermissionKey,
   PermissionModule,
-  Role,
   UserPermissionRecord,
 } from "../types";
-
-const ROLE_LABEL: Record<Role, string> = {
-  admin: "管理员",
-  legal: "法务",
-  business: "业务",
-  department_head: "负责人",
-};
+import { normalizeRoles, roleLabel, roleOptions, roleTone } from "../roles";
 
 export function MobileAdminPermissionsPage() {
   const [items, setItems] = useState<UserPermissionRecord[]>([]);
   const [modules, setModules] = useState<PermissionModule[]>([]);
+  const [roles, setRoles] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<UserPermissionRecord | null>(null);
+  const [draftRoles, setDraftRoles] = useState<string[]>([]);
   const [draft, setDraft] = useState<PermissionKey[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -31,6 +26,7 @@ export function MobileAdminPermissionsPage() {
       const result = await api.adminPermissions();
       setItems(result.items);
       setModules(result.modules);
+      setRoles(result.roles || []);
     } catch (caught) {
       message.error(caught instanceof ApiError ? caught.message : "权限数据加载失败");
     } finally {
@@ -60,6 +56,7 @@ export function MobileAdminPermissionsPage() {
 
   const openEditor = (record: UserPermissionRecord) => {
     setEditing(record);
+    setDraftRoles(normalizeRoles(record.roles?.length ? record.roles : [record.role]));
     setDraft(record.permissions);
   };
 
@@ -79,6 +76,7 @@ export function MobileAdminPermissionsPage() {
       const updated = await api.updateUserPermission(previousUnionId, {
         permissions: draft,
         union_id: editing.union_id,
+        roles: draftRoles,
       });
       setItems((current) =>
         current.map((item) =>
@@ -106,7 +104,7 @@ export function MobileAdminPermissionsPage() {
       </div>
 
       <div className="mobile-section-head mobile-list-head">
-        <div><span>ACCESS CONTROL</span><h3>人员权限管理</h3></div>
+        <div><span>ACCESS CONTROL</span><h3>员工管理</h3></div>
         <span className="mobile-muted-count">{loading ? "加载中…" : `${filtered.length} 人`}</span>
       </div>
 
@@ -125,7 +123,11 @@ export function MobileAdminPermissionsPage() {
                 <strong>{record.display_name || record.username}</strong>
                 <small>{record.username} · {record.department || "未设置部门"}</small>
               </div>
-              <span className={`mobile-role role-${record.role}`}>{ROLE_LABEL[record.role]}</span>
+              <span className={`mobile-role role-${roleTone(record.role)}`}>
+                {normalizeRoles(record.roles?.length ? record.roles : [record.role])
+                  .map(roleLabel)
+                  .join(" / ")}
+              </span>
               <button type="button" onClick={() => openEditor(record)} aria-label="配置权限">
                 <EditOutlined />
               </button>
@@ -146,7 +148,7 @@ export function MobileAdminPermissionsPage() {
 
       <Modal
         open={!!editing}
-        title="配置人员权限"
+        title="配置员工角色与权限"
         width={360}
         centered
         okText="保存权限"
@@ -172,6 +174,20 @@ export function MobileAdminPermissionsPage() {
               </div>
               <SafetyCertificateOutlined />
             </div>
+            <label className="mobile-permission-option mobile-permission-role-field">
+              <span>
+                <strong>员工角色</strong>
+                <small>可多选，输入后回车新增角色</small>
+              </span>
+              <Select
+                mode="tags"
+                value={draftRoles}
+                onChange={(value: string[]) => setDraftRoles(value)}
+                options={roleOptions(roles)}
+                tokenSeparators={[",", "，"]}
+                placeholder="选择或输入角色"
+              />
+            </label>
             {modules.map((module) => {
               return (
                 <label key={module.key} className="mobile-permission-option">

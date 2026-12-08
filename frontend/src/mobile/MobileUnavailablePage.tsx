@@ -9,7 +9,7 @@ export function MobileUnavailablePage() {
       <div className="mobile-unavailable">
         <span><DesktopOutlined /></span>
         <strong>该模块暂未适配移动端</strong>
-        <p>合同模板、主体信息和权限管理等复杂功能，建议在电脑端完成。</p>
+        <p>合同模板、主体信息和员工管理等复杂功能，建议在电脑端完成。</p>
         <button type="button" onClick={() => navigate("/dashboard")}>返回工作台</button>
         <button type="button" className="ghost" onClick={switchToDesktopMode}>切换桌面版</button>
       </div>

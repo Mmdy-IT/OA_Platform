@@ -5,6 +5,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from .db import db_cursor
+from .roles import ROLE_ADMIN, ROLE_BUSINESS, ROLE_LEGAL
 from .security import hash_password
 from .seed_data import TEMPLATE_SEEDS
 
@@ -69,16 +70,58 @@ def seed_database() -> None:
 
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         users = [
-            ("admin", hash_password("Admin@123"), "系统管理员", "admin", "信息技术部", now),
-            ("legal", hash_password("Legal@123"), "林静 · 法务专员", "legal", "法务合规部", now),
-            ("business", hash_password("Business@123"), "陈晨 · 商务经理", "business", "商务拓展部", now),
+            (
+                "admin",
+                hash_password("Admin@123"),
+                "系统管理员",
+                ROLE_ADMIN,
+                "信息技术部",
+                now,
+            ),
+            (
+                "legal",
+                hash_password("Legal@123"),
+                "林静 · 法务专员",
+                ROLE_LEGAL,
+                "法务合规部",
+                now,
+            ),
+            (
+                "business",
+                hash_password("Business@123"),
+                "陈晨 · 商务经理",
+                ROLE_BUSINESS,
+                "商务拓展部",
+                now,
+            ),
         ]
         conn.executemany(
             """
-            INSERT INTO users(username, password_hash, display_name, role, dept_level1, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO users(
+                username, password_hash, display_name, role, roles_json,
+                dept_level1, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            users,
+            [
+                (
+                    username,
+                    password_hash,
+                    display_name,
+                    role,
+                    json.dumps([role], ensure_ascii=False),
+                    dept_level1,
+                    created_at,
+                )
+                for (
+                    username,
+                    password_hash,
+                    display_name,
+                    role,
+                    dept_level1,
+                    created_at,
+                ) in users
+            ],
         )
         user_rows = {
             row["username"]: dict(row)

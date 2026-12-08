@@ -19,6 +19,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { hasPermission, useAuth } from "../auth";
+import { hasRole } from "../roles";
 import type { DashboardData } from "../types";
 
 function greeting(): string {
@@ -190,7 +191,7 @@ export function DashboardPage() {
                 canUseContracts);
             const modulePath =
               module.key === "system"
-                ? user?.role === "admin"
+                ? hasRole(user, "系统管理员")
                   ? "/admin/permissions"
                   : "/permission-requests"
                 : module.key === "contract"

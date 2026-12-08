@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import re
 import sqlite3
@@ -11,6 +12,7 @@ import pymysql
 from pymysql.cursors import DictCursor
 
 from .config import get_database_settings, get_db_backend
+from .roles import primary_role, roles_from_values
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -46,7 +48,8 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     display_name TEXT NOT NULL,
     supervisor TEXT,
-    role TEXT NOT NULL CHECK (role IN ('admin', 'legal', 'business', 'department_head')),
+    role TEXT NOT NULL DEFAULT '业务人员',
+    roles_json TEXT,
     dept_level1 TEXT NOT NULL DEFAULT '',
     dept_level2 TEXT NOT NULL DEFAULT '',
     dept_level3 TEXT NOT NULL DEFAULT '',
@@ -472,6 +475,7 @@ def _init_sqlite() -> None:
         for column, definition in (
             ("union_id", "TEXT"),
             ("supervisor", "TEXT"),
+            ("roles_json", "TEXT"),
             ("dept_level1", "TEXT NOT NULL DEFAULT ''"),
             ("dept_level2", "TEXT NOT NULL DEFAULT ''"),
             ("dept_level3", "TEXT NOT NULL DEFAULT ''"),
@@ -489,6 +493,22 @@ def _init_sqlite() -> None:
                 WHERE union_id IS NOT NULL AND union_id <> ''
             """
         )
+        role_rows = conn.execute(
+            "SELECT id, role, roles_json FROM users"
+        ).fetchall()
+        role_updates: list[tuple[str, str, int]] = []
+        for row in role_rows:
+            roles = roles_from_values(row["role"], row["roles_json"])
+            primary = primary_role(roles)
+            roles_json = json.dumps(roles or [primary], ensure_ascii=False)
+            if row["role"] == primary and row["roles_json"] == roles_json:
+                continue
+            role_updates.append((primary, roles_json, int(row["id"])))
+        if role_updates:
+            conn.executemany(
+                "UPDATE users SET role = ?, roles_json = ? WHERE id = ?",
+                role_updates,
+            )
         access_columns = {
             row["name"]
             for row in conn.execute("PRAGMA table_info(oa_approval_access)").fetchall()

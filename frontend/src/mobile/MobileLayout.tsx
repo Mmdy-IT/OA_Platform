@@ -10,6 +10,7 @@ import { message } from "antd";
 import { createContext, useContext, useMemo, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { hasPermission, useAuth } from "../auth";
+import { hasRole } from "../roles";
 import brandLogo from "../assets/brand-logo-transparent.png";
 import type { PermissionKey } from "../types";
 
@@ -36,7 +37,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/reviews": "审核工作台",
   "/procurement": "采购管理",
   "/permission-requests": "权限申请",
-  "/admin/permissions": "权限管理",
+  "/admin/permissions": "员工管理",
   "/bundle-rules": "合同包规则",
   "/my": "我的",
 };
@@ -90,7 +91,7 @@ export function MobileLayout() {
           { label: "发起审批", path: "/approvals/launch", icon: "发", badge: "进入" },
           { label: "审批中心", path: "/approvals/center", icon: "审", badge: "待办" },
           { label: "数据管理", path: "/approvals/data", icon: "数", badge: "进入" },
-          ...(user?.role === "admin"
+          ...(hasRole(user, "admin")
             ? [
                 { label: "审批管理", path: "/approvals/catalog", icon: "管", badge: "管理" },
                 { label: "审批交接", path: "/approvals/handover", icon: "交", badge: "管理" },
@@ -106,8 +107,8 @@ export function MobileLayout() {
         name: "系统管理",
         items: [
           { label: "权限申请", path: "/permission-requests", icon: "权", badge: "进入" },
-          ...(user?.role === "admin"
-            ? [{ label: "权限管理", path: "/admin/permissions", icon: "管", badge: "进入" }]
+          ...(hasRole(user, "admin")
+            ? [{ label: "员工管理", path: "/admin/permissions", icon: "管", badge: "进入" }]
             : []),
         ],
       },

@@ -124,6 +124,7 @@ export const api = {
     request<{
       modules: PermissionModule[];
       items: UserPermissionRecord[];
+      roles: string[];
       approval_groups: ApprovalItemGroup[];
     }>("/admin/permissions"),
   syncEmployees: () =>
@@ -167,6 +168,7 @@ export const api = {
     payload: {
       permissions: PermissionKey[];
       union_id: string;
+      roles?: string[];
       approval_enabled?: boolean;
       approval_scope?: "all" | "custom";
       approval_items?: string[];

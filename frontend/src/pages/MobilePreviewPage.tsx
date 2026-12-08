@@ -514,7 +514,7 @@ const MODULE_GROUPS = [
     name: "系统管理",
     items: [
       { key: "permissions", label: "权限申请", desc: "申请开通模块", icon: <SafetyCertificateOutlined />, badge: "建设中" },
-      { key: "admin", label: "权限管理", desc: "人员与权限", icon: <SafetyCertificateOutlined />, badge: "建设中" },
+      { key: "admin", label: "员工管理", desc: "人员与权限", icon: <SafetyCertificateOutlined />, badge: "建设中" },
     ],
   },
 ];

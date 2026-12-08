@@ -7,6 +7,7 @@ from typing import Any
 
 from .amounts import resolve_payment_base_amount
 from .db import db_cursor, utcnow
+from .roles import has_any_role, has_role
 
 
 class ApprovalFlowError(RuntimeError):
@@ -465,15 +466,15 @@ def _department_head_approvers(conn, contract) -> list:
             continue
         rows = conn.execute(
             f"""
-            SELECT id, display_name
+            SELECT id, display_name, role, roles_json
               FROM users
-             WHERE role = 'department_head'
-               AND TRIM(`dept_level{level}`) = ?
+             WHERE TRIM(`dept_level{level}`) = ?
                AND id <> ?
              ORDER BY id ASC
             """,
             (department, contract["creator_id"]),
         ).fetchall()
+        rows = [row for row in rows if has_role(dict(row), "department_head")]
         if rows:
             return rows
     return []
@@ -502,11 +503,13 @@ def _resolve_approvers(conn, node: dict, contract) -> list[dict]:
     else:
         roles = [str(item) for item in node.get("roles") or []]
         if roles:
-            placeholders = ", ".join(["?"] * len(roles))
-            rows = conn.execute(
-                f"SELECT id, display_name FROM users WHERE role IN ({placeholders})",
-                roles,
-            ).fetchall()
+            rows = [
+                row
+                for row in conn.execute(
+                    "SELECT id, display_name, role, roles_json FROM users"
+                ).fetchall()
+                if has_any_role(dict(row), *roles)
+            ]
     return [
         {"id": int(row["id"]), "name": str(row["display_name"])}
         for row in rows

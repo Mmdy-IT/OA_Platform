@@ -51,6 +51,7 @@ from .richtext import (
     next_version,
     normalize_content,
 )
+from .roles import has_any_role, has_role, normalize_roles, primary_role, roles_from_values
 from .schemas import (
     ContractCreate,
     ContractUpdate,
@@ -96,7 +97,7 @@ logger = logging.getLogger(__name__)
 def require_approval_flow_access(
     user: dict = Depends(get_current_user),
 ) -> dict:
-    if user.get("role") == "admin":
+    if has_role(user, "admin"):
         return user
     granted = set(user.get("permissions") or [])
     if granted.intersection({"approval_flows", "templates", "approvals_catalog"}):
@@ -299,7 +300,7 @@ def _contract_attachments(conn, contract_id: int) -> list[dict]:
 
 
 def _attachment_access(row, user: dict, *, require_editable: bool) -> None:
-    if row["creator_id"] != user["id"] and user["role"] not in {"admin", "legal"}:
+    if row["creator_id"] != user["id"] and not has_any_role(user, "admin", "legal"):
         raise HTTPException(status_code=403, detail="无权操作该合同附件")
     if require_editable and row["status"] not in {"draft", "rejected"}:
         raise HTTPException(status_code=409, detail="仅草稿或已驳回合同可以修改附件")
@@ -345,6 +346,7 @@ def _public_user(user: dict) -> dict:
         )
     }
     data["permissions"] = list(user.get("permissions") or [])
+    data["roles"] = list(user.get("roles") or roles_from_values(user.get("role")))
     data["avatar_url"] = str(user.get("avatar_url") or "")
     return data
 
@@ -1116,12 +1118,14 @@ def login(payload: LoginRequest, response: Response):
         "username": row["username"],
         "display_name": row["display_name"],
         "role": row["role"],
+        "roles": roles_from_values(row.get("role"), row.get("roles_json")),
         "department": user_permissions.department_text(row),
     }
     profile = resolve_access_profile(user)
     user.update(
         {
             "role": profile["role"],
+            "roles": profile.get("roles", user.get("roles", [])),
             "department": profile["department"],
             "job_title": profile["job_title"],
             "avatar_url": profile.get("avatar_url", ""),
@@ -1579,7 +1583,7 @@ def _approval_catalog_dict(row) -> dict:
 
 
 def _can_submit_catalog(settings: dict, user: dict) -> bool:
-    if user.get("role") == "admin":
+    if has_role(user, "admin"):
         return True
     scope = str(settings.get("submitter_scope") or "all")
     if scope in {"all", "permission"}:
@@ -1705,9 +1709,9 @@ def _approval_access_map(conn) -> dict[int, dict]:
 
 
 def _approval_access_for_user(
-    conn, oa_user_id: int, role: str = ""
+    conn, oa_user_id: int, user: dict | None = None
 ) -> dict:
-    if role == "admin":
+    if user and has_role(user, "admin"):
         return {
             "approval_enabled": True,
             "approval_scope": "all",
@@ -1788,7 +1792,7 @@ def list_approval_catalog(
     scope: str = "active",
     user: dict = Depends(get_current_user),
 ):
-    can_manage = user.get("role") == "admin" or "approvals_catalog" in set(
+    can_manage = has_role(user, "admin") or "approvals_catalog" in set(
         user.get("permissions") or []
     )
     if scope == "all" and not can_manage:
@@ -1824,7 +1828,7 @@ def approval_launch_data(user: dict = Depends(get_current_user)):
     with db_cursor() as conn:
         categories = _approval_group_names(conn)
         access = _approval_access_for_user(
-            conn, user["id"], user.get("role", "")
+            conn, user["id"], user
         )
         allowed = (
             set(access["approval_items"])
@@ -2029,6 +2033,9 @@ def approval_handover_users(
                     "display_name": str(row["display_name"]),
                     "username": str(row["username"]),
                     "role": str(row["role"]),
+                    "roles": roles_from_values(
+                        row.get("role"), row.get("roles_json")
+                    ),
                     "department": user_permissions.department_text(row),
                     "job_title": "",
                     "avatar_url": "",
@@ -2521,7 +2528,7 @@ def update_approval_access(
 @app.get("/api/approval-access/me")
 def my_approval_access(user: dict = Depends(get_current_user)):
     with db_cursor() as conn:
-        access = _approval_access_for_user(conn, user["id"], user.get("role", ""))
+        access = _approval_access_for_user(conn, user["id"], user)
     return {
         "can_use": bool(access["approval_enabled"]),
         "item_scope": access["approval_scope"],
@@ -2531,7 +2538,7 @@ def my_approval_access(user: dict = Depends(get_current_user)):
 
 def _require_approval_access(user: dict, item_key: str | None = None) -> None:
     with db_cursor() as conn:
-        access = _approval_access_for_user(conn, user["id"], user.get("role", ""))
+        access = _approval_access_for_user(conn, user["id"], user)
     if not bool(access["approval_enabled"]):
         raise HTTPException(
             status_code=403,
@@ -2728,7 +2735,7 @@ def list_contracts(
     clauses = []
     params: list = []
     if scope == "all":
-        if user.get("role") != "admin" and "reviews" not in set(
+        if not has_role(user, "admin") and "reviews" not in set(
             user.get("permissions") or []
         ):
             raise HTTPException(status_code=403, detail="没有权限查看全部合同")
@@ -2985,7 +2992,7 @@ def list_contract_attachments(
             raise HTTPException(status_code=404, detail="合同不存在")
         if (
             contract["creator_id"] != user["id"]
-            and user["role"] not in {"admin", "legal"}
+            and not has_any_role(user, "admin", "legal")
             and "reviews" not in set(user.get("permissions") or [])
         ):
             raise HTTPException(status_code=403, detail="无权查看该合同附件")
@@ -3099,7 +3106,7 @@ def download_attachment(
             raise HTTPException(status_code=404, detail="附件不存在")
         if (
             attachment["creator_id"] != user["id"]
-            and user["role"] not in {"admin", "legal"}
+            and not has_any_role(user, "admin", "legal")
             and "reviews" not in set(user.get("permissions") or [])
         ):
             raise HTTPException(status_code=403, detail="无权下载该附件")
@@ -3242,7 +3249,7 @@ def ensure_bundle_companions(
         row = conn.execute("SELECT * FROM contracts WHERE id = ?", (contract_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="合同不存在")
-        if row["creator_id"] != user["id"] and user["role"] != "admin":
+        if row["creator_id"] != user["id"] and not has_role(user, "admin"):
             raise HTTPException(status_code=403, detail="无权修改该合同")
         if row["status"] not in {"draft", "rejected"}:
             raise HTTPException(status_code=409, detail="仅草稿或已驳回的合同可以补建通用合同")
@@ -3264,7 +3271,7 @@ def update_contract(
         row = conn.execute("SELECT * FROM contracts WHERE id = ?", (contract_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="合同不存在")
-        if row["creator_id"] != user["id"] and user["role"] != "admin":
+        if row["creator_id"] != user["id"] and not has_role(user, "admin"):
             raise HTTPException(status_code=403, detail="无权修改该合同")
         if row["status"] not in {"draft", "rejected"}:
             raise HTTPException(status_code=409, detail="仅草稿或已驳回的合同可以修改")
@@ -3652,7 +3659,7 @@ def delete_contract(
         row = conn.execute("SELECT * FROM contracts WHERE id = ?", (contract_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="合同不存在")
-        if row["creator_id"] != user["id"] and user["role"] not in {"admin", "legal"}:
+        if row["creator_id"] != user["id"] and not has_any_role(user, "admin", "legal"):
             raise HTTPException(status_code=403, detail="无权删除该合同")
         if row["bundle_id"]:
             members = conn.execute(
@@ -3662,7 +3669,7 @@ def delete_contract(
         else:
             members = [row]
         if (
-            user["role"] not in {"admin", "legal"}
+            not has_any_role(user, "admin", "legal")
             and any(member["status"] not in {"draft", "rejected"} for member in members)
         ):
             raise HTTPException(status_code=409, detail="仅草稿或已驳回的合同可以删除")
@@ -3715,7 +3722,7 @@ def list_permission_modules(
     scope: str = "enabled",
     user: dict = Depends(get_current_user),
 ):
-    if scope == "all" and user.get("role") != "admin":
+    if scope == "all" and not has_role(user, "admin"):
         raise HTTPException(status_code=403, detail="仅管理员可查看全部模块")
     try:
         items = user_permissions.list_permission_modules(
@@ -3810,6 +3817,7 @@ def list_permission_records(_user: dict = Depends(require_roles("admin"))):
     return {
         "modules": user_permissions.configurable_modules(),
         "items": items,
+        "roles": user_permissions.list_roles(),
         "approval_groups": approval_groups,
     }
 
@@ -3822,11 +3830,11 @@ def list_permission_requests(user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     with db_cursor() as conn:
         approval_groups = _approval_item_groups(conn)
-        access = _approval_access_for_user(conn, user["id"], user.get("role", ""))
+        access = _approval_access_for_user(conn, user["id"], user)
     return {
         "items": items,
         "modules": user_permissions.configurable_modules(),
-        "can_approve": user.get("role") == "admin",
+        "can_approve": has_role(user, "admin"),
         "approval_groups": approval_groups,
         "my_approval_access": {
             "can_use": bool(access["approval_enabled"]),
@@ -3844,7 +3852,7 @@ def create_permission_request(
     with db_cursor() as conn:
         if payload.request_type == "approval":
             access = _approval_access_for_user(
-                conn, user["id"], user.get("role", "")
+                conn, user["id"], user
             )
             if access["approval_scope"] == "all":
                 granted_approval_items = {
@@ -3926,6 +3934,7 @@ def update_permission_record(
             union_id,
             permissions=payload.permissions,
             union_id=payload.union_id,
+            roles=payload.roles,
         )
     except user_permissions.UserPermissionNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

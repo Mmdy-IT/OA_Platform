@@ -15,7 +15,8 @@ MYSQL_SCHEMA_STATEMENTS: tuple[str, ...] = (
         password_hash VARCHAR(255) NOT NULL,
         display_name VARCHAR(150) NOT NULL,
         supervisor VARCHAR(150) NULL,
-        role VARCHAR(20) NOT NULL,
+        role VARCHAR(40) NOT NULL DEFAULT '业务人员',
+        roles_json LONGTEXT NULL,
         dept_level1 VARCHAR(100) NOT NULL DEFAULT '',
         dept_level2 VARCHAR(100) NOT NULL DEFAULT '',
         dept_level3 VARCHAR(100) NOT NULL DEFAULT '',
@@ -28,9 +29,7 @@ MYSQL_SCHEMA_STATEMENTS: tuple[str, ...] = (
         last_login_at VARCHAR(40) NULL,
         PRIMARY KEY (id),
         UNIQUE KEY uk_oa_users_username (username),
-        UNIQUE KEY uk_oa_users_union (union_id),
-        CONSTRAINT chk_oa_users_role
-            CHECK (role IN ('admin', 'legal', 'business', 'department_head'))
+        UNIQUE KEY uk_oa_users_union (union_id)
     ) {TABLE_OPTIONS}
     """,
     f"""

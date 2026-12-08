@@ -10,6 +10,7 @@ from fastapi import Depends, HTTPException, Request, status
 
 from .config import get_session_ttl_hours
 from .db import db_cursor
+from .roles import has_any_role, roles_from_values
 from .user_permissions import department_text, resolve_access_profile
 
 
@@ -115,7 +116,7 @@ def get_current_user(request: Request) -> dict:
     with db_cursor() as conn:
         row = conn.execute(
             """
-            SELECT u.id, u.username, u.display_name, u.role,
+            SELECT u.id, u.username, u.display_name, u.role, u.roles_json,
                    u.dept_level1, u.dept_level2, u.dept_level3, u.dept_level4,
                    s.expires_at
               FROM sessions s
@@ -139,17 +140,20 @@ def get_current_user(request: Request) -> dict:
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="登录已过期，请重新登录",
             )
+    roles = roles_from_values(row["role"], row["roles_json"])
     user = {
         "id": row["id"],
         "username": row["username"],
         "display_name": row["display_name"],
         "role": row["role"],
+        "roles": roles,
         "department": department_text(row),
     }
     profile = resolve_access_profile(user)
     user.update(
         {
             "role": profile["role"],
+            "roles": profile.get("roles", roles),
             "department": profile["department"],
             "department_levels": profile.get("department_levels", []),
             "job_title": profile["job_title"],
@@ -162,7 +166,7 @@ def get_current_user(request: Request) -> dict:
 
 def require_roles(*roles: str):
     def dependency(user: dict = Depends(get_current_user)) -> dict:
-        if user["role"] not in roles:
+        if not has_any_role(user, *roles):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="没有权限执行此操作")
         return user
 
