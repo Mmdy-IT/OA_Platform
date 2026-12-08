@@ -168,7 +168,7 @@ class BundleRulePayload(BaseModel):
 
 
 class ApprovalCondition(BaseModel):
-    field: str = Field(min_length=1, max_length=60)
+    field: str = Field(min_length=1, max_length=80)
     operator: Literal["eq", "ne", "gt", "gte", "lt", "lte", "contains", "in"] = "eq"
     value: str = Field(default="", max_length=200)
 

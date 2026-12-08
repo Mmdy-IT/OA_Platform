@@ -39,6 +39,7 @@ import { api, ApiError } from "../api";
 import type {
   ApprovalBranch,
   ApprovalCondition,
+  ApprovalFormField,
   ApprovalFlowDetail,
   ApprovalFlowPayload,
   ApprovalFlowSummary,
@@ -79,12 +80,29 @@ const NODE_TYPE_META: Record<
   },
 };
 
-const CONDITION_FIELDS = [
-  { label: "合同金额", value: "contract_amount" },
-  { label: "合同分类", value: "template_category" },
-  { label: "发起部门", value: "creator_department" },
-  { label: "合同模板 ID", value: "template_id" },
-  { label: "合同名称", value: "title" },
+const LEGACY_CONDITION_LABELS: Record<string, string> = {
+  contract_amount: "合同金额",
+  template_category: "合同分类",
+  creator_department: "发起部门",
+  template_id: "合同模板 ID",
+  title: "合同名称",
+};
+
+const OTHER_BRANCH_NAME = "其他情况";
+const OTHER_BRANCH_DESCRIPTION =
+  "如存在未满足其他分支条件的情况，则进入此分支";
+
+const CHINESE_NUMERALS = [
+  "一",
+  "二",
+  "三",
+  "四",
+  "五",
+  "六",
+  "七",
+  "八",
+  "九",
+  "十",
 ];
 
 const OPERATORS = [
@@ -140,20 +158,29 @@ function generateFlowCode(): string {
   return `FLOW-${date}-${random}`;
 }
 
-function defaultCondition(): ApprovalCondition {
-  return { field: "contract_amount", operator: "gte", value: "" };
+function defaultCondition(field = ""): ApprovalCondition {
+  return { field, operator: "eq", value: "" };
 }
 
-function defaultBranch(index: number): ApprovalBranch {
+function defaultBranch(index: number, field = ""): ApprovalBranch {
   return {
     key: randomKey("branch"),
-    name: `分支 ${index + 1}`,
-    condition: defaultCondition(),
+    name: `条件${CHINESE_NUMERALS[index] || index + 1}`,
+    condition: defaultCondition(field),
     nodes: [],
   };
 }
 
-function createNode(type: ApprovalNodeType): ApprovalNode {
+function otherBranch(): ApprovalBranch {
+  return {
+    key: randomKey("branch"),
+    name: OTHER_BRANCH_NAME,
+    condition: null,
+    nodes: [],
+  };
+}
+
+function createNode(type: ApprovalNodeType, field = ""): ApprovalNode {
   const meta = NODE_TYPE_META[type];
   return {
     key: randomKey("node"),
@@ -169,7 +196,7 @@ function createNode(type: ApprovalNodeType): ApprovalNode {
     cc_user_ids: [],
     branches:
       type === "condition" || type === "parallel"
-        ? [defaultBranch(0), defaultBranch(1)]
+        ? [defaultBranch(0, field), otherBranch()]
         : [],
   };
 }
@@ -197,7 +224,8 @@ function normalizeNode(node: ApprovalNode): ApprovalNode {
     cc_user_ids: node.cc_user_ids || [],
     branches: (node.branches || []).map((branch) => ({
       ...branch,
-      condition: branch.condition || defaultCondition(),
+      name: branch.condition ? branch.name : OTHER_BRANCH_NAME,
+      condition: branch.condition ?? null,
       nodes: (branch.nodes || []).map(normalizeNode),
     })),
   };
@@ -378,10 +406,14 @@ function detailToDraft(
   };
 }
 
-function conditionText(condition: ApprovalCondition | null): string {
-  if (!condition) return "未设置条件";
+function conditionText(
+  condition: ApprovalCondition | null,
+  fieldLabels: Map<string, string>,
+): string {
+  if (!condition) return OTHER_BRANCH_DESCRIPTION;
   const field =
-    CONDITION_FIELDS.find((item) => item.value === condition.field)?.label ||
+    fieldLabels.get(condition.field) ||
+    LEGACY_CONDITION_LABELS[condition.field] ||
     condition.field;
   const operator =
     OPERATORS.find((item) => item.value === condition.operator)?.label ||
@@ -420,11 +452,12 @@ function selectionText(
 function nodeSummary(
   node: ApprovalNode,
   userById: Map<number, ApprovalFlowUser>,
+  fieldLabels: Map<string, string>,
 ): string {
   if (node.type === "approval") {
     const mode = node.mode === "all" ? "会签" : "或签";
     const condition = node.condition
-      ? ` · ${conditionText(node.condition)}`
+      ? ` · ${conditionText(node.condition, fieldLabels)}`
       : "";
     return `${selectionText(
       node.approver_type,
@@ -451,7 +484,10 @@ function nodeSummary(
   }
   if (node.type === "condition" || node.type === "parallel") {
     return node.branches
-      .map((branch) => `${branch.name}：${conditionText(branch.condition)}`)
+      .map(
+        (branch) =>
+          `${branch.name}：${conditionText(branch.condition, fieldLabels)}`,
+      )
       .join("  |  ");
   }
   return "";
@@ -462,6 +498,7 @@ interface ApprovalFlowDesignerProps {
   catalogId: number | null;
   catalogName: string;
   catalogDescription: string;
+  formFields: ApprovalFormField[];
   flowSummary?: ApprovalFlowSummary;
   onSaved: () => void | Promise<void>;
 }
@@ -471,6 +508,7 @@ export function ApprovalFlowDesigner({
   catalogId,
   catalogName,
   catalogDescription,
+  formFields,
   flowSummary,
   onSaved,
 }: ApprovalFlowDesignerProps) {
@@ -492,6 +530,22 @@ export function ApprovalFlowDesigner({
     () => new Map(users.map((user) => [user.id, user])),
     [users],
   );
+  const conditionFieldOptions = useMemo(
+    () =>
+      formFields.map((field) => ({
+        label: field.label || field.key,
+        value: field.key,
+      })),
+    [formFields],
+  );
+  const conditionFieldLabels = useMemo(
+    () =>
+      new Map(
+        conditionFieldOptions.map((item) => [item.value, item.label]),
+      ),
+    [conditionFieldOptions],
+  );
+  const initialConditionField = conditionFieldOptions[0]?.value || "";
   const editingNode = editingKey
     ? findNodeInTree(draft.definition.nodes, editingKey)
     : null;
@@ -660,14 +714,14 @@ export function ApprovalFlowDesigner({
     if (!branch) return;
     updateBranch(nodeKey, branchKey, {
       condition: {
-        ...(branch.condition || defaultCondition()),
+        ...(branch.condition || defaultCondition(initialConditionField)),
         ...patch,
       },
     });
   };
 
   const insertNode = (afterKey: string | null, type: ApprovalNodeType) => {
-    const node = createNode(type);
+    const node = createNode(type, initialConditionField);
     updateNodes(insertNodeAfter(draft.definition.nodes, afterKey, node));
     setEditingKey(node.key);
   };
@@ -677,7 +731,7 @@ export function ApprovalFlowDesigner({
     branchKey: string,
     type: ApprovalNodeType,
   ) => {
-    const node = createNode(type);
+    const node = createNode(type, initialConditionField);
     updateNodes(
       appendNodeToBranch(
         draft.definition.nodes,
@@ -703,14 +757,28 @@ export function ApprovalFlowDesigner({
       message.warning("最多支持 10 个分支");
       return;
     }
+    const conditionalBranches = node.branches.filter(
+      (branch) => branch.condition,
+    );
+    const fallbackBranch =
+      node.branches.find((branch) => !branch.condition) || otherBranch();
     updateNode(node.key, {
-      branches: [...node.branches, defaultBranch(node.branches.length)],
+      branches: [
+        ...conditionalBranches,
+        defaultBranch(conditionalBranches.length, initialConditionField),
+        fallbackBranch,
+      ],
     });
   };
 
   const removeBranch = (node: ApprovalNode, branchKey: string) => {
-    if (node.branches.length <= 1) {
-      message.warning("至少保留一个分支");
+    const branch = node.branches.find((item) => item.key === branchKey);
+    if (!branch?.condition) {
+      message.warning("其他情况为默认分支，不可删除");
+      return;
+    }
+    if (node.branches.filter((item) => item.condition).length <= 1) {
+      message.warning("至少保留一个条件分支");
       return;
     }
     updateNode(node.key, {
@@ -749,7 +817,19 @@ export function ApprovalFlowDesigner({
       }
       if (node.type === "condition" || node.type === "parallel") {
         if (!node.branches.length) return `「${node.name}」请添加分支`;
-        if (node.branches.some((branch) => !branch.condition?.value?.trim())) {
+        const conditionalBranches = node.branches.filter(
+          (branch) => branch.condition,
+        );
+        if (!conditionalBranches.length) {
+          return `「${node.name}」请至少添加一个条件分支`;
+        }
+        if (
+          conditionalBranches.some(
+            (branch) =>
+              !branch.condition?.field?.trim() ||
+              !branch.condition?.value?.trim(),
+          )
+        ) {
           return `「${node.name}」请完善分支条件`;
         }
       }
@@ -948,7 +1028,7 @@ export function ApprovalFlowDesigner({
         ? `${node.branches.length} 个分支 · ${
             node.type === "parallel" ? "同时流转" : "按条件流转"
           }`
-        : nodeSummary(node, userById);
+        : nodeSummary(node, userById, conditionFieldLabels);
     return (
       <button
         type="button"
@@ -993,16 +1073,26 @@ export function ApprovalFlowDesigner({
             } ${index === node.branches.length - 1 ? "is-last" : ""}`}
             key={branch.key}
           >
-            <div className="flow-branch-card">
+            <div
+              className={`flow-branch-card ${
+                branch.condition ? "" : "is-other"
+              }`}
+            >
               <span className="flow-branch-order">
                 {String(index + 1).padStart(2, "0")}
               </span>
               <span className="flow-branch-copy">
                 <strong>{branch.name}</strong>
-                <small>
+                <small
+                  title={
+                    branch.condition
+                      ? conditionText(branch.condition, conditionFieldLabels)
+                      : OTHER_BRANCH_DESCRIPTION
+                  }
+                >
                   {branch.condition
-                    ? conditionText(branch.condition)
-                    : "其他情况"}
+                    ? conditionText(branch.condition, conditionFieldLabels)
+                    : OTHER_BRANCH_DESCRIPTION}
                 </small>
               </span>
             </div>
@@ -1253,7 +1343,9 @@ export function ApprovalFlowDesigner({
                       checked={!!editingNode.condition}
                       onChange={(checked) =>
                         updateNode(editingNode.key, {
-                          condition: checked ? defaultCondition() : null,
+                          condition: checked
+                            ? defaultCondition(initialConditionField)
+                            : null,
                         })
                       }
                     />
@@ -1262,7 +1354,12 @@ export function ApprovalFlowDesigner({
                     <div className="approval-node-editor-condition">
                       <Select
                         value={editingNode.condition.field}
-                        options={CONDITION_FIELDS}
+                        options={conditionFieldOptions}
+                        placeholder={
+                          conditionFieldOptions.length
+                            ? "选择表单控件"
+                            : "请先在表单设计中添加控件"
+                        }
                         onChange={(value) =>
                           updateNode(editingNode.key, {
                             condition: {
@@ -1332,63 +1429,82 @@ export function ApprovalFlowDesigner({
                   {editingNode.branches.map((branch, index) => (
                     <div className="approval-node-branch" key={branch.key}>
                       <div className="approval-node-branch-head">
-                        <Input
-                          value={branch.name}
-                          onChange={(event) =>
-                            updateBranch(editingNode.key, branch.key, {
-                              name: event.target.value,
-                            })
-                          }
-                          placeholder={`分支 ${index + 1}`}
-                        />
-                        <Button
-                          type="text"
-                          danger
-                          size="small"
-                          icon={<DeleteOutlined />}
-                          onClick={() =>
-                            removeBranch(editingNode, branch.key)
-                          }
-                        />
+                        {branch.condition ? (
+                          <Input
+                            value={branch.name}
+                            onChange={(event) =>
+                              updateBranch(editingNode.key, branch.key, {
+                                name: event.target.value,
+                              })
+                            }
+                            placeholder={`条件${CHINESE_NUMERALS[index] || index + 1}`}
+                          />
+                        ) : (
+                          <strong className="approval-node-branch-title">
+                            {OTHER_BRANCH_NAME}
+                          </strong>
+                        )}
+                        {branch.condition && (
+                          <Button
+                            type="text"
+                            danger
+                            size="small"
+                            icon={<DeleteOutlined />}
+                            onClick={() =>
+                              removeBranch(editingNode, branch.key)
+                            }
+                          />
+                        )}
                       </div>
-                      <div className="approval-node-editor-condition">
-                        <Select
-                          value={branch.condition?.field}
-                          options={CONDITION_FIELDS}
-                          onChange={(value) =>
-                            updateBranchCondition(
-                              editingNode.key,
-                              branch.key,
-                              { field: value },
-                            )
-                          }
-                        />
-                        <Select
-                          value={branch.condition?.operator}
-                          options={OPERATORS}
-                          onChange={(value) =>
-                            updateBranchCondition(
-                              editingNode.key,
-                              branch.key,
-                              {
-                                operator:
-                                  value as ApprovalCondition["operator"],
-                              },
-                            )
-                          }
-                        />
-                        <Input
-                          value={branch.condition?.value}
-                          placeholder="条件值"
-                          onChange={(event) =>
-                            updateBranchCondition(
-                              editingNode.key,
-                              branch.key,
-                              { value: event.target.value },
-                            )
-                          }
-                        />
-                      </div>
+                      {branch.condition ? (
+                        <div className="approval-node-editor-condition">
+                          <Select
+                            value={branch.condition.field}
+                            options={conditionFieldOptions}
+                            placeholder={
+                              conditionFieldOptions.length
+                                ? "选择表单控件"
+                                : "请先在表单设计中添加控件"
+                            }
+                            onChange={(value) =>
+                              updateBranchCondition(
+                                editingNode.key,
+                                branch.key,
+                                { field: value },
+                              )
+                            }
+                          />
+                          <Select
+                            value={branch.condition.operator}
+                            options={OPERATORS}
+                            onChange={(value) =>
+                              updateBranchCondition(
+                                editingNode.key,
+                                branch.key,
+                                {
+                                  operator:
+                                    value as ApprovalCondition["operator"],
+                                },
+                              )
+                            }
+                          />
+                          <Input
+                            value={branch.condition.value}
+                            placeholder="条件值"
+                            onChange={(event) =>
+                              updateBranchCondition(
+                                editingNode.key,
+                                branch.key,
+                                { value: event.target.value },
+                              )
+                            }
+                          />
+                        </div>
+                      ) : (
+                        <div className="approval-node-editor-tip">
+                          {OTHER_BRANCH_DESCRIPTION}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

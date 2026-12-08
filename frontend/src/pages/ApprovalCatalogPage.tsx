@@ -1983,6 +1983,7 @@ export function ApprovalCatalogPage() {
                   catalogId={editing?.id || null}
                   catalogName={form.name}
                   catalogDescription={form.description}
+                  formFields={form.form_schema}
                   flowSummary={
                     editing ? flowByCatalog.get(editing.id) : undefined
                   }
