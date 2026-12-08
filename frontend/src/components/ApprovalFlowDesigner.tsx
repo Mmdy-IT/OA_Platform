@@ -187,6 +187,10 @@ function createNode(type: ApprovalNodeType, field = ""): ApprovalNode {
     approver_type: "user",
     roles: [],
     user_ids: [],
+    submitter_select_mode: "single",
+    submitter_select_scope: "all",
+    submitter_select_user_ids: [],
+    submitter_select_roles: [],
     mode: "sequential",
     empty_approver_action: "transfer_admin",
     empty_approver_user_id: null,
@@ -224,6 +228,12 @@ function normalizeNode(node: ApprovalNode): ApprovalNode {
   return {
     ...node,
     roles: normalizeRoles(node.roles || []),
+    submitter_select_mode: node.submitter_select_mode || "single",
+    submitter_select_scope: node.submitter_select_scope || "all",
+    submitter_select_user_ids: node.submitter_select_user_ids || [],
+    submitter_select_roles: normalizeRoles(
+      node.submitter_select_roles || [],
+    ),
     mode: node.mode || "sequential",
     empty_approver_action:
       node.empty_approver_action || "transfer_admin",
@@ -441,6 +451,7 @@ function selectionText(
   type:
     | "role"
     | "user"
+    | "submitter_select"
     | "creator"
     | "supervisor"
     | "department_head",
@@ -449,6 +460,7 @@ function selectionText(
   userById: Map<number, ApprovalFlowUser>,
 ): string {
   if (type === "creator") return "提交人本人";
+  if (type === "submitter_select") return "提交人自选";
   if (type === "supervisor") return "提交人的直属上级";
   if (type === "department_head") return "提交人所在部门负责人";
   if (type === "role") {
@@ -558,6 +570,7 @@ export const ApprovalFlowDesigner = forwardRef<
   const [panning, setPanning] = useState(false);
   const [moreSettingsOpen, setMoreSettingsOpen] = useState(false);
   const [flowLoaded, setFlowLoaded] = useState(false);
+  const [flowDirty, setFlowDirty] = useState(false);
   const [ccEditorKey, setCcEditorKey] = useState<string | null>(null);
   const panDragRef = useRef<PanDragState | null>(null);
 
@@ -619,12 +632,14 @@ export const ApprovalFlowDesigner = forwardRef<
       setDetail(null);
       setDraft(emptyDraft(0, catalogName, catalogDescription));
       setFlowLoaded(false);
+      setFlowDirty(false);
       setLoading(false);
       return;
     }
     let active = true;
     setLoading(true);
     setFlowLoaded(false);
+    setFlowDirty(false);
     const load = async () => {
       try {
         let result: ApprovalFlowDetail | null = null;
@@ -655,6 +670,7 @@ export const ApprovalFlowDesigner = forwardRef<
           );
         }
         setFlowLoaded(true);
+        setFlowDirty(false);
       } catch (caught) {
         if (active) {
           message.error(
@@ -675,6 +691,7 @@ export const ApprovalFlowDesigner = forwardRef<
   }, [open, catalogId, flowSummary?.id]);
 
   const updateNodes = (nodes: ApprovalNode[]) => {
+    setFlowDirty(true);
     setDraft((current) => ({
       ...current,
       definition: {
@@ -871,6 +888,20 @@ export const ApprovalFlowDesigner = forwardRef<
           return `「${node.name}」请选择审批角色`;
         }
         if (
+          node.approver_type === "submitter_select" &&
+          node.submitter_select_scope === "users" &&
+          !node.submitter_select_user_ids.length
+        ) {
+          return `「${node.name}」请选择提交人可选成员范围`;
+        }
+        if (
+          node.approver_type === "submitter_select" &&
+          node.submitter_select_scope === "roles" &&
+          !node.submitter_select_roles.length
+        ) {
+          return `「${node.name}」请选择提交人可选角色范围`;
+        }
+        if (
           node.empty_approver_action === "assign_user" &&
           !node.empty_approver_user_id
         ) {
@@ -941,6 +972,7 @@ export const ApprovalFlowDesigner = forwardRef<
         ),
       );
       setFlowLoaded(true);
+      setFlowDirty(false);
       await onSaved();
       if (!silent) {
         message.success("审批流程草稿已保存");
@@ -960,12 +992,12 @@ export const ApprovalFlowDesigner = forwardRef<
     ref,
     () => ({
       persistIfLoaded: async () => {
-        if (!flowLoaded || !detail) return "skipped";
+        if (!flowLoaded || (!detail && !flowDirty)) return "skipped";
         const result = await persist(true);
         return result ? "saved" : "failed";
       },
       publishIfLoaded: async () => {
-        if (!flowLoaded || !detail) return "skipped";
+        if (!flowLoaded || (!detail && !flowDirty)) return "skipped";
         const saved = await persist(true);
         if (!saved) return "failed";
         try {
@@ -992,7 +1024,7 @@ export const ApprovalFlowDesigner = forwardRef<
       },
     }),
     // The latest draft is intentionally read from the render closure.
-    [flowLoaded, detail, draft],
+    [flowLoaded, flowDirty, detail, draft],
   );
 
   const publish = async () => {
@@ -1067,6 +1099,7 @@ export const ApprovalFlowDesigner = forwardRef<
           }
         >
           <Radio.Button value="user">指定成员</Radio.Button>
+          <Radio.Button value="submitter_select">提交人自选</Radio.Button>
           <Radio.Button value="role">角色</Radio.Button>
           <Radio.Button value="creator">提交人本人</Radio.Button>
           <Radio.Button value="supervisor">上级</Radio.Button>
@@ -1098,6 +1131,77 @@ export const ApprovalFlowDesigner = forwardRef<
             options={availableRoleOptions}
             placeholder={`请选择${label}角色`}
           />
+        )}
+        {!isCc && selectionType === "submitter_select" && (
+          <div className="approval-submitter-select-settings">
+            <div>
+              <span className="approval-setting-label">选择方式</span>
+              <Radio.Group
+                value={node.submitter_select_mode}
+                onChange={(event) =>
+                  updateNode(node.key, {
+                    submitter_select_mode: event.target.value,
+                  })
+                }
+              >
+                <Radio value="single">单选</Radio>
+                <Radio value="multiple">多选</Radio>
+              </Radio.Group>
+            </div>
+            <div>
+              <span className="approval-setting-label">选择范围</span>
+              <Radio.Group
+                value={node.submitter_select_scope}
+                onChange={(event) =>
+                  updateNode(node.key, {
+                    submitter_select_scope: event.target.value,
+                  })
+                }
+              >
+                <Radio value="all">全公司</Radio>
+                <Radio value="users">指定成员</Radio>
+                <Radio value="roles">指定角色</Radio>
+              </Radio.Group>
+            </div>
+            {node.submitter_select_scope === "users" && (
+              <Select
+                mode="multiple"
+                showSearch
+                optionFilterProp="label"
+                value={node.submitter_select_user_ids}
+                onChange={(value: number[]) => {
+                  if (value.length > 25) {
+                    message.warning("提交人可选成员最多 25 人");
+                    return;
+                  }
+                  updateNode(node.key, {
+                    submitter_select_user_ids: value,
+                  });
+                }}
+                options={users.map((item) => ({
+                  value: item.id,
+                  label: `${item.display_name} · ${item.job_title || roleLabel(item.role)}${item.department ? ` · ${item.department}` : ""}`,
+                }))}
+                placeholder="选择提交人可选成员（最多 25 人）"
+              />
+            )}
+            {node.submitter_select_scope === "roles" && (
+              <Select
+                mode="multiple"
+                value={node.submitter_select_roles}
+                onChange={(value: Role[]) =>
+                  updateNode(node.key, {
+                    submitter_select_roles: value,
+                  })
+                }
+                options={availableRoleOptions}
+                placeholder="选择提交人可选角色"
+              />
+            )}
+            <div className="approval-node-editor-tip">
+              发起合同时由提交人在此范围内选择审批人；单选只能选 1 人，多选最多 25 人。
+            </div>
+          </div>
         )}
         {selectionType === "creator" && (
           <div className="approval-node-editor-tip">
@@ -1910,15 +2014,16 @@ export const ApprovalFlowDesigner = forwardRef<
               (draft.definition.duplicate_approver_policy || "skip") ===
               "skip"
             }
-            onChange={(checked) =>
+            onChange={(checked) => {
+              setFlowDirty(true);
               setDraft((current) => ({
                 ...current,
                 definition: {
                   ...current.definition,
                   duplicate_approver_policy: checked ? "skip" : "repeat",
                 },
-              }))
-            }
+              }));
+            }}
           />
         </div>
       </Modal>

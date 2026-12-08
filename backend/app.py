@@ -54,6 +54,7 @@ from .richtext import (
 from .roles import has_any_role, has_role, normalize_roles, primary_role, roles_from_values
 from .schemas import (
     ContractCreate,
+    ContractSubmitRequest,
     ContractUpdate,
     ApprovalFlowPayload,
     ApprovalCatalogPayload,
@@ -718,7 +719,12 @@ def _insert_contract_record(
     return contract_id
 
 
-def _submit_bundle(conn, row, user: dict) -> dict:
+def _submit_bundle(
+    conn,
+    row,
+    user: dict,
+    approver_selections: dict[str, list[int]] | None = None,
+) -> dict:
     members = conn.execute(
         "SELECT * FROM contracts WHERE bundle_id = ? ORDER BY id ASC",
         (row["bundle_id"],),
@@ -788,7 +794,10 @@ def _submit_bundle(conn, row, user: dict) -> dict:
         flow_started = False
         try:
             flow_started = approval_flows.start_contract_approval(
-                conn, updated_row, user
+                conn,
+                updated_row,
+                user,
+                approver_selections=approver_selections,
             ) is not None
         except approval_flows.ApprovalFlowError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -3375,10 +3384,39 @@ def update_contract(
         return _fetch_contract(conn, contract_id, user)
 
 
+@app.get("/api/contracts/{contract_id}/approver-requirements")
+def contract_approver_requirements(
+    contract_id: int,
+    user: dict = Depends(require_permission("contracts")),
+):
+    with db_cursor() as conn:
+        row = conn.execute(
+            "SELECT * FROM contracts WHERE id = ?", (contract_id,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="合同不存在")
+        if row["creator_id"] != user["id"]:
+            raise HTTPException(
+                status_code=403,
+                detail="仅合同发起人可以设置审批人",
+            )
+        if row["status"] not in {"draft", "rejected"}:
+            raise HTTPException(
+                status_code=409,
+                detail="当前状态不可设置审批人",
+            )
+        try:
+            items = approval_flows.submitter_approver_requirements(conn, row)
+        except approval_flows.ApprovalFlowError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"items": items}
+
+
 @app.post("/api/contracts/{contract_id}/submit")
 def submit_contract(
     contract_id: int,
     background_tasks: BackgroundTasks,
+    payload: ContractSubmitRequest | None = None,
     user: dict = Depends(require_permission("contracts")),
 ):
     with db_cursor(commit=True) as conn:
@@ -3392,7 +3430,14 @@ def submit_contract(
             raise HTTPException(status_code=409, detail="当前状态不可提交审核")
         _ensure_bundle_companion(conn, row)
         if row["bundle_id"]:
-            result = _submit_bundle(conn, row, user)
+            result = _submit_bundle(
+                conn,
+                row,
+                user,
+                approver_selections=(
+                    payload.approver_selections if payload else {}
+                ),
+            )
             has_flow = conn.execute(
                 """
                 SELECT 1
@@ -3458,7 +3503,12 @@ def submit_contract(
         flow_started = False
         try:
             flow_started = approval_flows.start_contract_approval(
-                conn, updated_row, user
+                conn,
+                updated_row,
+                user,
+                approver_selections=(
+                    payload.approver_selections if payload else {}
+                ),
             ) is not None
         except approval_flows.ApprovalFlowError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc

@@ -923,3 +923,72 @@ def test_departed_approver_transfers_to_supervisor(client, login_as, monkeypatch
             contract,
         )
     assert [item["id"] for item in approvers] == [supervisor_id]
+
+
+def test_submitter_select_approver_requires_and_validates_selection(
+    client, login_as
+):
+    login_as(client, "legal", "Legal@123")
+    legal_id = client.get("/api/auth/me").json()["user"]["id"]
+    login_as(client, "admin", "Admin@123")
+    admin_id = client.get("/api/auth/me").json()["user"]["id"]
+    login_as(client, "legal", "Legal@123")
+    template = create_plain_template(client, "提交人自选审批模板")
+    response = client.post(
+        "/api/approval-flows",
+        json={
+            "name": "提交人自选审批流程",
+            "code": "SUBMITTER_SELECT",
+            "applicable_template_ids": [template["id"]],
+            "definition": {
+                "nodes": [
+                    {
+                        "key": "choose_legal",
+                        "name": "自选法务审批人",
+                        "type": "approval",
+                        "approver_type": "submitter_select",
+                        "submitter_select_mode": "single",
+                        "submitter_select_scope": "users",
+                        "submitter_select_user_ids": [legal_id],
+                    }
+                ]
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    flow = response.json()
+    assert client.post(f"/api/approval-flows/{flow['id']}/publish").status_code == 200
+
+    login_as(client, "business", "Business@123")
+    contract = create_contract(client, template["id"], "提交人自选合同")
+    requirements = client.get(
+        f"/api/contracts/{contract['id']}/approver-requirements"
+    )
+    assert requirements.status_code == 200, requirements.text
+    items = requirements.json()["items"]
+    assert items[0]["node_key"] == "choose_legal"
+    assert items[0]["mode"] == "single"
+    assert [item["id"] for item in items[0]["candidates"]] == [legal_id]
+
+    missing = client.post(f"/api/contracts/{contract['id']}/submit")
+    assert missing.status_code == 422
+    assert "请选择" in missing.json()["detail"]
+
+    outside_range = client.post(
+        f"/api/contracts/{contract['id']}/submit",
+        json={"approver_selections": {"choose_legal": [admin_id]}},
+    )
+    assert outside_range.status_code == 422
+    assert "选择范围" in outside_range.json()["detail"]
+
+    submitted = client.post(
+        f"/api/contracts/{contract['id']}/submit",
+        json={"approver_selections": {"choose_legal": [legal_id]}},
+    )
+    assert submitted.status_code == 200, submitted.text
+    assert submitted.json()["status"] == "pending"
+    approval = submitted.json()["approval"]
+    assert approval["current_node_key"] == "choose_legal"
+    assert [task["approver_name"] for task in approval["tasks"]] == [
+        "林静 · 法务专员"
+    ]

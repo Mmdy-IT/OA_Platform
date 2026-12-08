@@ -193,10 +193,23 @@ class ApprovalNode(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     type: Literal["approval", "cc", "handler", "condition", "parallel"] = "approval"
     approver_type: Literal[
-        "role", "user", "creator", "supervisor", "department_head"
+        "role",
+        "user",
+        "submitter_select",
+        "creator",
+        "supervisor",
+        "department_head",
     ] = "role"
     roles: list[str] = Field(default_factory=list, max_length=20)
     user_ids: list[int] = Field(default_factory=list)
+    submitter_select_mode: Literal["single", "multiple"] = "single"
+    submitter_select_scope: Literal["all", "users", "roles"] = "all"
+    submitter_select_user_ids: list[int] = Field(
+        default_factory=list, max_length=25
+    )
+    submitter_select_roles: list[str] = Field(
+        default_factory=list, max_length=20
+    )
     mode: Literal["any", "all", "sequential"] = "sequential"
     empty_approver_action: Literal[
         "auto_pass", "assign_user", "transfer_admin"
@@ -223,6 +236,16 @@ class ApprovalNode(BaseModel):
             if str(role).strip()
         ][:20]
         self.user_ids = [int(user_id) for user_id in self.user_ids if int(user_id) > 0]
+        self.submitter_select_user_ids = [
+            int(user_id)
+            for user_id in self.submitter_select_user_ids
+            if int(user_id) > 0
+        ][:25]
+        self.submitter_select_roles = [
+            str(role).strip()
+            for role in self.submitter_select_roles
+            if str(role).strip()
+        ][:20]
         self.cc_roles = [
             str(role).strip()
             for role in self.cc_roles
@@ -236,6 +259,17 @@ class ApprovalNode(BaseModel):
                 raise ValueError("请选择审批角色")
             if self.approver_type == "user" and not self.user_ids:
                 raise ValueError("请选择审批人员")
+            if self.approver_type == "submitter_select":
+                if (
+                    self.submitter_select_scope == "users"
+                    and not self.submitter_select_user_ids
+                ):
+                    raise ValueError("请选择提交人可选成员范围")
+                if (
+                    self.submitter_select_scope == "roles"
+                    and not self.submitter_select_roles
+                ):
+                    raise ValueError("请选择提交人可选角色范围")
             if (
                 self.empty_approver_action == "assign_user"
                 and not self.empty_approver_user_id
@@ -449,6 +483,10 @@ class ContractUpdate(BaseModel):
     @classmethod
     def check_table_adjustments(cls, value: TableAdjustments | None) -> TableAdjustments | None:
         return validate_table_adjustments(value)
+
+
+class ContractSubmitRequest(BaseModel):
+    approver_selections: dict[str, list[int]] = Field(default_factory=dict)
 
 
 class ReviewRequest(BaseModel):

@@ -14,6 +14,7 @@ import type {
   ApprovalHandoverSummary,
   Contract,
   ContractAttachment,
+  ContractApproverRequirement,
   BundleRule,
   BundleRulePayload,
   BundleRequirement,
@@ -433,8 +434,18 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(payload),
     }),
-  submitContract: (id: number | string) =>
-    request<Contract>(`/contracts/${id}/submit`, { method: "POST" }),
+  contractApproverRequirements: (id: number | string) =>
+    request<{ items: ContractApproverRequirement[] }>(
+      `/contracts/${id}/approver-requirements`,
+    ),
+  submitContract: (
+    id: number | string,
+    approverSelections: Record<string, number[]> = {},
+  ) =>
+    request<Contract>(`/contracts/${id}/submit`, {
+      method: "POST",
+      body: JSON.stringify({ approver_selections: approverSelections }),
+    }),
   withdrawContract: (id: number | string) =>
     request<Contract>(`/contracts/${id}/withdraw`, { method: "POST" }),
   reviewContract: (

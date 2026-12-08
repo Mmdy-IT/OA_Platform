@@ -232,6 +232,21 @@ export interface ContractApprovalCc {
   created_at: string;
 }
 
+export interface ContractApproverRequirement {
+  node_key: string;
+  node_name: string;
+  mode: "single" | "multiple";
+  scope: "all" | "users" | "roles";
+  min_count: number;
+  max_count: number;
+  candidates: {
+    id: number;
+    display_name: string;
+    job_title: string;
+    department: string;
+  }[];
+}
+
 export interface ContractApproval {
   id: number;
   contract_id: number;
@@ -395,11 +410,16 @@ export interface ApprovalNode {
   approver_type:
     | "role"
     | "user"
+    | "submitter_select"
     | "creator"
     | "supervisor"
     | "department_head";
   roles: Role[];
   user_ids: number[];
+  submitter_select_mode: "single" | "multiple";
+  submitter_select_scope: "all" | "users" | "roles";
+  submitter_select_user_ids: number[];
+  submitter_select_roles: Role[];
   mode: "any" | "all" | "sequential";
   empty_approver_action: "auto_pass" | "assign_user" | "transfer_admin";
   empty_approver_user_id: number | null;

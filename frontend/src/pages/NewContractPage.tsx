@@ -136,6 +136,7 @@ export function NewContractPage() {
     title: string,
     values: Record<string, string>,
     tableAdjustments: ContractTableAdjustments,
+    approverSelections: Record<string, number[]>,
   ) => {
     try {
       const id = await ensureDraft(title, values, tableAdjustments);
@@ -152,7 +153,7 @@ export function NewContractPage() {
         });
         return;
       }
-      await api.submitContract(id);
+      await api.submitContract(id, approverSelections);
       message.success("合同已提交法务审核");
       navigate(`/contracts/${id}`);
     } catch (caught) {
@@ -239,6 +240,11 @@ export function NewContractPage() {
           </Button>
         }
         onSaveDraft={saveDraft}
+        onLoadApproverOptions={async (title, values, tableAdjustments) => {
+          const id = await ensureDraft(title, values, tableAdjustments);
+          const result = await api.contractApproverRequirements(id);
+          return result.items;
+        }}
         onSubmitReview={submitReview}
       />
     </div>

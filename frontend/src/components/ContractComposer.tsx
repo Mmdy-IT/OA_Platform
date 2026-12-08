@@ -14,11 +14,12 @@ import { Alert, Button, DatePicker, Input, Modal, Progress, Select, Tag, message
 import dayjs from "dayjs";
 import type { ChangeEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import type {
   ContractTableAdjustments,
   ContractTableNewRow,
   ContractTableRow,
+  ContractApproverRequirement,
   PartyAutoFillRole,
   PartyInfo,
   Template,
@@ -159,7 +160,13 @@ interface ContractComposerProps {
     title: string,
     values: Record<string, string>,
     tableAdjustments: ContractTableAdjustments,
+    approverSelections: Record<string, number[]>,
   ) => Promise<void>;
+  onLoadApproverOptions?: (
+    title: string,
+    values: Record<string, string>,
+    tableAdjustments: ContractTableAdjustments,
+  ) => Promise<ContractApproverRequirement[]>;
 }
 
 export function ContractComposer({
@@ -176,6 +183,7 @@ export function ContractComposer({
   backAction,
   onSaveDraft,
   onSubmitReview,
+  onLoadApproverOptions,
 }: ContractComposerProps) {
   const [title, setTitle] = useState(initialTitle || template.name);
   const [values, setValues] = useState<Record<string, string>>(initialValues);
@@ -195,6 +203,18 @@ export function ContractComposer({
   const [warehouses, setWarehouses] = useState<WarehouseInfo[]>([]);
   const [warehouseLoading, setWarehouseLoading] = useState(true);
   const [warehouseError, setWarehouseError] = useState("");
+  const [approverModalOpen, setApproverModalOpen] = useState(false);
+  const [approverRequirements, setApproverRequirements] = useState<
+    ContractApproverRequirement[]
+  >([]);
+  const [approverSelections, setApproverSelections] = useState<
+    Record<string, number[]>
+  >({});
+  const [pendingSubmit, setPendingSubmit] = useState<{
+    title: string;
+    values: Record<string, string>;
+    tableAdjustments: ContractTableAdjustments;
+  } | null>(null);
 
   useEffect(() => {
     setAttachmentContractId(contractId);
@@ -708,8 +728,35 @@ export function ContractComposer({
     }
   };
 
-  const submitForReview = () => {
-    if (!validate(true)) return;
+  const executeSubmit = async (
+    payload: {
+      title: string;
+      values: Record<string, string>;
+      tableAdjustments: ContractTableAdjustments;
+    },
+    selections: Record<string, number[]> = {},
+  ) => {
+    setBusy("submit");
+    try {
+      await onSubmitReview(
+        payload.title,
+        payload.values,
+        payload.tableAdjustments,
+        selections,
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const showSubmitConfirm = (
+    payload: {
+      title: string;
+      values: Record<string, string>;
+      tableAdjustments: ContractTableAdjustments;
+    },
+    selections: Record<string, number[]> = {},
+  ) => {
     Modal.confirm({
       title: "提交法务审核？",
       icon: <SendOutlined style={{ color: "#5A6A46" }} />,
@@ -717,7 +764,7 @@ export function ContractComposer({
         <div className="confirm-copy">
           <p>提交后合同将进入法务审核队列，审核期间不能修改内容。</p>
           <div className="confirm-summary">
-            <span>合同名称</span><strong>{title.trim()}</strong>
+            <span>合同名称</span><strong>{payload.title}</strong>
             <span>使用模板</span><strong>{template.name} · {template.version}</strong>
           </div>
         </div>
@@ -725,14 +772,59 @@ export function ContractComposer({
       okText: "确认提交",
       cancelText: "再检查一下",
       onOk: async () => {
-        setBusy("submit");
-        try {
-          await onSubmitReview(title.trim(), effectiveValues, tableAdjustments);
-        } finally {
-          setBusy(null);
-        }
+        await executeSubmit(payload, selections);
       },
     });
+  };
+
+  const submitForReview = async () => {
+    if (!validate(true)) return;
+    const payload = {
+      title: title.trim(),
+      values: effectiveValues,
+      tableAdjustments,
+    };
+    if (!onLoadApproverOptions) {
+      showSubmitConfirm(payload);
+      return;
+    }
+    setBusy("submit");
+    try {
+      const requirements = await onLoadApproverOptions(
+        payload.title,
+        payload.values,
+        payload.tableAdjustments,
+      );
+      if (!requirements.length) {
+        showSubmitConfirm(payload);
+        return;
+      }
+      setPendingSubmit(payload);
+      setApproverRequirements(requirements);
+      setApproverSelections({});
+      setApproverModalOpen(true);
+    } catch (caught) {
+      message.error(
+        caught instanceof ApiError
+          ? caught.message
+          : "审批人设置加载失败",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const confirmApproverSelection = async () => {
+    if (!pendingSubmit) return;
+    const missing = approverRequirements.find(
+      (item) => !(approverSelections[item.node_key] || []).length,
+    );
+    if (missing) {
+      message.warning(`请选择「${missing.node_name}」的审批人`);
+      return;
+    }
+    setApproverModalOpen(false);
+    await executeSubmit(pendingSubmit, approverSelections);
   };
 
   return (
@@ -1070,6 +1162,95 @@ export function ContractComposer({
           </div>
         </aside>
       </div>
+
+      <Modal
+        open={approverModalOpen}
+        title="选择审批人"
+        width={560}
+        okText="确认提交"
+        cancelText="取消"
+        confirmLoading={busy === "submit"}
+        onOk={() => void confirmApproverSelection()}
+        onCancel={() => {
+          if (busy === "submit") return;
+          setApproverModalOpen(false);
+        }}
+      >
+        <Alert
+          type="info"
+          showIcon
+          message="该审批流程有节点需要提交人自选审批人"
+          description="请按节点要求选择人员，提交后将按你选择的审批人流转。"
+        />
+        <div className="contract-approver-selection-list">
+          {approverRequirements.map((requirement) => {
+            const selected =
+              approverSelections[requirement.node_key] || [];
+            const options = requirement.candidates.map((candidate) => ({
+              value: candidate.id,
+              label: `${candidate.display_name}${
+                candidate.job_title ? ` · ${candidate.job_title}` : ""
+              }${candidate.department ? ` · ${candidate.department}` : ""}`,
+            }));
+            return (
+              <div
+                className="contract-approver-selection-item"
+                key={requirement.node_key}
+              >
+                <div>
+                  <strong>{requirement.node_name}</strong>
+                  <span>
+                    {requirement.mode === "single"
+                      ? "单选 1 人"
+                      : `多选，最多 ${requirement.max_count} 人`}
+                  </span>
+                </div>
+                {requirement.mode === "single" ? (
+                  <Select
+                    showSearch
+                    optionFilterProp="label"
+                    value={selected[0]}
+                    options={options}
+                    placeholder="请选择审批人"
+                    onChange={(value: number) =>
+                      setApproverSelections((current) => ({
+                        ...current,
+                        [requirement.node_key]: [value],
+                      }))
+                    }
+                  />
+                ) : (
+                  <Select
+                    mode="multiple"
+                    showSearch
+                    optionFilterProp="label"
+                    value={selected}
+                    options={options}
+                    placeholder="请选择审批人"
+                    onChange={(value: number[]) => {
+                      if (value.length > requirement.max_count) {
+                        message.warning(
+                          `「${requirement.node_name}」最多选择 ${requirement.max_count} 人`,
+                        );
+                        return;
+                      }
+                      setApproverSelections((current) => ({
+                        ...current,
+                        [requirement.node_key]: value,
+                      }));
+                    }}
+                  />
+                )}
+                {!requirement.candidates.length && (
+                  <div className="contract-approver-selection-empty">
+                    当前选择范围内没有可用人员，请联系流程管理员调整范围。
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </Modal>
     </div>
   );
 }

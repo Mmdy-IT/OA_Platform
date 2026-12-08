@@ -8,7 +8,7 @@ from typing import Any
 from .amounts import resolve_payment_base_amount
 from .db import db_cursor, utcnow
 from .roles import has_any_role, has_role
-from .user_permissions import employee_status_map
+from .user_permissions import department_text, employee_status_map
 
 
 class ApprovalFlowError(RuntimeError):
@@ -607,6 +607,24 @@ def _resolve_approvers(conn, node: dict, contract) -> list[dict]:
         rows = _supervisor_approvers(conn, contract)
     elif approver_type == "department_head":
         rows = _department_head_approvers(conn, contract)
+    elif approver_type == "submitter_select":
+        ids = [
+            int(item)
+            for item in node.get("selected_user_ids") or []
+            if int(item) > 0
+        ]
+        if ids:
+            placeholders = ", ".join(["?"] * len(ids))
+            found = conn.execute(
+                f"""
+                SELECT id, display_name, supervisor, union_id, role, roles_json
+                  FROM users
+                 WHERE id IN ({placeholders})
+                """,
+                ids,
+            ).fetchall()
+            by_id = {int(row["id"]): row for row in found}
+            rows = [by_id[user_id] for user_id in ids if user_id in by_id]
     elif approver_type == "user":
         ids = [int(item) for item in node.get("user_ids") or []]
         if ids:
@@ -918,7 +936,177 @@ def _collect_active_nodes(
                 break
 
 
-def start_contract_approval(conn, contract, user: dict) -> dict | None:
+def _submitter_candidates(conn, node: dict) -> list[dict]:
+    scope = str(node.get("submitter_select_scope") or "all")
+    rows = []
+    if scope == "users":
+        ids = [
+            int(item)
+            for item in node.get("submitter_select_user_ids") or []
+            if int(item) > 0
+        ]
+        if ids:
+            placeholders = ", ".join(["?"] * len(ids))
+            found = conn.execute(
+                f"""
+                SELECT id, display_name, union_id, role, roles_json, job_title,
+                       dept_level1, dept_level2, dept_level3, dept_level4
+                  FROM users
+                 WHERE id IN ({placeholders})
+                """,
+                ids,
+            ).fetchall()
+            by_id = {int(row["id"]): row for row in found}
+            rows = [by_id[user_id] for user_id in ids if user_id in by_id]
+    elif scope == "roles":
+        roles = [
+            str(item).strip()
+            for item in node.get("submitter_select_roles") or []
+            if str(item).strip()
+        ]
+        if roles:
+            rows = [
+                row
+                for row in conn.execute(
+                    """
+                    SELECT id, display_name, union_id, role, roles_json, job_title,
+                           dept_level1, dept_level2, dept_level3, dept_level4
+                      FROM users
+                    """
+                ).fetchall()
+                if has_any_role(dict(row), *roles)
+            ]
+    else:
+        rows = conn.execute(
+            """
+            SELECT id, display_name, union_id, role, roles_json, job_title,
+                   dept_level1, dept_level2, dept_level3, dept_level4
+              FROM users
+            """
+        ).fetchall()
+
+    rows = [dict(row) for row in rows]
+    statuses = employee_status_map(
+        [
+            str(row.get("union_id") or "").strip()
+            for row in rows
+            if str(row.get("union_id") or "").strip()
+        ]
+    )
+    candidates = []
+    for row in rows:
+        union_id = str(row.get("union_id") or "").strip()
+        status = statuses.get(union_id)
+        if status and status != "在职":
+            continue
+        candidates.append(
+            {
+                "id": int(row["id"]),
+                "display_name": str(row["display_name"]),
+                "job_title": str(row.get("job_title") or ""),
+                "department": department_text(row),
+            }
+        )
+    return sorted(
+        candidates,
+        key=lambda item: (item["display_name"], item["id"]),
+    )
+
+
+def submitter_approver_requirements(conn, contract) -> list[dict]:
+    try:
+        template_id = contract["template_id"]
+    except (KeyError, IndexError, TypeError):
+        template_id = None
+    if not template_id:
+        return []
+    template = conn.execute(
+        "SELECT approval_flow_id FROM templates WHERE id = ?",
+        (template_id,),
+    ).fetchone()
+    if not template or not template["approval_flow_id"]:
+        return []
+    flow = _get_flow_row(conn, int(template["approval_flow_id"]))
+    if not flow or flow["status"] != "active":
+        return []
+    version = _get_published_version(conn, int(flow["id"]))
+    if not version:
+        return []
+    definition = _json(version["definition_json"], {"nodes": []})
+    trace: list[dict] = []
+    active_nodes: list[dict] = []
+    cc_nodes: list[dict] = []
+    _collect_active_nodes(
+        contract,
+        definition.get("nodes") or [],
+        trace,
+        active_nodes,
+        cc_nodes,
+    )
+    requirements = []
+    for node in active_nodes:
+        if (
+            str(node.get("type") or "approval") != "approval"
+            or str(node.get("approver_type") or "") != "submitter_select"
+        ):
+            continue
+        mode = str(node.get("submitter_select_mode") or "single")
+        requirements.append(
+            {
+                "node_key": str(node.get("key")),
+                "node_name": str(node.get("name") or "审批节点"),
+                "mode": mode,
+                "scope": str(node.get("submitter_select_scope") or "all"),
+                "min_count": 1,
+                "max_count": 1 if mode == "single" else 25,
+                "candidates": _submitter_candidates(conn, node),
+            }
+        )
+    return requirements
+
+
+def validate_approver_selections(
+    conn,
+    contract,
+    selections: dict[str, list[int]] | None,
+) -> dict[str, list[int]]:
+    requirements = submitter_approver_requirements(conn, contract)
+    if not requirements:
+        return {}
+    submitted = selections or {}
+    validated: dict[str, list[int]] = {}
+    for requirement in requirements:
+        node_key = requirement["node_key"]
+        node_name = requirement["node_name"]
+        ids = []
+        for value in submitted.get(node_key, []):
+            user_id = int(value)
+            if user_id > 0 and user_id not in ids:
+                ids.append(user_id)
+        if not ids:
+            raise ApprovalFlowError(f"请选择「{node_name}」的审批人")
+        candidates = requirement["candidates"]
+        if not candidates:
+            raise ApprovalFlowError(f"「{node_name}」没有可选择的审批人")
+        allowed = {int(item["id"]) for item in candidates}
+        if any(user_id not in allowed for user_id in ids):
+            raise ApprovalFlowError(f"「{node_name}」包含不在选择范围内的审批人")
+        if requirement["mode"] == "single" and len(ids) != 1:
+            raise ApprovalFlowError(f"「{node_name}」只能选择一名审批人")
+        if len(ids) > int(requirement["max_count"]):
+            raise ApprovalFlowError(
+                f"「{node_name}」最多选择 {requirement['max_count']} 名审批人"
+            )
+        validated[node_key] = ids
+    return validated
+
+
+def start_contract_approval(
+    conn,
+    contract,
+    user: dict,
+    approver_selections: dict[str, list[int]] | None = None,
+) -> dict | None:
     if not contract["template_id"]:
         return None
     template = conn.execute(
@@ -950,6 +1138,14 @@ def start_contract_approval(conn, contract, user: dict) -> dict | None:
     )
     if not active_nodes:
         raise ApprovalFlowError("审批流程没有可执行的节点")
+    validated_selections = validate_approver_selections(
+        conn, contract, approver_selections
+    )
+    for candidate in active_nodes:
+        if str(candidate.get("approver_type") or "") == "submitter_select":
+            candidate["selected_user_ids"] = validated_selections.get(
+                str(candidate.get("key")), []
+            )
 
     now = utcnow()
     first = None

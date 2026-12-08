@@ -117,6 +117,7 @@ export function EditContractPage() {
     title: string,
     values: Record<string, string>,
     tableAdjustments: ContractTableAdjustments,
+    approverSelections: Record<string, number[]>,
   ) => {
     try {
       await api.updateContract(contract.id, {
@@ -137,7 +138,7 @@ export function EditContractPage() {
         });
         return;
       }
-      await api.submitContract(contract.id);
+      await api.submitContract(contract.id, approverSelections);
       message.success("合同已重新提交法务审核");
       navigate(`/contracts/${contract.id}`);
     } catch (caught) {
@@ -190,6 +191,14 @@ export function EditContractPage() {
         }
         backAction={<Button size="large" onClick={() => navigate(`/contracts/${contract.id}`)}>取消</Button>}
         onSaveDraft={saveDraft}
+        onLoadApproverOptions={async (nextTitle, nextValues, nextAdjustments) => {
+          await api.updateContract(contract.id, {
+            title: nextTitle,
+            field_values: nextValues,
+            table_adjustments: nextAdjustments,
+          });
+          return (await api.contractApproverRequirements(contract.id)).items;
+        }}
         onSubmitReview={submitReview}
       />
     </div>
