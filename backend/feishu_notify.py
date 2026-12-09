@@ -209,7 +209,7 @@ def notify_generic_approval_pending(request_id: int) -> None:
                 return
             tasks = conn.execute(
                 """
-                SELECT DISTINCT approver_id, node_name
+                SELECT DISTINCT approver_id, approver_name, node_name
                   FROM approval_request_tasks
                  WHERE request_id = ? AND status = 'pending' AND is_active = 1
                  ORDER BY id ASC
@@ -237,6 +237,7 @@ def notify_generic_approval_pending(request_id: int) -> None:
                     ("发起人", str(request["creator_name"])),
                     ("发起部门", str(request["creator_department"] or "")),
                     ("当前节点", str(task["node_name"])),
+                    ("当前处理人", str(task["approver_name"] or "")),
                 ],
                 action_text="去处理",
                 action_url=action_url,

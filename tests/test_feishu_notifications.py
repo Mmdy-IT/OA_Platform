@@ -290,7 +290,10 @@ def test_generic_approval_notifies_next_approver(
 
     assert len(fake.calls) == 1
     assert fake.calls[0]["receive_id"] == "on_legal"
-    button = action_button(fake.calls[0]["card"])
+    card = fake.calls[0]["card"]
+    assert "当前处理人" in str(card)
+    assert "林静 · 法务专员" in str(card)
+    button = action_button(card)
     assert button["text"]["content"] == "去处理"
     assert button["url"] == (
         f"http://oa.example.com/approval-requests/{request['id']}"
