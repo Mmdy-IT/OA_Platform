@@ -23,6 +23,7 @@ import dayjs from "dayjs";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
+  approvalOptionsForField,
   buildApprovalFieldVisibility,
   defaultValueForField,
   isEmptyApprovalValue,
@@ -346,10 +347,15 @@ export function GenericApprovalCreatePage() {
       );
     }
     if (field.type === "select") {
+      const options = approvalOptionsForField(
+        field,
+        definition?.form_schema || [],
+        values,
+      );
       return (
         <Select
           value={value ? String(value) : undefined}
-          options={field.options.map((item) => ({
+          options={options.map((item) => ({
             label: item,
             value: item,
           }))}
@@ -359,11 +365,16 @@ export function GenericApprovalCreatePage() {
       );
     }
     if (field.type === "multi_select") {
+      const options = approvalOptionsForField(
+        field,
+        definition?.form_schema || [],
+        values,
+      );
       return (
         <Select
           mode="multiple"
           value={Array.isArray(value) ? (value as string[]) : []}
-          options={field.options.map((item) => ({
+          options={options.map((item) => ({
             label: item,
             value: item,
           }))}

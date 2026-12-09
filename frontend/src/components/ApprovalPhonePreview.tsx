@@ -265,13 +265,9 @@ export function ApprovalPhonePreview({
   const linkageSources = new Map<string, string[]>();
   for (const controller of fields) {
     for (const linkage of optionLinkagesFor(controller)) {
-      for (const key of linkage.field_keys) {
-        const list = linkageSources.get(key) || [];
-        list.push(
-          `${controller.label || controller.key} · ${linkage.option}`,
-        );
-        linkageSources.set(key, list);
-      }
+      const list = linkageSources.get(linkage.target_field_key) || [];
+      list.push(controller.label || controller.key);
+      linkageSources.set(linkage.target_field_key, list);
     }
   }
   return (

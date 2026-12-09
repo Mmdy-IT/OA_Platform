@@ -1,9 +1,14 @@
 import dayjs from "dayjs";
 import type { ApprovalFormField } from "./types";
 
-export interface ApprovalOptionLinkage {
+export interface ApprovalOptionMapping {
   option: string;
-  field_keys: string[];
+  target_options: string[];
+}
+
+export interface ApprovalOptionLinkage {
+  target_field_key: string;
+  mappings: ApprovalOptionMapping[];
 }
 
 export interface UploadedApprovalFile {
@@ -63,16 +68,37 @@ export function optionLinkagesFor(
   return raw
     .map((item) => {
       if (!item || typeof item !== "object") return null;
-      const option = String((item as { option?: unknown }).option || "").trim();
-      const fieldKeys = Array.isArray(
-        (item as { field_keys?: unknown }).field_keys,
-      )
-        ? ((item as { field_keys: unknown[] }).field_keys
-            .map((key) => String(key || "").trim())
-            .filter(Boolean) as string[])
+      const targetFieldKey = String(
+        (item as { target_field_key?: unknown }).target_field_key || "",
+      ).trim();
+      const rawMappings = (item as { mappings?: unknown }).mappings;
+      const mappings = Array.isArray(rawMappings)
+        ? rawMappings
+            .map((mapping) => {
+              if (!mapping || typeof mapping !== "object") return null;
+              const option = String(
+                (mapping as { option?: unknown }).option || "",
+              ).trim();
+              const rawTargetOptions = (
+                mapping as { target_options?: unknown }
+              ).target_options;
+              const targetOptions = Array.isArray(rawTargetOptions)
+                ? (rawTargetOptions
+                    .map((value) => String(value || "").trim())
+                    .filter(Boolean) as string[])
+                : [];
+              if (!option) return null;
+              return {
+                option,
+                target_options: Array.from(new Set(targetOptions)),
+              };
+            })
+            .filter((mapping): mapping is ApprovalOptionMapping =>
+              Boolean(mapping),
+            )
         : [];
-      if (!option || !fieldKeys.length) return null;
-      return { option, field_keys: Array.from(new Set(fieldKeys)) };
+      if (!targetFieldKey) return null;
+      return { target_field_key: targetFieldKey, mappings };
     })
     .filter((item): item is ApprovalOptionLinkage => Boolean(item));
 }
@@ -138,20 +164,6 @@ export function buildApprovalFieldVisibility(
   fields: ApprovalFormField[],
   values: Record<string, unknown>,
 ): Map<string, boolean> {
-  const targets = new Map<
-    string,
-    Array<{ controller: ApprovalFormField; option: string }>
-  >();
-  for (const controller of fields) {
-    for (const linkage of optionLinkagesFor(controller)) {
-      for (const key of linkage.field_keys) {
-        const list = targets.get(key) || [];
-        list.push({ controller, option: linkage.option });
-        targets.set(key, list);
-      }
-    }
-  }
-
   const result = new Map<string, boolean>();
   for (const field of fields) {
     let visible = true;
@@ -164,16 +176,6 @@ export function buildApprovalFieldVisibility(
       visible =
         field.visibility.action === "hide" ? !matched : matched;
     }
-    if (visible) {
-      const links = targets.get(field.key);
-      if (links?.length) {
-        visible = links.some(({ controller, option }) =>
-          selectedApprovalOptions(controller, values[controller.key]).includes(
-            option,
-          ),
-        );
-      }
-    }
     result.set(field.key, visible);
   }
   return result;
@@ -185,6 +187,43 @@ export function isApprovalFieldVisible(
   values: Record<string, unknown>,
 ): boolean {
   return buildApprovalFieldVisibility(fields, values).get(field.key) ?? true;
+}
+
+export function approvalOptionsForField(
+  field: ApprovalFormField,
+  fields: ApprovalFormField[],
+  values: Record<string, unknown>,
+): string[] {
+  if (field.type !== "select" && field.type !== "multi_select") {
+    return field.options;
+  }
+  const controllers = fields.filter(
+    (controller) =>
+      controller.key !== field.key &&
+      optionLinkagesFor(controller).some(
+        (linkage) => linkage.target_field_key === field.key,
+      ),
+  );
+  for (const controller of controllers) {
+    const selected = selectedApprovalOptions(
+      controller,
+      values[controller.key],
+    );
+    if (!selected.length) continue;
+    const linkage = optionLinkagesFor(controller).find(
+      (item) => item.target_field_key === field.key,
+    );
+    if (!linkage) continue;
+    const matched = linkage.mappings.filter((mapping) =>
+      selected.includes(mapping.option),
+    );
+    if (!matched.length) return field.options;
+    const allowed = new Set(
+      matched.flatMap((mapping) => mapping.target_options),
+    );
+    return field.options.filter((option) => allowed.has(option));
+  }
+  return field.options;
 }
 
 export function displayApprovalValue(

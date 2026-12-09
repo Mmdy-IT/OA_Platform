@@ -5,6 +5,7 @@ import {
   CopyOutlined,
   DeleteOutlined,
   EditOutlined,
+  InfoCircleOutlined,
   PauseCircleOutlined,
   PlayCircleOutlined,
   PlusOutlined,
@@ -198,9 +199,8 @@ export function ApprovalCatalogPage() {
   const [selectedFieldKey, setSelectedFieldKey] = useState<string | null>(null);
   const [linkageEditor, setLinkageEditor] = useState<{
     fieldIndex: number;
-    editIndex: number | null;
-    option: string;
-    fieldKeys: string[];
+    targetFieldKey: string;
+    mappings: Record<string, string[]>;
   } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
@@ -491,11 +491,29 @@ export function ApprovalCatalogPage() {
     if (!field) return;
     const linkages = optionLinkagesFor(field);
     const current = editIndex === null ? null : linkages[editIndex];
+    const targetFields = form.form_schema.filter(
+      (item) =>
+        item.key !== field.key &&
+        (item.type === "select" || item.type === "multi_select"),
+    );
+    const targetFieldKey =
+      current?.target_field_key || targetFields[0]?.key || "";
+    const targetField = form.form_schema.find(
+      (item) => item.key === targetFieldKey,
+    );
+    const mappings: Record<string, string[]> = {};
+    for (const option of field.options) {
+      const existing = current?.mappings.find(
+        (mapping) => mapping.option === option,
+      );
+      mappings[option] = (existing?.target_options || []).filter(
+        (item) => targetField?.options.includes(item),
+      );
+    }
     setLinkageEditor({
       fieldIndex,
-      editIndex,
-      option: current?.option || field.options[0] || "",
-      fieldKeys: current?.field_keys || [],
+      targetFieldKey,
+      mappings,
     });
   };
 
@@ -503,27 +521,28 @@ export function ApprovalCatalogPage() {
     if (!linkageEditor) return;
     const field = form.form_schema[linkageEditor.fieldIndex];
     if (!field) return;
-    const option = linkageEditor.option.trim();
-    if (!option) {
-      message.warning("请选择触发选项");
+    const targetField = form.form_schema.find(
+      (item) => item.key === linkageEditor.targetFieldKey,
+    );
+    if (!targetField) {
+      message.warning("请选择联动控件");
       return;
     }
-    if (!linkageEditor.fieldKeys.length) {
-      message.warning("请选择需要关联显示的控件");
-      return;
-    }
-    const existing = optionLinkagesFor(field);
-    const nextLinkage = {
+    const mappings = field.options.map((option) => ({
       option,
-      field_keys: Array.from(new Set(linkageEditor.fieldKeys)),
-    };
-    const base =
-      linkageEditor.editIndex === null
-        ? existing
-        : existing.filter((_, index) => index !== linkageEditor.editIndex);
+      target_options: (linkageEditor.mappings[option] || []).filter((item) =>
+        targetField.options.includes(item),
+      ),
+    }));
+    if (!mappings.some((mapping) => mapping.target_options.length)) {
+      message.warning("请至少为一个选项选择要显示的内容");
+      return;
+    }
     setFieldOptionLinkages(linkageEditor.fieldIndex, [
-      ...base.filter((item) => item.option !== option),
-      nextLinkage,
+      ...optionLinkagesFor(field).filter(
+        (item) => item.target_field_key !== targetField.key,
+      ),
+      { target_field_key: targetField.key, mappings },
     ]);
     setLinkageEditor(null);
   };
@@ -539,14 +558,9 @@ export function ApprovalCatalogPage() {
         .filter((_, fieldIndex) => fieldIndex !== index)
         .map((field) => {
           if (!removed) return field;
-          const linkages = optionLinkagesFor(field)
-            .map((item) => ({
-              ...item,
-              field_keys: item.field_keys.filter(
-                (key) => key !== removed.key,
-              ),
-            }))
-            .filter((item) => item.field_keys.length > 0);
+          const linkages = optionLinkagesFor(field).filter(
+            (item) => item.target_field_key !== removed.key,
+          );
           return {
             ...field,
             visibility:
@@ -780,10 +794,14 @@ export function ApprovalCatalogPage() {
                         const next = [...field.options];
                         next[optionIndex] = nextOption;
                         const linkages = optionLinkagesFor(field).map(
-                          (item) =>
-                            item.option === option
-                              ? { ...item, option: nextOption }
-                              : item,
+                          (item) => ({
+                            ...item,
+                            mappings: item.mappings.map((mapping) =>
+                              mapping.option === option
+                                ? { ...mapping, option: nextOption }
+                                : mapping,
+                            ),
+                          }),
                         );
                         updateField(index, {
                           options: next,
@@ -815,8 +833,14 @@ export function ApprovalCatalogPage() {
                           ),
                           settings: {
                             ...(field.settings || {}),
-                            option_linkages: optionLinkagesFor(field).filter(
-                              (item) => item.option !== option,
+                            option_linkages: optionLinkagesFor(field).map(
+                              (item) => ({
+                                ...item,
+                                mappings: item.mappings.filter(
+                                  (mapping) =>
+                                    mapping.option !== option,
+                                ),
+                              }),
                             ),
                           },
                         })
@@ -862,7 +886,7 @@ export function ApprovalCatalogPage() {
               <div className="approval-option-linkage-head">
                 <span>
                   选项关联
-                  <Tooltip title="选择某个选项后，仅展示关联的控件；没有选择该选项时，关联控件会自动隐藏。">
+                  <Tooltip title="设置当前控件与其他选项控件的选项联动，例如选择“银行转账”时，仅显示指定的银行类型。">
                     <QuestionCircleOutlined />
                   </Tooltip>
                 </span>
@@ -872,7 +896,12 @@ export function ApprovalCatalogPage() {
                   icon={<PlusOutlined />}
                   disabled={
                     !field.options.length ||
-                    form.form_schema.length <= 1
+                    !form.form_schema.some(
+                      (item) =>
+                        item.key !== field.key &&
+                        (item.type === "select" ||
+                          item.type === "multi_select"),
+                    )
                   }
                   onClick={() => openLinkageEditor(index)}
                 >
@@ -882,22 +911,22 @@ export function ApprovalCatalogPage() {
               {optionLinkagesFor(field).length ? (
                 <div className="approval-option-linkage-list">
                   {optionLinkagesFor(field).map((linkage, linkageIndex) => {
-                    const labels = linkage.field_keys
-                      .map(
-                        (key) =>
-                          form.form_schema.find(
-                            (item) => item.key === key,
-                          )?.label || key,
-                      )
-                      .filter(Boolean);
+                    const targetField = form.form_schema.find(
+                      (item) => item.key === linkage.target_field_key,
+                    );
+                    const mappedCount = linkage.mappings.filter(
+                      (mapping) => mapping.target_options.length,
+                    ).length;
                     return (
                       <div
                         className="approval-option-linkage-item"
-                        key={`${linkage.option}-${linkageIndex}`}
+                        key={`${linkage.target_field_key}-${linkageIndex}`}
                       >
                         <div>
-                          <strong>{linkage.option}</strong>
-                          <span>显示控件：{labels.join("、")}</span>
+                          <strong>
+                            {targetField?.label || linkage.target_field_key}
+                          </strong>
+                          <span>{mappedCount} 条选项映射</span>
                         </div>
                         <div>
                           <Button
@@ -1648,12 +1677,18 @@ export function ApprovalCatalogPage() {
   const linkageField = linkageEditor
     ? form.form_schema[linkageEditor.fieldIndex]
     : null;
-  const linkageOtherFields = linkageField
+  const linkageTargetFields = linkageField
     ? form.form_schema.filter(
         (item) =>
-          item.key !== linkageField.key && item.type !== "description",
+          item.key !== linkageField.key &&
+          (item.type === "select" || item.type === "multi_select"),
       )
     : [];
+  const linkageTargetField = linkageEditor
+    ? form.form_schema.find(
+        (item) => item.key === linkageEditor.targetFieldKey,
+      )
+    : null;
 
   const flowByCatalog = new Map(
     flows
@@ -2303,54 +2338,116 @@ export function ApprovalCatalogPage() {
 
       <Modal
         open={!!linkageEditor}
-        title={`选项关联 · ${linkageField?.label || "选项控件"}`}
-        width={560}
-        okText="保存联动"
+        title="设置选项关联"
+        width={720}
+        okText="确定"
         cancelText="取消"
+        className="approval-linkage-modal"
         onOk={saveLinkageEditor}
         onCancel={() => setLinkageEditor(null)}
       >
-        <div className="approval-option-linkage-editor">
-          <p>
-            选择某个选项后，仅展示关联控件；没有选择该选项时，关联控件会自动隐藏。
-          </p>
-          <label>
-            <span>触发选项</span>
+        <div className="approval-linkage-form">
+          <div className="approval-linkage-form-row">
+            <label>当前控件</label>
             <Select
-              value={linkageEditor?.option || undefined}
-              placeholder="请选择触发选项"
-              options={(linkageField?.options || []).map((item) => ({
-                value: item,
-                label: item,
-              }))}
-              onChange={(value) =>
-                setLinkageEditor((current) =>
-                  current ? { ...current, option: value } : current,
-                )
+              disabled
+              value={linkageField?.key}
+              options={
+                linkageField
+                  ? [
+                      {
+                        value: linkageField.key,
+                        label: linkageField.label || linkageField.key,
+                      },
+                    ]
+                  : []
               }
             />
-          </label>
-          <label>
-            <span>关联控件</span>
+          </div>
+          <div className="approval-linkage-form-row">
+            <label>
+              联动控件 <em>*</em>
+            </label>
             <Select
-              mode="multiple"
               allowClear
-              value={linkageEditor?.fieldKeys || []}
-              placeholder="选择该选项后需要显示的控件"
-              options={linkageOtherFields.map((item) => ({
+              value={linkageEditor?.targetFieldKey || undefined}
+              placeholder="请选择联动控件"
+              options={linkageTargetFields.map((item) => ({
                 value: item.key,
                 label: item.label || item.key,
               }))}
-              onChange={(values) =>
-                setLinkageEditor((current) =>
-                  current ? { ...current, fieldKeys: values } : current,
-                )
-              }
+              onChange={(value) => {
+                const nextTarget = form.form_schema.find(
+                  (item) => item.key === value,
+                );
+                setLinkageEditor((current) => {
+                  if (!current) return current;
+                  const nextMappings: Record<string, string[]> = {};
+                  const currentField = form.form_schema[current.fieldIndex];
+                  for (const option of currentField?.options || []) {
+                    nextMappings[option] = (
+                      current.mappings[option] || []
+                    ).filter((item) => nextTarget?.options.includes(item));
+                  }
+                  return {
+                    ...current,
+                    targetFieldKey: value || "",
+                    mappings: nextMappings,
+                  };
+                });
+              }}
             />
-          </label>
-          {!linkageOtherFields.length && (
+          </div>
+          {!linkageTargetFields.length && (
             <div className="approval-settings-empty">
-              暂无其他控件可设置关联
+              暂无其他单选/多选控件可设置联动
+            </div>
+          )}
+          {linkageField && linkageTargetField && (
+            <div className="approval-linkage-content">
+              <div className="approval-linkage-content-head">
+                <span>{linkageField.label || linkageField.key} 选择</span>
+                <span>{linkageTargetField.label || linkageTargetField.key} 显示</span>
+              </div>
+              <div className="approval-linkage-content-body">
+                {linkageField.options.map((option) => (
+                  <div className="approval-linkage-content-row" key={option}>
+                    <Select
+                      disabled
+                      value={option}
+                      options={[{ value: option, label: option }]}
+                    />
+                    <Select
+                      mode="multiple"
+                      allowClear
+                      value={linkageEditor?.mappings[option] || []}
+                      placeholder="选择要显示的选项"
+                      options={linkageTargetField.options.map((item) => ({
+                        value: item,
+                        label: item,
+                      }))}
+                      onChange={(values) =>
+                        setLinkageEditor((current) =>
+                          current
+                            ? {
+                                ...current,
+                                mappings: {
+                                  ...current.mappings,
+                                  [option]: values,
+                                },
+                              }
+                            : current,
+                        )
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="approval-linkage-tip">
+                <InfoCircleOutlined />
+                其他情况时，{linkageTargetField.label || linkageTargetField.key}
+                将展示全部选项
+              </div>
             </div>
           )}
         </div>
