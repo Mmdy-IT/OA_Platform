@@ -7,6 +7,7 @@ import {
   TeamOutlined,
   UserAddOutlined,
 } from "@ant-design/icons";
+import dayjs from "dayjs";
 import type { ApprovalFieldType, ApprovalFormField } from "../types";
 
 interface ApprovalPhonePreviewProps {
@@ -100,8 +101,12 @@ function PhoneField({
     rawPlaceholder === "请输入"
       ? ""
       : rawPlaceholder);
+  const dateDefault =
+    field.type === "date" && field.settings?.default_type === "today"
+      ? dayjs().format("YYYY-MM-DD")
+      : "";
   const placeholder = (
-    (field.type === "contact" ? "" : field.default_value?.trim()) ||
+    (field.type === "contact" ? "" : field.default_value?.trim() || dateDefault) ||
     placeholderHint ||
     PLACEHOLDERS[field.type]
   ).trim();

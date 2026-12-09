@@ -98,6 +98,22 @@ const DEFAULT_VALUE_TYPES: ApprovalFieldType[] = [
   "phone",
 ];
 
+type DateDefaultMode = "none" | "today" | "custom";
+
+// 历史配置只存 default_value，未写 default_type 时按已选日期回显。
+function dateDefaultMode(field: ApprovalFormField): DateDefaultMode {
+  const stored = String(field.settings?.default_type || "");
+  if (stored === "today") return "today";
+  if (stored === "custom") return "custom";
+  return field.default_value ? "custom" : "none";
+}
+
+const DATE_DEFAULT_OPTIONS: { value: DateDefaultMode; label: string }[] = [
+  { value: "none", label: "不设置" },
+  { value: "today", label: "当天" },
+  { value: "custom", label: "指定日期" },
+];
+
 function normalizeApprovalSettings(
   settings?: Partial<ApprovalSettings> | null,
 ): ApprovalSettings {
@@ -1257,17 +1273,34 @@ export function ApprovalCatalogPage() {
               style={{ width: "100%" }}
             />
           ) : field.type === "date" ? (
-            <DatePicker
-              value={
-                field.default_value ? dayjs(field.default_value) : null
-              }
-              onChange={(date) =>
-                updateField(index, {
-                  default_value: date ? date.format("YYYY-MM-DD") : "",
-                })
-              }
-              style={{ width: "100%" }}
-            />
+            <>
+              <Select
+                value={dateDefaultMode(field)}
+                onChange={(value) =>
+                  updateField(index, {
+                    default_value: "",
+                    settings: {
+                      ...(field.settings || {}),
+                      default_type: value || "none",
+                    },
+                  })
+                }
+                options={DATE_DEFAULT_OPTIONS}
+              />
+              {dateDefaultMode(field) === "custom" && (
+                <DatePicker
+                  value={
+                    field.default_value ? dayjs(field.default_value) : null
+                  }
+                  onChange={(date) =>
+                    updateField(index, {
+                      default_value: date ? date.format("YYYY-MM-DD") : "",
+                    })
+                  }
+                  style={{ width: "100%" }}
+                />
+              )}
+            </>
           ) : field.type === "date_range" ? (
             <DatePicker.RangePicker
               value={

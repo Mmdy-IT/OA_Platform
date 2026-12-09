@@ -1,3 +1,4 @@
+import dayjs from "dayjs";
 import type { ApprovalFormField } from "./types";
 
 export interface UploadedApprovalFile {
@@ -19,6 +20,9 @@ export function defaultValueForField(
   currentUserName: string,
 ): ApprovalFormValue {
   const settings = field.settings || {};
+  if (field.type === "date" && settings.default_type === "today") {
+    return dayjs().format("YYYY-MM-DD");
+  }
   if (
     settings.default_type === "specified" &&
     Array.isArray(settings.default_user_ids) &&
