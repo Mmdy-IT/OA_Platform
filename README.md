@@ -168,6 +168,14 @@ public_base_url = http://your-oa-host:9650
 auto_provision = true
 ```
 
+机器人通知可以使用与登录应用不同的飞书应用；将机器人应用的凭证放在 `[feishu_bot]` 段即可，未配置时回退到 `[feishu]`：
+
+```ini
+[feishu_bot]
+app_id = your-feishu-bot-app-id
+app_secret = your-feishu-bot-app-secret
+```
+
 登录页已改为飞书专用入口，不再提供账号密码登录。生产环境保持：
 
 ```ini
@@ -202,6 +210,8 @@ password_login = false
 - 合同提交审核后，通知 `oa_users` 中所有 `role = legal` 且已绑定 `union_id` 的人员，卡片按钮为「去审批」。
 - 法务驳回后，通知合同发起人，展示驳回原因，卡片按钮为「去修改」。
 - 法务审核通过后，通知合同发起人，卡片按钮为「去下载」。
+- 通用审批提交后，通知当前节点审批人，卡片按钮为「去处理」；流转到下一节点时继续通知新的审批人。
+- 通用审批通过或驳回后，通知审批发起人，展示审批结果和驳回原因，卡片按钮为「查看详情」。
 
 飞书开放平台需要额外完成：
 

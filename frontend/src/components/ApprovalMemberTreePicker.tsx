@@ -18,6 +18,7 @@ interface ApprovalMemberTreePickerProps {
   loading?: boolean;
   maxCount?: number;
   placeholder?: string;
+  selectedLabels?: string[];
 }
 
 function departmentNodesToTree(
@@ -80,6 +81,7 @@ export function ApprovalMemberTreePicker({
   loading = false,
   maxCount,
   placeholder = "请选择成员",
+  selectedLabels = [],
 }: ApprovalMemberTreePickerProps) {
   const [open, setOpen] = useState(false);
   const [keyword, setKeyword] = useState("");
@@ -113,7 +115,10 @@ export function ApprovalMemberTreePicker({
       >
         <span>
           <TeamOutlined />
-          {value.length ? `已选 ${value.length} 名成员` : placeholder}
+          {value.length || selectedLabels.some(Boolean)
+            ? selectedLabels.filter(Boolean).join("、") ||
+              `已选 ${value.length} 名成员`
+            : placeholder}
         </span>
         {open ? <DownOutlined /> : <RightOutlined />}
       </button>

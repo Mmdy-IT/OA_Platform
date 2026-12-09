@@ -382,6 +382,176 @@ def create_request(
     return get_request(request_id)
 
 
+def save_draft(
+    catalog_id: int,
+    form_values: dict[str, Any],
+    user: dict,
+) -> dict:
+    with db_cursor(commit=True) as conn:
+        catalog = _catalog_row(conn, catalog_id)
+        if not catalog or catalog["status"] != "active":
+            raise GenericApprovalError("审批不存在或已停用")
+        flow, version = _flow_version(conn, catalog_id)
+        definition = (
+            _json(version["definition_json"], {"nodes": []})
+            if version
+            else {"nodes": []}
+        )
+        now = utcnow()
+        cursor = conn.execute(
+            """
+            INSERT INTO approval_requests(
+                request_no, catalog_id, approval_name, category,
+                form_schema_json, form_values_json, status,
+                flow_id, flow_version_id, current_node_key,
+                condition_trace_json, definition_snapshot_json,
+                creator_id, creator_name, creator_department,
+                submitted_at, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, '', ?, ?, ?, ?, ?, '', ?, ?)
+            """,
+            (
+                _request_no(conn),
+                catalog_id,
+                str(catalog["name"]),
+                str(catalog["category"]),
+                str(catalog["form_schema_json"] or "[]"),
+                json.dumps(form_values or {}, ensure_ascii=False),
+                int(flow["id"]) if flow else None,
+                int(version["id"]) if version else None,
+                json.dumps(
+                    {"nodes": [], "active_node_keys": []},
+                    ensure_ascii=False,
+                ),
+                json.dumps(definition, ensure_ascii=False),
+                int(user["id"]),
+                str(user.get("display_name") or ""),
+                str(user.get("department") or ""),
+                now,
+                now,
+            ),
+        )
+        request_id = int(cursor.lastrowid)
+    return get_request(request_id)
+
+
+def update_draft(
+    request_id: int,
+    form_values: dict[str, Any],
+    user: dict,
+) -> dict:
+    with db_cursor(commit=True) as conn:
+        row = _request_row(conn, request_id)
+        if not row:
+            raise GenericApprovalError("审批不存在")
+        if int(row["creator_id"]) != int(user["id"]):
+            raise GenericApprovalError("仅发起人可以编辑该审批草稿")
+        if str(row["status"]) != "draft":
+            raise GenericApprovalError("该审批已提交，不能再保存为草稿")
+        conn.execute(
+            """
+            UPDATE approval_requests
+               SET form_values_json = ?, updated_at = ?
+             WHERE id = ?
+            """,
+            (
+                json.dumps(form_values or {}, ensure_ascii=False),
+                utcnow(),
+                request_id,
+            ),
+        )
+    return get_request(request_id)
+
+
+def submit_draft(
+    request_id: int,
+    form_values: dict[str, Any],
+    approver_selections: dict[str, list[int]] | None,
+    user: dict,
+) -> dict:
+    with db_cursor(commit=True) as conn:
+        row = _request_row(conn, request_id)
+        if not row:
+            raise GenericApprovalError("审批不存在")
+        if int(row["creator_id"]) != int(user["id"]):
+            raise GenericApprovalError("仅发起人可以提交该审批草稿")
+        if str(row["status"]) != "draft":
+            raise GenericApprovalError("该审批已提交，请勿重复操作")
+        catalog_id = int(row["catalog_id"])
+        catalog = _catalog_row(conn, catalog_id)
+        if not catalog or catalog["status"] != "active":
+            raise GenericApprovalError("审批不存在或已停用")
+        values = form_values or {}
+        definition, active_nodes, cc_nodes = _active_nodes(
+            conn, catalog, user, values
+        )
+        form_schema = _json(catalog["form_schema_json"], [])
+        missing = _required_missing(form_schema, values)
+        if missing:
+            raise GenericApprovalError(
+                f"请补充必填内容：{'、'.join(missing)}"
+            )
+        requirements = approver_requirements(catalog_id, values, user)
+        validated = _validate_selections(requirements, approver_selections)
+        for node in active_nodes:
+            if str(node.get("approver_type") or "") == "submitter_select":
+                node["selected_user_ids"] = validated.get(
+                    str(node.get("key")), []
+                )
+        if not active_nodes:
+            raise GenericApprovalError("审批流程没有可执行节点")
+        subject = _subject(catalog, user, values, str(row["request_no"]))
+        first = None
+        for node in active_nodes:
+            if approval_flows._resolve_approvers(conn, node, subject):
+                first = node
+                break
+        if first is None:
+            raise GenericApprovalError("审批流程没有可用审批人")
+        flow, version = _flow_version(conn, catalog_id)
+        now = utcnow()
+        conn.execute(
+            """
+            UPDATE approval_requests
+               SET form_schema_json = ?, form_values_json = ?,
+                   status = 'pending', flow_id = ?, flow_version_id = ?,
+                   current_node_key = ?, condition_trace_json = ?,
+                   definition_snapshot_json = ?, submitted_at = ?,
+                   finished_at = NULL, updated_at = ?
+             WHERE id = ?
+            """,
+            (
+                json.dumps(form_schema, ensure_ascii=False),
+                json.dumps(values, ensure_ascii=False),
+                int(flow["id"]) if flow else None,
+                int(version["id"]) if version else None,
+                str(first["key"]),
+                json.dumps(
+                    {
+                        "nodes": [],
+                        "active_node_keys": [
+                            node.get("key") for node in active_nodes
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                json.dumps(definition, ensure_ascii=False),
+                now,
+                now,
+                request_id,
+            ),
+        )
+        subject["id"] = request_id
+        duplicate_policy = str(
+            definition.get("duplicate_approver_policy") or "skip"
+        )
+        _create_tasks(
+            conn, request_id, subject, first, duplicate_policy
+        )
+        for node in cc_nodes:
+            _create_cc(conn, request_id, subject, node)
+    return get_request(request_id)
+
+
 def _request_row(conn, request_id: int):
     return conn.execute(
         "SELECT * FROM approval_requests WHERE id = ?",
@@ -735,7 +905,11 @@ def center_requests(user: dict) -> dict:
             params=[uid],
         )
         other = (
-            _query_requests(conn, where="", params=[])
+            _query_requests(
+                conn,
+                where="WHERE status <> 'draft'",
+                params=[],
+            )
             if has_role(user, "admin")
             else []
         )
@@ -762,6 +936,9 @@ def list_requests(
         params.append(int(user["id"]))
     elif not has_role(user, "admin"):
         raise GenericApprovalError("仅管理员可查看全部审批")
+    else:
+        where.append("(status <> 'draft' OR creator_id = ?)")
+        params.append(int(user["id"]))
     if status:
         where.append("status = ?")
         params.append(status)
@@ -784,6 +961,11 @@ def delete_request(request_id: int, user: dict) -> None:
         row = _request_row(conn, request_id)
         if not row:
             raise GenericApprovalError("审批不存在")
+        if (
+            str(row["status"]) == "draft"
+            and int(row["creator_id"]) != int(user["id"])
+        ):
+            raise GenericApprovalError("无权删除他人的审批草稿")
         if int(row["creator_id"]) != int(user["id"]) and not has_role(
             user, "admin"
         ):

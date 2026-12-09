@@ -2,6 +2,7 @@ import {
   ArrowLeftOutlined,
   CloudUploadOutlined,
   DeleteOutlined,
+  SaveOutlined,
   SendOutlined,
 } from "@ant-design/icons";
 import {
@@ -41,6 +42,7 @@ export function MobileGenericApprovalCreatePage() {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const catalogId = Number(searchParams.get("catalog"));
+  const draftId = Number(searchParams.get("draft")) || null;
   const [definition, setDefinition] =
     useState<GenericApprovalDefinition | null>(null);
   const [departments, setDepartments] = useState<ApprovalDepartmentNode[]>([]);
@@ -48,6 +50,8 @@ export function MobileGenericApprovalCreatePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [editingDraftId, setEditingDraftId] = useState<number | null>(null);
   const [requirements, setRequirements] = useState<
     ContractApproverRequirement[]
   >([]);
@@ -55,20 +59,31 @@ export function MobileGenericApprovalCreatePage() {
   const [approverModalOpen, setApproverModalOpen] = useState(false);
 
   useEffect(() => {
-    if (!catalogId) {
+    if (!catalogId && !draftId) {
       setLoading(false);
       setError("请先从发起审批选择审批类型");
       return;
     }
     let active = true;
-    Promise.all([
-      api.genericApprovalDefinition(catalogId),
-      api.orgDepartments(),
-    ])
-      .then(([definitionResult, departmentResult]) => {
+    const load = async () => {
+      const draft = draftId
+        ? await api.genericApproval(draftId)
+        : null;
+      if (draft && draft.status !== "draft") {
+        throw new ApiError("该审批已提交，不能继续编辑草稿", 409);
+      }
+      const definitionResult = await api.genericApprovalDefinition(
+        catalogId || draft?.catalog_id || 0,
+      );
+      const departmentResult = await api.orgDepartments();
+      return { draft, definitionResult, departmentResult };
+    };
+    load()
+      .then(({ draft, definitionResult, departmentResult }) => {
         if (!active) return;
         setDefinition(definitionResult);
         setDepartments(departmentResult.items);
+        setEditingDraftId(draft?.id ?? null);
         const initial: Record<string, ApprovalFormValue> = {};
         const memberNames = new Map<number, string>();
         const walk = (nodes: ApprovalDepartmentNode[]) => {
@@ -85,6 +100,12 @@ export function MobileGenericApprovalCreatePage() {
             field,
             user?.display_name || "",
           );
+          if (draft && field.key in draft.form_values) {
+            initial[field.key] = draft.form_values[
+              field.key
+            ] as ApprovalFormValue;
+            continue;
+          }
           const settings = field.settings || {};
           if (
             settings.default_type === "specified" &&
@@ -113,7 +134,7 @@ export function MobileGenericApprovalCreatePage() {
     return () => {
       active = false;
     };
-  }, [catalogId, user?.display_name]);
+  }, [catalogId, draftId, user?.display_name]);
 
   const memberById = useMemo(() => {
     const result = new Map<number, string>();
@@ -165,11 +186,16 @@ export function MobileGenericApprovalCreatePage() {
     if (!definition) return;
     setSubmitting(true);
     try {
-      const created = await api.createGenericApproval({
-        catalog_id: definition.id,
-        form_values: values,
-        approver_selections: approverSelections,
-      });
+      const created = editingDraftId
+        ? await api.submitGenericApprovalDraft(editingDraftId, {
+            form_values: values,
+            approver_selections: approverSelections,
+          })
+        : await api.createGenericApproval({
+            catalog_id: definition.id,
+            form_values: values,
+            approver_selections: approverSelections,
+          });
       message.success("审批已提交");
       navigate(`/approval-requests/${created.id}`, { replace: true });
     } catch (caught) {
@@ -178,6 +204,32 @@ export function MobileGenericApprovalCreatePage() {
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const saveDraft = async () => {
+    if (!definition) return;
+    setSavingDraft(true);
+    try {
+      const draft = editingDraftId
+        ? await api.updateGenericApprovalDraft(editingDraftId, {
+            form_values: values,
+          })
+        : await api.createGenericApproval({
+            catalog_id: definition.id,
+            form_values: values,
+            approver_selections: {},
+            status: "draft",
+          });
+      setEditingDraftId(draft.id);
+      message.success("审批草稿已保存");
+      navigate(`/approval-requests/${draft.id}`, { replace: true });
+    } catch (caught) {
+      message.error(
+        caught instanceof ApiError ? caught.message : "草稿保存失败",
+      );
+    } finally {
+      setSavingDraft(false);
     }
   };
 
@@ -309,6 +361,15 @@ export function MobileGenericApprovalCreatePage() {
           value={selectedId ? [selectedId] : []}
           departments={departments}
           maxCount={1}
+          selectedLabels={
+            value
+              ? [
+                  selectedId
+                    ? memberById.get(selectedId) || String(value)
+                    : String(value),
+                ]
+              : []
+          }
           placeholder="请选择联系人"
           onChange={(ids) =>
             updateValue(field.key, ids[0] ? memberById.get(ids[0]) || "" : "")
@@ -434,6 +495,14 @@ export function MobileGenericApprovalCreatePage() {
           description="请先在审批管理中完成并发布审批流程。"
         />
       )}
+      {editingDraftId && (
+        <Alert
+          type="info"
+          showIcon
+          message="正在编辑审批草稿"
+          description="保存草稿不会提交审批；完善表单后可点击“提交审批”。"
+        />
+      )}
 
       <section className="mobile-detail-card mobile-generic-form-card">
         <div className="mobile-card-title">
@@ -466,7 +535,7 @@ export function MobileGenericApprovalCreatePage() {
             <div className="mobile-empty-note">该审批暂未配置表单字段</div>
           )}
         </div>
-        <div className="mobile-generic-actions">
+        <div className="mobile-generic-actions is-three">
           <button
             type="button"
             className="ghost"
@@ -476,8 +545,16 @@ export function MobileGenericApprovalCreatePage() {
           </button>
           <button
             type="button"
+            className="ghost"
+            disabled={savingDraft || submitting}
+            onClick={() => void saveDraft()}
+          >
+            <SaveOutlined /> 保存草稿
+          </button>
+          <button
+            type="button"
             className="primary"
-            disabled={!definition.flow_ready || submitting}
+            disabled={!definition.flow_ready || submitting || savingDraft}
             onClick={() => void submit()}
           >
             <SendOutlined /> 提交审批

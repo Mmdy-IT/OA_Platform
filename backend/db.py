@@ -281,7 +281,7 @@ CREATE TABLE IF NOT EXISTS approval_requests (
     form_schema_json TEXT NOT NULL DEFAULT '[]',
     form_values_json TEXT NOT NULL DEFAULT '{}',
     status TEXT NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending', 'approved', 'rejected', 'canceled')),
+        CHECK (status IN ('draft', 'pending', 'approved', 'rejected', 'canceled')),
     flow_id INTEGER,
     flow_version_id INTEGER,
     current_node_key TEXT NOT NULL DEFAULT '',

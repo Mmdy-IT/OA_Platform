@@ -2,6 +2,7 @@ import {
   ArrowLeftOutlined,
   CloudUploadOutlined,
   DeleteOutlined,
+  SaveOutlined,
   SendOutlined,
 } from "@ant-design/icons";
 import {
@@ -30,7 +31,6 @@ import {
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { ApprovalMemberTreePicker } from "../components/ApprovalMemberTreePicker";
-import { ApprovalPhonePreview } from "../components/ApprovalPhonePreview";
 import { PageHeader } from "../components/PageHeader";
 import type {
   ApprovalDepartmentNode,
@@ -44,6 +44,7 @@ export function GenericApprovalCreatePage() {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const catalogId = Number(searchParams.get("catalog"));
+  const draftId = Number(searchParams.get("draft")) || null;
   const [definition, setDefinition] =
     useState<GenericApprovalDefinition | null>(null);
   const [departments, setDepartments] = useState<ApprovalDepartmentNode[]>([]);
@@ -51,6 +52,8 @@ export function GenericApprovalCreatePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [editingDraftId, setEditingDraftId] = useState<number | null>(null);
   const [requirements, setRequirements] = useState<
     ContractApproverRequirement[]
   >([]);
@@ -58,20 +61,31 @@ export function GenericApprovalCreatePage() {
   const [approverModalOpen, setApproverModalOpen] = useState(false);
 
   useEffect(() => {
-    if (!catalogId) {
+    if (!catalogId && !draftId) {
       setLoading(false);
       setError("请先从发起审批选择审批类型");
       return;
     }
     let active = true;
-    Promise.all([
-      api.genericApprovalDefinition(catalogId),
-      api.orgDepartments(),
-    ])
-      .then(([definitionResult, departmentResult]) => {
+    const load = async () => {
+      const draft = draftId
+        ? await api.genericApproval(draftId)
+        : null;
+      if (draft && draft.status !== "draft") {
+        throw new ApiError("该审批已提交，不能继续编辑草稿", 409);
+      }
+      const definitionResult = await api.genericApprovalDefinition(
+        catalogId || draft?.catalog_id || 0,
+      );
+      const departmentResult = await api.orgDepartments();
+      return { draft, definitionResult, departmentResult };
+    };
+    load()
+      .then(({ draft, definitionResult, departmentResult }) => {
         if (!active) return;
         setDefinition(definitionResult);
         setDepartments(departmentResult.items);
+        setEditingDraftId(draft?.id ?? null);
         const initial: Record<string, ApprovalFormValue> = {};
         const memberNames = new Map<number, string>();
         const walk = (nodes: ApprovalDepartmentNode[]) => {
@@ -88,6 +102,12 @@ export function GenericApprovalCreatePage() {
             field,
             user?.display_name || "",
           );
+          if (draft && field.key in draft.form_values) {
+            initial[field.key] = draft.form_values[
+              field.key
+            ] as ApprovalFormValue;
+            continue;
+          }
           const settings = field.settings || {};
           if (
             settings.default_type === "specified" &&
@@ -116,7 +136,7 @@ export function GenericApprovalCreatePage() {
     return () => {
       active = false;
     };
-  }, [catalogId, user?.display_name]);
+  }, [catalogId, draftId, user?.display_name]);
 
   const memberById = useMemo(() => {
     const result = new Map<number, string>();
@@ -194,11 +214,16 @@ export function GenericApprovalCreatePage() {
     if (!definition) return;
     setSubmitting(true);
     try {
-      const created = await api.createGenericApproval({
-        catalog_id: definition.id,
-        form_values: values,
-        approver_selections: approverSelections,
-      });
+      const created = editingDraftId
+        ? await api.submitGenericApprovalDraft(editingDraftId, {
+            form_values: values,
+            approver_selections: approverSelections,
+          })
+        : await api.createGenericApproval({
+            catalog_id: definition.id,
+            form_values: values,
+            approver_selections: approverSelections,
+          });
       message.success("审批已提交");
       navigate(`/approval-requests/${created.id}`);
     } catch (caught) {
@@ -207,6 +232,32 @@ export function GenericApprovalCreatePage() {
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const saveDraft = async () => {
+    if (!definition) return;
+    setSavingDraft(true);
+    try {
+      const draft = editingDraftId
+        ? await api.updateGenericApprovalDraft(editingDraftId, {
+            form_values: values,
+          })
+        : await api.createGenericApproval({
+            catalog_id: definition.id,
+            form_values: values,
+            approver_selections: {},
+            status: "draft",
+          });
+      setEditingDraftId(draft.id);
+      message.success("审批草稿已保存");
+      navigate(`/approval-requests/${draft.id}`);
+    } catch (caught) {
+      message.error(
+        caught instanceof ApiError ? caught.message : "草稿保存失败",
+      );
+    } finally {
+      setSavingDraft(false);
     }
   };
 
@@ -312,6 +363,15 @@ export function GenericApprovalCreatePage() {
           value={selectedId ? [selectedId] : []}
           departments={departments}
           maxCount={1}
+          selectedLabels={
+            value
+              ? [
+                  selectedId
+                    ? memberById.get(selectedId) || String(value)
+                    : String(value),
+                ]
+              : []
+          }
           placeholder="请选择联系人"
           onChange={(ids) =>
             updateValue(field.key, ids[0] ? memberById.get(ids[0]) || "" : "")
@@ -437,6 +497,14 @@ export function GenericApprovalCreatePage() {
           description="请先在审批管理中完成并发布审批流程。"
         />
       )}
+      {editingDraftId && (
+        <Alert
+          type="info"
+          showIcon
+          message="正在编辑审批草稿"
+          description="保存草稿不会提交审批；完善表单后可点击“提交审批”。"
+        />
+      )}
       <div className="generic-approval-layout">
         <section className="panel generic-approval-form">
           <div className="panel-head">
@@ -474,26 +542,24 @@ export function GenericApprovalCreatePage() {
               取消
             </Button>
             <Button
+              icon={<SaveOutlined />}
+              loading={savingDraft}
+              disabled={submitting}
+              onClick={() => void saveDraft()}
+            >
+              保存草稿
+            </Button>
+            <Button
               type="primary"
               icon={<SendOutlined />}
               loading={submitting}
-              disabled={!definition.flow_ready}
+              disabled={!definition.flow_ready || savingDraft}
               onClick={() => void submit()}
             >
               提交审批
             </Button>
           </div>
         </section>
-        <aside className="generic-approval-preview">
-          <div className="approval-preview-phone-wrap">
-            <ApprovalPhonePreview
-              name={definition.name}
-              description={definition.description}
-              category={definition.category}
-              fields={definition.form_schema}
-            />
-          </div>
-        </aside>
       </div>
 
       <Modal

@@ -156,6 +156,7 @@ export function ApprovalDataPage() {
                 item.source === "generic"
                   ? `/approval-requests/${item.id}`
                   : `/contracts/${item.id}`,
+                { state: { from: "data" } },
               )
             }
           >

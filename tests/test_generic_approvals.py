@@ -16,6 +16,14 @@ def create_catalog(client) -> dict:
                     "required": True,
                     "placeholder": "",
                     "options": [],
+                },
+                {
+                    "key": "files",
+                    "label": "附件",
+                    "type": "attachment",
+                    "required": False,
+                    "placeholder": "",
+                    "options": [],
                 }
             ],
             "settings": {
@@ -133,3 +141,100 @@ def test_copying_approval_does_not_copy_its_flow(client, login_as):
         f"/api/approval-flows/by-catalog/{catalog['id']}"
     )
     assert source_flow.status_code == 200, source_flow.text
+
+
+def test_generic_approval_draft_can_be_saved_updated_and_submitted(
+    client, login_as
+):
+    login_as(client, "admin", "Admin@123")
+    catalog = create_catalog(client)
+    create_flow(client, catalog["id"])
+
+    login_as(client, "business", "Business@123")
+    saved = client.post(
+        "/api/approval-requests",
+        json={
+            "catalog_id": catalog["id"],
+            "form_values": {},
+            "approver_selections": {},
+            "status": "draft",
+        },
+    )
+    assert saved.status_code == 201, saved.text
+    draft = saved.json()
+    assert draft["status"] == "draft"
+    assert draft["tasks"] == []
+    assert draft["submitted_at"] == ""
+
+    updated = client.put(
+        f"/api/approval-requests/{draft['id']}",
+        json={"form_values": {"factory": "草稿工厂"}},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["form_values"]["factory"] == "草稿工厂"
+
+    login_as(client, "admin", "Admin@123")
+    assert client.get(f"/api/approval-requests/{draft['id']}").status_code == 403
+    admin_list = client.get(
+        "/api/approval-requests", params={"scope": "all"}
+    )
+    assert admin_list.status_code == 200, admin_list.text
+    assert all(item["id"] != draft["id"] for item in admin_list.json()["items"])
+
+    login_as(client, "business", "Business@123")
+    center = client.get("/api/approval-requests/center")
+    assert any(item["id"] == draft["id"] for item in center.json()["mine"])
+
+    submitted = client.post(
+        f"/api/approval-requests/{draft['id']}/submit",
+        json={
+            "form_values": {"factory": "草稿工厂"},
+            "approver_selections": {},
+        },
+    )
+    assert submitted.status_code == 200, submitted.text
+    pending = submitted.json()
+    assert pending["status"] == "pending"
+    assert pending["current_node_key"] == "legal"
+    assert pending["tasks"][0]["approver_name"] == "林静 · 法务专员"
+
+
+def test_generic_approval_attachment_can_be_previewed_by_creator_only(
+    client, login_as
+):
+    login_as(client, "admin", "Admin@123")
+    catalog = create_catalog(client)
+    create_flow(client, catalog["id"])
+
+    login_as(client, "business", "Business@123")
+    uploaded = client.post(
+        "/api/approval-requests/upload",
+        files={"files": ("proof.png", b"\x89PNG\r\nsample", "image/png")},
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    file_meta = uploaded.json()["items"][0]
+    draft = client.post(
+        "/api/approval-requests",
+        json={
+            "catalog_id": catalog["id"],
+            "form_values": {"factory": "附件工厂", "files": [file_meta]},
+            "approver_selections": {},
+            "status": "draft",
+        },
+    )
+    assert draft.status_code == 201, draft.text
+    draft_id = draft.json()["id"]
+
+    preview = client.get(
+        f"/api/approval-requests/{draft_id}/files/{file_meta['stored_name']}"
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.headers["content-type"].startswith("image/png")
+    assert "inline" in preview.headers["content-disposition"]
+    assert preview.content.startswith(b"\x89PNG")
+
+    login_as(client, "admin", "Admin@123")
+    denied = client.get(
+        f"/api/approval-requests/{draft_id}/files/{file_meta['stored_name']}"
+    )
+    assert denied.status_code == 403

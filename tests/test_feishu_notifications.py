@@ -193,3 +193,152 @@ def test_bundle_approval_waits_for_all_members_before_download(
         reviewer_name="林静",
     )
     assert action_button(fake.calls[0]["card"])["text"]["content"] == "去下载"
+
+
+def create_generic_approval_catalog(client) -> dict:
+    response = client.post(
+        "/api/approval-catalog",
+        json={
+            "name": "飞书通知通用审批",
+            "category": "采购与供应链",
+            "description": "",
+            "form_schema": [
+                {
+                    "key": "factory",
+                    "label": "工厂名称",
+                    "type": "text",
+                    "required": True,
+                    "placeholder": "",
+                    "options": [],
+                }
+            ],
+            "settings": {
+                "allow_withdraw": True,
+                "allow_edit": True,
+                "notify_approver": True,
+                "submitter_scope": "all",
+                "submitter_departments": [],
+                "submitter_user_ids": [],
+            },
+            "status": "active",
+            "sort_order": 1,
+        },
+    )
+    assert response.status_code == 201, response.text
+    catalog = response.json()
+    flow = client.post(
+        "/api/approval-flows",
+        json={
+            "name": "飞书通知通用审批流程",
+            "code": "GENERIC_NOTIFY_TEST",
+            "description": "",
+            "catalog_id": catalog["id"],
+            "applicable_template_ids": [],
+            "definition": {
+                "nodes": [
+                    {
+                        "key": "legal",
+                        "name": "法务审批",
+                        "type": "approval",
+                        "approver_type": "role",
+                        "roles": ["legal"],
+                        "mode": "any",
+                    }
+                ]
+            },
+        },
+    )
+    assert flow.status_code == 201, flow.text
+    assert (
+        client.post(f"/api/approval-flows/{flow.json()['id']}/publish").status_code
+        == 200
+    )
+    return catalog
+
+
+def test_generic_approval_notifies_next_approver(
+    client, login_as, monkeypatch
+):
+    login_as(client, "admin", "Admin@123")
+    catalog = create_generic_approval_catalog(client)
+    login_as(client, "business", "Business@123")
+    created = client.post(
+        "/api/approval-requests",
+        json={
+            "catalog_id": catalog["id"],
+            "form_values": {"factory": "测试工厂"},
+            "approver_selections": {},
+        },
+    )
+    assert created.status_code == 201, created.text
+    request = created.json()
+
+    fake = FakeFeishuClient()
+    monkeypatch.setattr(feishu_notify, "get_feishu_client", lambda: fake)
+    monkeypatch.setattr(
+        feishu_notify,
+        "get_feishu_settings",
+        lambda: {"public_base_url": "http://oa.example.com"},
+    )
+    monkeypatch.setattr(
+        user_permissions,
+        "feishu_union_id_for_oa_user",
+        lambda user_id: "on_legal",
+    )
+
+    feishu_notify.notify_generic_approval_pending(request["id"])
+
+    assert len(fake.calls) == 1
+    assert fake.calls[0]["receive_id"] == "on_legal"
+    button = action_button(fake.calls[0]["card"])
+    assert button["text"]["content"] == "去处理"
+    assert button["url"] == (
+        f"http://oa.example.com/approval-requests/{request['id']}"
+    )
+
+
+def test_generic_approval_result_notifies_creator(
+    client, login_as, monkeypatch
+):
+    login_as(client, "admin", "Admin@123")
+    catalog = create_generic_approval_catalog(client)
+    login_as(client, "business", "Business@123")
+    created = client.post(
+        "/api/approval-requests",
+        json={
+            "catalog_id": catalog["id"],
+            "form_values": {"factory": "测试工厂"},
+            "approver_selections": {},
+        },
+    )
+    assert created.status_code == 201, created.text
+    request = created.json()
+
+    fake = FakeFeishuClient()
+    monkeypatch.setattr(feishu_notify, "get_feishu_client", lambda: fake)
+    monkeypatch.setattr(
+        feishu_notify,
+        "get_feishu_settings",
+        lambda: {"public_base_url": "http://oa.example.com"},
+    )
+    monkeypatch.setattr(
+        user_permissions,
+        "feishu_union_id_for_oa_user",
+        lambda user_id: "on_creator",
+    )
+
+    feishu_notify.notify_generic_approval_result(
+        request["id"],
+        decision="reject",
+        comment="资料不完整",
+        reviewer_name="林静",
+    )
+
+    assert fake.calls[0]["receive_id"] == "on_creator"
+    card = fake.calls[0]["card"]
+    assert "资料不完整" in str(card)
+    button = action_button(card)
+    assert button["text"]["content"] == "查看详情"
+    assert button["url"] == (
+        f"http://oa.example.com/approval-requests/{request['id']}"
+    )

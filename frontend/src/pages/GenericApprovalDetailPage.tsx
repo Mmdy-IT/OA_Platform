@@ -3,7 +3,7 @@ import {
   CheckCircleOutlined,
   CloseCircleOutlined,
   ClockCircleOutlined,
-  DownloadOutlined,
+  EditOutlined,
 } from "@ant-design/icons";
 import {
   Alert,
@@ -17,15 +17,20 @@ import {
   message,
 } from "antd";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { displayApprovalValue } from "../approvalFormUtils";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import {
+  displayApprovalValue,
+  type UploadedApprovalFile,
+} from "../approvalFormUtils";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
+import { ApprovalAttachmentView } from "../components/ApprovalAttachmentView";
 import { PageHeader } from "../components/PageHeader";
 import type { GenericApprovalRequest } from "../types";
 import { formatDateTime } from "../utils";
 
 const STATUS_LABEL = {
+  draft: "草稿",
   pending: "审批中",
   approved: "已通过",
   rejected: "已驳回",
@@ -35,6 +40,7 @@ const STATUS_LABEL = {
 export function GenericApprovalDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
   const [request, setRequest] = useState<GenericApprovalRequest | null>(null);
   const [loading, setLoading] = useState(true);
@@ -42,6 +48,12 @@ export function GenericApprovalDetailPage() {
   const [decision, setDecision] = useState<"approve" | "reject" | null>(null);
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const backPath =
+    (location.state as { from?: string } | null)?.from === "data"
+      ? "/approvals/data"
+      : "/approvals/center";
+  const backLabel =
+    backPath === "/approvals/data" ? "返回数据管理" : "返回审批中心";
 
   const load = async () => {
     setLoading(true);
@@ -116,13 +128,22 @@ export function GenericApprovalDetailPage() {
         title="无法打开审批"
         subTitle={error}
         extra={
-          <Button onClick={() => navigate("/approvals/center")}>
-            返回审批中心
-          </Button>
+          <Button onClick={() => navigate(backPath)}>{backLabel}</Button>
         }
       />
     );
   }
+
+  const isDraft = request.status === "draft";
+  const attachmentFiles = (value: unknown): UploadedApprovalFile[] =>
+    Array.isArray(value)
+      ? (value.filter(
+          (item) =>
+            item &&
+            typeof item === "object" &&
+            "stored_name" in (item as Record<string, unknown>),
+        ) as UploadedApprovalFile[])
+      : [];
 
   return (
     <div className="page-stack">
@@ -131,12 +152,27 @@ export function GenericApprovalDetailPage() {
         title={request.approval_name}
         description={`${request.category} · ${request.creator_name} · ${request.creator_department || "未设置部门"}`}
         actions={
-          <Button
-            icon={<ArrowLeftOutlined />}
-            onClick={() => navigate("/approvals/center")}
-          >
-            返回审批中心
-          </Button>
+          <>
+            {isDraft && (
+              <Button
+                type="primary"
+                icon={<EditOutlined />}
+                onClick={() =>
+                  navigate(
+                    `/approvals/new?catalog=${request.catalog_id}&draft=${request.id}`,
+                  )
+                }
+              >
+                编辑草稿
+              </Button>
+            )}
+            <Button
+              icon={<ArrowLeftOutlined />}
+              onClick={() => navigate(backPath)}
+            >
+              {backLabel}
+            </Button>
+          </>
         }
       />
       <div className="generic-approval-detail">
@@ -152,7 +188,9 @@ export function GenericApprovalDetailPage() {
                   ? "success"
                   : request.status === "rejected"
                     ? "error"
-                    : "processing"
+                    : request.status === "pending"
+                      ? "processing"
+                      : "default"
               }
               bordered={false}
             >
@@ -163,12 +201,19 @@ export function GenericApprovalDetailPage() {
             {request.form_schema.map((field) => (
               <div key={field.key}>
                 <span>{field.label || field.key}</span>
-                <strong>
-                  {displayApprovalValue(
-                    field,
-                    request.form_values[field.key],
-                  )}
-                </strong>
+                {field.type === "attachment" || field.type === "image" ? (
+                  <ApprovalAttachmentView
+                    requestId={request.id}
+                    files={attachmentFiles(request.form_values[field.key])}
+                  />
+                ) : (
+                  <strong>
+                    {displayApprovalValue(
+                      field,
+                      request.form_values[field.key],
+                    )}
+                  </strong>
+                )}
               </div>
             ))}
           </div>
@@ -205,77 +250,88 @@ export function GenericApprovalDetailPage() {
               <h3>审批进度</h3>
             </div>
           </div>
-          <div className="generic-approval-summary">
-            <span>当前处理人</span>
-            <strong>{request.current_handler || "—"}</strong>
-            <span>提交时间</span>
-            <strong>{formatDateTime(request.submitted_at)}</strong>
-            <span>完成时间</span>
-            <strong>
-              {request.finished_at
-                ? formatDateTime(request.finished_at)
-                : "—"}
-            </strong>
-          </div>
-          <Timeline
-            className="generic-approval-timeline"
-            items={[
-              {
-                color: "green",
-                dot: <CheckCircleOutlined />,
-                children: (
-                  <div>
-                    <strong>发起审批</strong>
-                    <span>
-                      {request.creator_name} ·{" "}
-                      {formatDateTime(request.submitted_at)}
-                    </span>
-                  </div>
-                ),
-              },
-              ...request.tasks.map((task) => ({
-                color:
-                  task.status === "approved"
-                    ? "green"
-                    : task.status === "rejected"
-                      ? "red"
-                      : task.status === "pending"
-                        ? "blue"
-                        : "gray",
-                dot:
-                  task.status === "pending" ? (
-                    <ClockCircleOutlined />
-                  ) : task.status === "rejected" ? (
-                    <CloseCircleOutlined />
-                  ) : (
-                    <CheckCircleOutlined />
-                  ),
-                children: (
-                  <div>
-                    <strong>{task.node_name}</strong>
-                    <span>
-                      {task.approver_name} ·{" "}
-                      {task.status === "pending"
-                        ? "处理中"
-                        : task.status === "approved"
-                          ? "已通过"
-                          : task.status === "rejected"
-                            ? "已驳回"
-                            : "已跳过"}
-                    </span>
-                    {task.comment && <p>{task.comment}</p>}
-                  </div>
-                ),
-              })),
-            ]}
-          />
-          {request.cc.length > 0 && (
-            <div className="generic-approval-cc">
-              <span>抄送</span>
-              <strong>
-                {request.cc.map((item) => item.user_name).join("、")}
-              </strong>
+          {isDraft ? (
+            <div className="generic-approval-draft-note">
+              <strong>草稿尚未提交</strong>
+              <span>
+                创建于 {formatDateTime(request.created_at)}，提交后才会进入审批流程。
+              </span>
             </div>
+          ) : (
+            <>
+              <div className="generic-approval-summary">
+                <span>当前处理人</span>
+                <strong>{request.current_handler || "—"}</strong>
+                <span>提交时间</span>
+                <strong>{formatDateTime(request.submitted_at)}</strong>
+                <span>完成时间</span>
+                <strong>
+                  {request.finished_at
+                    ? formatDateTime(request.finished_at)
+                    : "—"}
+                </strong>
+              </div>
+              <Timeline
+                className="generic-approval-timeline"
+                items={[
+                  {
+                    color: "green",
+                    dot: <CheckCircleOutlined />,
+                    children: (
+                      <div>
+                        <strong>发起审批</strong>
+                        <span>
+                          {request.creator_name} ·{" "}
+                          {formatDateTime(request.submitted_at)}
+                        </span>
+                      </div>
+                    ),
+                  },
+                  ...request.tasks.map((task) => ({
+                    color:
+                      task.status === "approved"
+                        ? "green"
+                        : task.status === "rejected"
+                          ? "red"
+                          : task.status === "pending"
+                            ? "blue"
+                            : "gray",
+                    dot:
+                      task.status === "pending" ? (
+                        <ClockCircleOutlined />
+                      ) : task.status === "rejected" ? (
+                        <CloseCircleOutlined />
+                      ) : (
+                        <CheckCircleOutlined />
+                      ),
+                    children: (
+                      <div>
+                        <strong>{task.node_name}</strong>
+                        <span>
+                          {task.approver_name} ·{" "}
+                          {task.status === "pending"
+                            ? "处理中"
+                            : task.status === "approved"
+                              ? "已通过"
+                              : task.status === "rejected"
+                                ? "已驳回"
+                                : "已跳过"}
+                        </span>
+                        {task.comment && <p>{task.comment}</p>}
+                      </div>
+                    ),
+                  })),
+                ]}
+              />
+              {request.cc.length > 0 && (
+                <div className="generic-approval-cc">
+                  <span>抄送</span>
+                  <strong>
+                    {request.cc.map((item) => item.user_name).join("、")}
+                  </strong>
+                </div>
+              )}
+            </>
           )}
         </aside>
       </div>

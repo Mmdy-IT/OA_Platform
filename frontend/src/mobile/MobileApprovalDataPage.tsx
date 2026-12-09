@@ -111,6 +111,7 @@ export function MobileApprovalDataPage() {
                 contract.source === "generic"
                   ? `/approval-requests/${contract.id}`
                   : `/contracts/${contract.id}`,
+                { state: { from: "data" } },
               )
             }
           >

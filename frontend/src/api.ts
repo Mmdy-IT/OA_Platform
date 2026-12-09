@@ -278,8 +278,28 @@ export const api = {
     catalog_id: number;
     form_values: Record<string, unknown>;
     approver_selections: Record<string, number[]>;
+    status?: "draft" | "pending";
   }) =>
     request<GenericApprovalRequest>("/approval-requests", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateGenericApprovalDraft: (
+    id: number | string,
+    payload: { form_values: Record<string, unknown> },
+  ) =>
+    request<GenericApprovalRequest>(`/approval-requests/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  submitGenericApprovalDraft: (
+    id: number | string,
+    payload: {
+      form_values: Record<string, unknown>;
+      approver_selections: Record<string, number[]>;
+    },
+  ) =>
+    request<GenericApprovalRequest>(`/approval-requests/${id}/submit`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -330,6 +350,26 @@ export const api = {
         content_type: string;
       }[];
     }>("/approval-requests/upload", { method: "POST", body: form });
+  },
+  fetchGenericApprovalFile: async (
+    requestId: number | string,
+    storedName: string,
+    download = false,
+  ) => {
+    const suffix = download ? "?download=1" : "";
+    const response = await fetch(
+      `/api/approval-requests/${requestId}/files/${encodeURIComponent(storedName)}${suffix}`,
+      { credentials: "include" },
+    );
+    if (!response.ok) {
+      const contentType = response.headers.get("content-type") || "";
+      const payload = contentType.includes("application/json")
+        ? await response.json()
+        : await response.text();
+      const error = extractError(payload);
+      throw new ApiError(error.message, response.status, error.fields);
+    }
+    return response.blob();
   },
   createApprovalCatalog: (payload: ApprovalCatalogPayload) =>
     request<ApprovalCatalogItem>("/approval-catalog", {

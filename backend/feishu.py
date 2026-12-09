@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 
 import httpx
 
-from .config import get_feishu_settings
+from .config import get_feishu_settings, get_setting
 
 
 class FeishuAuthError(RuntimeError):
@@ -202,4 +202,21 @@ def get_feishu_client() -> FeishuClient:
         app_id=str(settings["app_id"]),
         app_secret=str(settings["app_secret"]),
         redirect_uri=str(settings["redirect_uri"]),
+    )
+
+
+def get_feishu_bot_client() -> FeishuClient:
+    settings = get_feishu_settings()
+    if not settings["enabled"]:
+        raise FeishuAuthError("飞书登录未启用")
+    bot_app_id = get_setting(
+        "feishu_bot", "app_id", "OA_FEISHU_BOT_APP_ID", ""
+    )
+    bot_app_secret = get_setting(
+        "feishu_bot", "app_secret", "OA_FEISHU_BOT_APP_SECRET", ""
+    )
+    return FeishuClient(
+        app_id=bot_app_id or str(settings["app_id"]),
+        app_secret=bot_app_secret or str(settings["app_secret"]),
+        redirect_uri="",
     )

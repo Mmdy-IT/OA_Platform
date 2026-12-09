@@ -1,19 +1,25 @@
 import {
   CheckCircleOutlined,
   CloseCircleOutlined,
+  EditOutlined,
   SendOutlined,
 } from "@ant-design/icons";
 import { Input, Modal, message } from "antd";
 import { useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
-import { displayApprovalValue } from "../approvalFormUtils";
+import { useNavigate, useParams } from "react-router-dom";
+import {
+  displayApprovalValue,
+  type UploadedApprovalFile,
+} from "../approvalFormUtils";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
+import { ApprovalAttachmentView } from "../components/ApprovalAttachmentView";
 import type { GenericApprovalRequest } from "../types";
 import { formatDateTime } from "../utils";
 import { compactDate } from "./contractUtils";
 
 const STATUS_LABEL = {
+  draft: "草稿",
   pending: "审批中",
   approved: "已通过",
   rejected: "已驳回",
@@ -22,6 +28,7 @@ const STATUS_LABEL = {
 
 export function MobileGenericApprovalDetailPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const [request, setRequest] = useState<GenericApprovalRequest | null>(null);
   const [loading, setLoading] = useState(true);
@@ -98,6 +105,16 @@ export function MobileGenericApprovalDetailPage() {
     return <div className="mobile-empty-note">{error || "审批不存在"}</div>;
   }
 
+  const attachmentFiles = (value: unknown): UploadedApprovalFile[] =>
+    Array.isArray(value)
+      ? (value.filter(
+          (item) =>
+            item &&
+            typeof item === "object" &&
+            "stored_name" in (item as Record<string, unknown>),
+        ) as UploadedApprovalFile[])
+      : [];
+
   return (
     <div className="mobile-page-body mobile-detail-content">
       <section className="mobile-detail-hero mobile-generic-detail-hero">
@@ -133,12 +150,19 @@ export function MobileGenericApprovalDetailPage() {
           {request.form_schema.map((field) => (
             <div key={field.key}>
               <span>{field.label || field.key}</span>
-              <strong>
-                {displayApprovalValue(
-                  field,
-                  request.form_values[field.key],
-                )}
-              </strong>
+              {field.type === "attachment" || field.type === "image" ? (
+                <ApprovalAttachmentView
+                  requestId={request.id}
+                  files={attachmentFiles(request.form_values[field.key])}
+                />
+              ) : (
+                <strong>
+                  {displayApprovalValue(
+                    field,
+                    request.form_values[field.key],
+                  )}
+                </strong>
+              )}
             </div>
           ))}
           {!request.form_schema.length && (
@@ -152,73 +176,102 @@ export function MobileGenericApprovalDetailPage() {
           <span>APPROVAL FLOW</span>
           <h3>审批进度</h3>
         </div>
-        <div className="mobile-generic-summary">
-          <div>
-            <span>提交时间</span>
-            <strong>{formatDateTime(request.submitted_at)}</strong>
+        {request.status === "draft" ? (
+          <div className="mobile-generic-draft-note">
+            <strong>草稿尚未提交</strong>
+            <span>
+              创建于 {formatDateTime(request.created_at)}，提交后才会进入审批流程。
+            </span>
           </div>
-          <div>
-            <span>完成时间</span>
-            <strong>
-              {request.finished_at
-                ? formatDateTime(request.finished_at)
-                : "—"}
-            </strong>
-          </div>
-        </div>
-        <div className="mobile-timeline">
-          <div className="active">
-            <span />
-            <div>
-              <strong>发起审批</strong>
-              <small>
-                {request.creator_name} ·{" "}
-                {compactDate(request.submitted_at)}
-              </small>
-            </div>
-          </div>
-          {request.tasks.map((task) => (
-            <div
-              key={task.id}
-              className={
-                task.status === "pending" &&
-                task.node_key === request.current_node_key
-                  ? "active"
-                  : ""
-              }
-            >
-              <span />
+        ) : (
+          <>
+            <div className="mobile-generic-summary">
               <div>
+                <span>提交时间</span>
+                <strong>{formatDateTime(request.submitted_at)}</strong>
+              </div>
+              <div>
+                <span>完成时间</span>
                 <strong>
-                  {task.node_name} · {task.approver_name}
+                  {request.finished_at
+                    ? formatDateTime(request.finished_at)
+                    : "—"}
                 </strong>
-                <small>
-                  {task.status === "pending"
-                    ? "处理中"
-                    : task.status === "approved"
-                      ? "已通过"
-                      : task.status === "rejected"
-                        ? "已驳回"
-                        : "已跳过"}
-                  {task.acted_at ? ` · ${compactDate(task.acted_at)}` : ""}
-                </small>
-                {task.comment && <p>{task.comment}</p>}
               </div>
             </div>
-          ))}
-          {!request.tasks.length && (
-            <div className="mobile-empty-note">暂无审批节点</div>
-          )}
-        </div>
-        {request.cc.length > 0 && (
-          <div className="mobile-generic-cc">
-            <span>抄送</span>
-            <strong>
-              {request.cc.map((item) => item.user_name).join("、")}
-            </strong>
-          </div>
+            <div className="mobile-timeline">
+              <div className="active">
+                <span />
+                <div>
+                  <strong>发起审批</strong>
+                  <small>
+                    {request.creator_name} ·{" "}
+                    {compactDate(request.submitted_at)}
+                  </small>
+                </div>
+              </div>
+              {request.tasks.map((task) => (
+                <div
+                  key={task.id}
+                  className={
+                    task.status === "pending" &&
+                    task.node_key === request.current_node_key
+                      ? "active"
+                      : ""
+                  }
+                >
+                  <span />
+                  <div>
+                    <strong>
+                      {task.node_name} · {task.approver_name}
+                    </strong>
+                    <small>
+                      {task.status === "pending"
+                        ? "处理中"
+                        : task.status === "approved"
+                          ? "已通过"
+                          : task.status === "rejected"
+                            ? "已驳回"
+                            : "已跳过"}
+                      {task.acted_at
+                        ? ` · ${compactDate(task.acted_at)}`
+                        : ""}
+                    </small>
+                    {task.comment && <p>{task.comment}</p>}
+                  </div>
+                </div>
+              ))}
+              {!request.tasks.length && (
+                <div className="mobile-empty-note">暂无审批节点</div>
+              )}
+            </div>
+            {request.cc.length > 0 && (
+              <div className="mobile-generic-cc">
+                <span>抄送</span>
+                <strong>
+                  {request.cc.map((item) => item.user_name).join("、")}
+                </strong>
+              </div>
+            )}
+          </>
         )}
       </section>
+
+      {request.status === "draft" && (
+        <div className="mobile-fixed-actions is-single">
+          <button
+            type="button"
+            className="primary"
+            onClick={() =>
+              navigate(
+                `/approvals/new?catalog=${request.catalog_id}&draft=${request.id}`,
+              )
+            }
+          >
+            <EditOutlined /> 编辑草稿
+          </button>
+        </div>
+      )}
 
       {canReview && (
         <div className="mobile-fixed-actions">

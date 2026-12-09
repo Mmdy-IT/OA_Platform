@@ -61,10 +61,15 @@ export function MobileLayout() {
     location.pathname,
   );
   const approvalCreate = location.pathname === "/approvals/new";
+  const detailFrom = (location.state as { from?: string } | null)?.from;
   const backPath = contractDetail
-    ? "/contracts"
+    ? detailFrom === "data"
+      ? "/approvals/data"
+      : "/contracts"
     : approvalDetail
-      ? "/approvals/center"
+      ? detailFrom === "data"
+        ? "/approvals/data"
+        : "/approvals/center"
       : approvalCreate
         ? "/approvals/launch"
         : null;

@@ -288,7 +288,7 @@ export interface GenericApprovalRequest {
   category: string;
   form_schema: ApprovalFormField[];
   form_values: Record<string, unknown>;
-  status: "pending" | "approved" | "rejected" | "canceled";
+  status: "draft" | "pending" | "approved" | "rejected" | "canceled";
   creator_id: number;
   creator_name: string;
   creator_department: string;

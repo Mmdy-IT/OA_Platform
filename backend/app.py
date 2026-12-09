@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import mimetypes
 import os
 import re
 import secrets
@@ -64,6 +65,8 @@ from .schemas import (
     ContractCreate,
     ContractSubmitRequest,
     GenericApprovalCreate,
+    GenericApprovalDraftSubmit,
+    GenericApprovalDraftUpdate,
     GenericApprovalRequirementsRequest,
     ContractUpdate,
     ApprovalFlowPayload,
@@ -1968,6 +1971,7 @@ def generic_approval_requirements(
 @app.post("/api/approval-requests", status_code=status.HTTP_201_CREATED)
 def create_generic_approval(
     payload: GenericApprovalCreate,
+    background_tasks: BackgroundTasks,
     user: dict = Depends(get_current_user),
 ):
     with db_cursor() as conn:
@@ -1981,7 +1985,13 @@ def create_generic_approval(
         raise HTTPException(status_code=403, detail="你不在该审批的可提交范围内")
     _require_approval_access(user, f"catalog:{payload.catalog_id}")
     try:
-        return generic_approvals.create_request(
+        if payload.status == "draft":
+            return generic_approvals.save_draft(
+                payload.catalog_id,
+                payload.form_values,
+                user,
+            )
+        item = generic_approvals.create_request(
             payload.catalog_id,
             payload.form_values,
             payload.approver_selections,
@@ -1989,6 +1999,63 @@ def create_generic_approval(
         )
     except generic_approvals.GenericApprovalError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    background_tasks.add_task(
+        feishu_notify.notify_generic_approval_pending, item["id"]
+    )
+    return item
+
+
+@app.put("/api/approval-requests/{request_id}")
+def update_generic_approval_draft(
+    request_id: int,
+    payload: GenericApprovalDraftUpdate,
+    user: dict = Depends(get_current_user),
+):
+    try:
+        return generic_approvals.update_draft(
+            request_id, payload.form_values, user
+        )
+    except generic_approvals.GenericApprovalError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/approval-requests/{request_id}/submit")
+def submit_generic_approval_draft(
+    request_id: int,
+    payload: GenericApprovalDraftSubmit,
+    background_tasks: BackgroundTasks,
+    user: dict = Depends(get_current_user),
+):
+    with db_cursor() as conn:
+        row = conn.execute(
+            "SELECT catalog_id FROM approval_requests WHERE id = ?",
+            (request_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="审批不存在")
+        catalog_id = int(row["catalog_id"])
+        catalog = conn.execute(
+            "SELECT settings_json FROM oa_approval_catalog WHERE id = ?",
+            (catalog_id,),
+        ).fetchone()
+    if not catalog:
+        raise HTTPException(status_code=404, detail="审批不存在")
+    if not _can_submit_catalog(_load_json(catalog["settings_json"], {}), user):
+        raise HTTPException(status_code=403, detail="你不在该审批的可提交范围内")
+    _require_approval_access(user, f"catalog:{catalog_id}")
+    try:
+        item = generic_approvals.submit_draft(
+            request_id,
+            payload.form_values,
+            payload.approver_selections,
+            user,
+        )
+    except generic_approvals.GenericApprovalError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    background_tasks.add_task(
+        feishu_notify.notify_generic_approval_pending, item["id"]
+    )
+    return item
 
 
 @app.get("/api/approval-requests/center")
@@ -2015,6 +2082,36 @@ def list_generic_approvals(
     return {"items": items, "total": len(items)}
 
 
+def _approval_request_visible(item: dict, user: dict) -> bool:
+    creator_id = int(item["creator_id"])
+    if item.get("status") == "draft":
+        return creator_id == int(user["id"])
+    participant_ids = {
+        int(task["approver_id"]) for task in item.get("tasks", [])
+    } | {int(cc["user_id"]) for cc in item.get("cc", [])}
+    return (
+        creator_id == int(user["id"])
+        or int(user["id"]) in participant_ids
+        or has_role(user, "admin")
+    )
+
+
+def _approval_file_meta(values: object, stored_name: str) -> dict | None:
+    if isinstance(values, dict):
+        if str(values.get("stored_name") or "") == stored_name:
+            return values
+        for value in values.values():
+            found = _approval_file_meta(value, stored_name)
+            if found:
+                return found
+    elif isinstance(values, list):
+        for value in values:
+            found = _approval_file_meta(value, stored_name)
+            if found:
+                return found
+    return None
+
+
 @app.get("/api/approval-requests/{request_id}")
 def get_generic_approval(
     request_id: int,
@@ -2024,26 +2121,56 @@ def get_generic_approval(
         item = generic_approvals.get_request(request_id)
     except generic_approvals.GenericApprovalError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    participant_ids = {
-        int(task["approver_id"]) for task in item.get("tasks", [])
-    } | {int(cc["user_id"]) for cc in item.get("cc", [])}
-    if (
-        int(item["creator_id"]) != int(user["id"])
-        and int(user["id"]) not in participant_ids
-        and not has_role(user, "admin")
-    ):
+    if not _approval_request_visible(item, user):
         raise HTTPException(status_code=403, detail="无权查看该审批")
     return item
+
+
+@app.get("/api/approval-requests/{request_id}/files/{stored_name}")
+def get_generic_approval_file(
+    request_id: int,
+    stored_name: str,
+    download: bool = False,
+    user: dict = Depends(get_current_user),
+):
+    if not re.fullmatch(r"[0-9a-f]{32}\.[a-z0-9]+", stored_name):
+        raise HTTPException(status_code=404, detail="附件不存在")
+    try:
+        item = generic_approvals.get_request(request_id)
+    except generic_approvals.GenericApprovalError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if not _approval_request_visible(item, user):
+        raise HTTPException(status_code=403, detail="无权查看该审批附件")
+    meta = _approval_file_meta(item.get("form_values") or {}, stored_name)
+    if not meta:
+        raise HTTPException(status_code=404, detail="附件不存在")
+    path = _approval_upload_root() / stored_name
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="附件文件已丢失")
+    display_name = Path(str(meta.get("name") or stored_name)).name
+    media_type = str(meta.get("content_type") or "").strip()
+    if not media_type:
+        media_type = (
+            mimetypes.guess_type(display_name)[0]
+            or "application/octet-stream"
+        )
+    return FileResponse(
+        path,
+        media_type=media_type,
+        filename=display_name,
+        content_disposition_type="attachment" if download else "inline",
+    )
 
 
 @app.post("/api/approval-requests/{request_id}/review")
 def review_generic_approval(
     request_id: int,
     payload: ReviewRequest,
+    background_tasks: BackgroundTasks,
     user: dict = Depends(get_current_user),
 ):
     try:
-        return generic_approvals.review_request(
+        item = generic_approvals.review_request(
             request_id,
             user,
             decision=payload.decision,
@@ -2053,6 +2180,19 @@ def review_generic_approval(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except generic_approvals.GenericApprovalError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if item["status"] in {"approved", "rejected"}:
+        background_tasks.add_task(
+            feishu_notify.notify_generic_approval_result,
+            request_id,
+            decision=payload.decision,
+            comment=payload.comment,
+            reviewer_name=user["display_name"],
+        )
+    else:
+        background_tasks.add_task(
+            feishu_notify.notify_generic_approval_pending, request_id
+        )
+    return item
 
 
 @app.delete("/api/approval-requests/{request_id}")

@@ -498,6 +498,16 @@ class GenericApprovalCreate(BaseModel):
     catalog_id: int
     form_values: dict[str, Any] = Field(default_factory=dict)
     approver_selections: dict[str, list[int]] = Field(default_factory=dict)
+    status: Literal["draft", "pending"] = "pending"
+
+
+class GenericApprovalDraftUpdate(BaseModel):
+    form_values: dict[str, Any] = Field(default_factory=dict)
+
+
+class GenericApprovalDraftSubmit(BaseModel):
+    form_values: dict[str, Any] = Field(default_factory=dict)
+    approver_selections: dict[str, list[int]] = Field(default_factory=dict)
 
 
 class ReviewRequest(BaseModel):
