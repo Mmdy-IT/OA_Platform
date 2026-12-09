@@ -8,6 +8,7 @@ import {
   UserAddOutlined,
 } from "@ant-design/icons";
 import dayjs from "dayjs";
+import { optionLinkagesFor } from "../approvalFormUtils";
 import type { ApprovalFieldType, ApprovalFormField } from "../types";
 
 interface ApprovalPhonePreviewProps {
@@ -62,11 +63,25 @@ const DOWN_TYPES: ApprovalFieldType[] = [
   "related_approval",
 ];
 
-function FieldLabel({ field }: { field: ApprovalFormField }) {
+function FieldLabel({
+  field,
+  linkageSources = [],
+}: {
+  field: ApprovalFormField;
+  linkageSources?: string[];
+}) {
   return (
     <span className="approval-phone-label">
       {field.label}
       {field.required && <em>*</em>}
+      {linkageSources.length > 0 && (
+        <span
+          className="approval-phone-linkage-badge"
+          title={`选项关联：${linkageSources.join("；")}`}
+        >
+          选项关联
+        </span>
+      )}
     </span>
   );
 }
@@ -89,11 +104,13 @@ function PhoneField({
   interactive,
   selected,
   onSelectField,
+  linkageSources,
 }: {
   field: ApprovalFormField;
   interactive?: boolean;
   selected?: boolean;
   onSelectField?: (key: string) => void;
+  linkageSources?: string[];
 }) {
   const rawPlaceholder = field.placeholder?.trim() || "";
   const placeholderHint =
@@ -123,6 +140,14 @@ function PhoneField({
     return (
       <div className={className} onClick={handleClick}>
         <VisibilityBadge field={field} />
+        {linkageSources?.length ? (
+          <span
+            className="approval-phone-linkage-badge"
+            title={`选项关联：${linkageSources.join("；")}`}
+          >
+            选项关联
+          </span>
+        ) : null}
         <div className="approval-phone-description">
           {placeholder || "填写说明"}
         </div>
@@ -134,7 +159,7 @@ function PhoneField({
     return (
       <div className={`${className} is-block`} onClick={handleClick}>
         <VisibilityBadge field={field} />
-        <FieldLabel field={field} />
+        <FieldLabel field={field} linkageSources={linkageSources} />
         <div className="approval-phone-textarea">{placeholder}</div>
       </div>
     );
@@ -144,7 +169,7 @@ function PhoneField({
     return (
       <div className={`${className} is-block`} onClick={handleClick}>
         <VisibilityBadge field={field} />
-        <FieldLabel field={field} />
+        <FieldLabel field={field} linkageSources={linkageSources} />
         <div className="approval-phone-upload">
           <PlusOutlined />
           <span>{field.type === "image" ? "上传图片/视频" : "上传附件"}</span>
@@ -172,7 +197,7 @@ function PhoneField({
     return (
       <div className={`${className} is-block`} onClick={handleClick}>
         <VisibilityBadge field={field} />
-        <FieldLabel field={field} />
+        <FieldLabel field={field} linkageSources={linkageSources} />
         <div className="approval-phone-table">
           <div className="approval-phone-table-row is-head">
             {columns.map((column) => (
@@ -193,7 +218,7 @@ function PhoneField({
     return (
       <div className={className} onClick={handleClick}>
         <VisibilityBadge field={field} />
-        <FieldLabel field={field} />
+        <FieldLabel field={field} linkageSources={linkageSources} />
         <span className="approval-phone-location">
           <span className="approval-phone-location-dot" />
           获取定位
@@ -205,7 +230,7 @@ function PhoneField({
   return (
     <div className={className} onClick={handleClick}>
       <VisibilityBadge field={field} />
-      <FieldLabel field={field} />
+      <FieldLabel field={field} linkageSources={linkageSources} />
       <span className="approval-phone-value">
         {field.type === "department" ? (
           <span className="approval-phone-picker-icon">
@@ -237,6 +262,18 @@ export function ApprovalPhonePreview({
   selectedKey,
   onSelectField,
 }: ApprovalPhonePreviewProps) {
+  const linkageSources = new Map<string, string[]>();
+  for (const controller of fields) {
+    for (const linkage of optionLinkagesFor(controller)) {
+      for (const key of linkage.field_keys) {
+        const list = linkageSources.get(key) || [];
+        list.push(
+          `${controller.label || controller.key} · ${linkage.option}`,
+        );
+        linkageSources.set(key, list);
+      }
+    }
+  }
   return (
     <div
       className={`approval-phone-preview ${
@@ -293,6 +330,7 @@ export function ApprovalPhonePreview({
                   interactive={interactive}
                   selected={selectedKey === field.key}
                   onSelectField={onSelectField}
+                  linkageSources={linkageSources.get(field.key)}
                 />
               ))
             ) : (

@@ -1,6 +1,11 @@
 import dayjs from "dayjs";
 import type { ApprovalFormField } from "./types";
 
+export interface ApprovalOptionLinkage {
+  option: string;
+  field_keys: string[];
+}
+
 export interface UploadedApprovalFile {
   name: string;
   stored_name: string;
@@ -48,6 +53,138 @@ export function isEmptyApprovalValue(
     value === "" ||
     (Array.isArray(value) && value.length === 0)
   );
+}
+
+export function optionLinkagesFor(
+  field: ApprovalFormField,
+): ApprovalOptionLinkage[] {
+  const raw = field.settings?.option_linkages;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const option = String((item as { option?: unknown }).option || "").trim();
+      const fieldKeys = Array.isArray(
+        (item as { field_keys?: unknown }).field_keys,
+      )
+        ? ((item as { field_keys: unknown[] }).field_keys
+            .map((key) => String(key || "").trim())
+            .filter(Boolean) as string[])
+        : [];
+      if (!option || !fieldKeys.length) return null;
+      return { option, field_keys: Array.from(new Set(fieldKeys)) };
+    })
+    .filter((item): item is ApprovalOptionLinkage => Boolean(item));
+}
+
+export function selectedApprovalOptions(
+  field: ApprovalFormField,
+  value: unknown,
+): string[] {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item || "").trim()).filter(Boolean);
+  }
+  const text = value == null ? "" : String(value).trim();
+  if (!text) return [];
+  if (field.type === "multi_select") {
+    return text
+      .split("、")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return [text];
+}
+
+function conditionMatches(
+  value: unknown,
+  operator: string,
+  target: string,
+): boolean {
+  const values = Array.isArray(value)
+    ? value.map((item) => String(item ?? ""))
+    : [];
+  const text = value == null ? "" : String(value);
+  const empty = Array.isArray(value)
+    ? value.length === 0
+    : text.trim() === "";
+  if (operator === "empty") return empty;
+  if (operator === "not_empty") return !empty;
+  if (operator === "eq") {
+    return Array.isArray(value)
+      ? values.includes(target)
+      : text.trim() === target.trim();
+  }
+  if (operator === "ne") {
+    return Array.isArray(value)
+      ? !values.includes(target)
+      : text.trim() !== target.trim();
+  }
+  if (operator === "contains") {
+    return Array.isArray(value)
+      ? values.includes(target)
+      : text.includes(target);
+  }
+  const left = Number(text);
+  const right = Number(target);
+  if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
+  if (operator === "gt") return left > right;
+  if (operator === "gte") return left >= right;
+  if (operator === "lt") return left < right;
+  if (operator === "lte") return left <= right;
+  return false;
+}
+
+export function buildApprovalFieldVisibility(
+  fields: ApprovalFormField[],
+  values: Record<string, unknown>,
+): Map<string, boolean> {
+  const targets = new Map<
+    string,
+    Array<{ controller: ApprovalFormField; option: string }>
+  >();
+  for (const controller of fields) {
+    for (const linkage of optionLinkagesFor(controller)) {
+      for (const key of linkage.field_keys) {
+        const list = targets.get(key) || [];
+        list.push({ controller, option: linkage.option });
+        targets.set(key, list);
+      }
+    }
+  }
+
+  const result = new Map<string, boolean>();
+  for (const field of fields) {
+    let visible = true;
+    if (field.visibility?.field_key) {
+      const matched = conditionMatches(
+        values[field.visibility.field_key],
+        field.visibility.operator,
+        field.visibility.value,
+      );
+      visible =
+        field.visibility.action === "hide" ? !matched : matched;
+    }
+    if (visible) {
+      const links = targets.get(field.key);
+      if (links?.length) {
+        visible = links.some(({ controller, option }) =>
+          selectedApprovalOptions(controller, values[controller.key]).includes(
+            option,
+          ),
+        );
+      }
+    }
+    result.set(field.key, visible);
+  }
+  return result;
+}
+
+export function isApprovalFieldVisible(
+  field: ApprovalFormField,
+  fields: ApprovalFormField[],
+  values: Record<string, unknown>,
+): boolean {
+  return buildApprovalFieldVisibility(fields, values).get(field.key) ?? true;
 }
 
 export function displayApprovalValue(

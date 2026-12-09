@@ -10661,6 +10661,121 @@ button.template-card:hover {
   text-align: center;
 }
 
+.approval-option-linkage {
+  padding-top: 10px;
+  border-top: 1px solid #e3e7dc;
+}
+
+.approval-option-linkage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.approval-option-linkage-head > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #536049;
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.approval-option-linkage-head .anticon {
+  color: #8a9580;
+  font-size: 10px;
+}
+
+.approval-option-linkage-list {
+  display: flex;
+  margin-top: 6px;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.approval-option-linkage-item {
+  display: flex;
+  padding: 8px 9px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid #e1e7d9;
+  border-radius: 8px;
+  background: #fbfcf8;
+}
+
+.approval-option-linkage-item > div:first-child {
+  min-width: 0;
+}
+
+.approval-option-linkage-item strong,
+.approval-option-linkage-item span {
+  display: block;
+}
+
+.approval-option-linkage-item strong {
+  color: #465132;
+  font-size: 9.5px;
+}
+
+.approval-option-linkage-item span {
+  margin-top: 2px;
+  overflow: hidden;
+  color: #8a9580;
+  font-size: 8.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.approval-option-linkage-item > div:last-child {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 1px;
+}
+
+.approval-option-linkage-empty {
+  margin-top: 6px;
+  padding: 10px;
+  border: 1px dashed #d8ded0;
+  border-radius: 8px;
+  color: #98a38f;
+  font-size: 8.5px;
+  text-align: center;
+}
+
+.approval-option-linkage-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.approval-option-linkage-editor > p {
+  margin: 0;
+  padding: 9px 10px;
+  border-radius: 8px;
+  color: #65745a;
+  background: #f1f5eb;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.approval-option-linkage-editor > label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.approval-option-linkage-editor > label > span {
+  color: #536049;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.approval-option-linkage-editor > label .ant-select {
+  width: 100%;
+}
+
 .approval-field-card {
   margin-bottom: 10px;
   padding: 12px;
@@ -11166,6 +11281,18 @@ button.template-card:hover {
 .approval-phone-field-badge.is-hide {
   color: #9c5f50;
   background: #f3e5df;
+}
+
+.approval-phone-linkage-badge {
+  display: inline-flex;
+  margin-left: 4px;
+  padding: 0 3px;
+  border-radius: 3px;
+  color: #6d795f;
+  background: #eef2e6;
+  font-size: 6px;
+  font-weight: 500;
+  vertical-align: middle;
 }
 
 .approval-phone-field:has(.approval-phone-field-badge) {

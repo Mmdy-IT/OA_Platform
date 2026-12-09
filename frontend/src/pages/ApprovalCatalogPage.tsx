@@ -8,6 +8,7 @@ import {
   PauseCircleOutlined,
   PlayCircleOutlined,
   PlusOutlined,
+  QuestionCircleOutlined,
   SettingOutlined,
 } from "@ant-design/icons";
 import {
@@ -39,6 +40,10 @@ import {
   createApprovalField,
   normalizeApprovalFieldPlaceholder,
 } from "../approvalFields";
+import {
+  optionLinkagesFor,
+  type ApprovalOptionLinkage,
+} from "../approvalFormUtils";
 import { api, ApiError } from "../api";
 import { ApprovalFlowDesigner } from "../components/ApprovalFlowDesigner";
 import type { ApprovalFlowDesignerHandle } from "../components/ApprovalFlowDesigner";
@@ -191,6 +196,12 @@ export function ApprovalCatalogPage() {
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState("basic");
   const [selectedFieldKey, setSelectedFieldKey] = useState<string | null>(null);
+  const [linkageEditor, setLinkageEditor] = useState<{
+    fieldIndex: number;
+    editIndex: number | null;
+    option: string;
+    fieldKeys: string[];
+  } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
   const [groupName, setGroupName] = useState("");
@@ -458,6 +469,65 @@ export function ApprovalCatalogPage() {
     }));
   };
 
+  const setFieldOptionLinkages = (
+    index: number,
+    linkages: ApprovalOptionLinkage[],
+  ) => {
+    if (index < 0 || index >= form.form_schema.length) return;
+    const field = form.form_schema[index];
+    updateField(index, {
+      settings: {
+        ...(field.settings || {}),
+        option_linkages: linkages,
+      },
+    });
+  };
+
+  const openLinkageEditor = (
+    fieldIndex: number,
+    editIndex: number | null = null,
+  ) => {
+    const field = form.form_schema[fieldIndex];
+    if (!field) return;
+    const linkages = optionLinkagesFor(field);
+    const current = editIndex === null ? null : linkages[editIndex];
+    setLinkageEditor({
+      fieldIndex,
+      editIndex,
+      option: current?.option || field.options[0] || "",
+      fieldKeys: current?.field_keys || [],
+    });
+  };
+
+  const saveLinkageEditor = () => {
+    if (!linkageEditor) return;
+    const field = form.form_schema[linkageEditor.fieldIndex];
+    if (!field) return;
+    const option = linkageEditor.option.trim();
+    if (!option) {
+      message.warning("请选择触发选项");
+      return;
+    }
+    if (!linkageEditor.fieldKeys.length) {
+      message.warning("请选择需要关联显示的控件");
+      return;
+    }
+    const existing = optionLinkagesFor(field);
+    const nextLinkage = {
+      option,
+      field_keys: Array.from(new Set(linkageEditor.fieldKeys)),
+    };
+    const base =
+      linkageEditor.editIndex === null
+        ? existing
+        : existing.filter((_, index) => index !== linkageEditor.editIndex);
+    setFieldOptionLinkages(linkageEditor.fieldIndex, [
+      ...base.filter((item) => item.option !== option),
+      nextLinkage,
+    ]);
+    setLinkageEditor(null);
+  };
+
   const removeField = (index: number) => {
     const removed = form.form_schema[index];
     const remaining = form.form_schema.filter(
@@ -465,9 +535,30 @@ export function ApprovalCatalogPage() {
     );
     setForm((current) => ({
       ...current,
-      form_schema: current.form_schema.filter(
-        (_, fieldIndex) => fieldIndex !== index,
-      ),
+      form_schema: current.form_schema
+        .filter((_, fieldIndex) => fieldIndex !== index)
+        .map((field) => {
+          if (!removed) return field;
+          const linkages = optionLinkagesFor(field)
+            .map((item) => ({
+              ...item,
+              field_keys: item.field_keys.filter(
+                (key) => key !== removed.key,
+              ),
+            }))
+            .filter((item) => item.field_keys.length > 0);
+          return {
+            ...field,
+            visibility:
+              field.visibility?.field_key === removed.key
+                ? null
+                : field.visibility,
+            settings: {
+              ...(field.settings || {}),
+              option_linkages: linkages,
+            },
+          };
+        }),
     }));
     if (!removed || removed.key !== selectedFieldKey) return;
     const nextField = remaining[Math.min(index, remaining.length - 1)];
@@ -685,9 +776,22 @@ export function ApprovalCatalogPage() {
                     <Input
                       value={option}
                       onChange={(event) => {
+                        const nextOption = event.target.value;
                         const next = [...field.options];
-                        next[optionIndex] = event.target.value;
-                        updateField(index, { options: next });
+                        next[optionIndex] = nextOption;
+                        const linkages = optionLinkagesFor(field).map(
+                          (item) =>
+                            item.option === option
+                              ? { ...item, option: nextOption }
+                              : item,
+                        );
+                        updateField(index, {
+                          options: next,
+                          settings: {
+                            ...(field.settings || {}),
+                            option_linkages: linkages,
+                          },
+                        });
                       }}
                       onBlur={() =>
                         updateField(index, {
@@ -709,6 +813,12 @@ export function ApprovalCatalogPage() {
                           options: field.options.filter(
                             (_, itemIndex) => itemIndex !== optionIndex,
                           ),
+                          settings: {
+                            ...(field.settings || {}),
+                            option_linkages: optionLinkagesFor(field).filter(
+                              (item) => item.option !== option,
+                            ),
+                          },
                         })
                       }
                     />
@@ -747,6 +857,82 @@ export function ApprovalCatalogPage() {
                 checked={Boolean(setting("allow_other", false))}
                 onChange={(checked) => setSetting("allow_other", checked)}
               />
+            </div>
+            <div className="approval-option-linkage">
+              <div className="approval-option-linkage-head">
+                <span>
+                  选项关联
+                  <Tooltip title="选择某个选项后，仅展示关联的控件；没有选择该选项时，关联控件会自动隐藏。">
+                    <QuestionCircleOutlined />
+                  </Tooltip>
+                </span>
+                <Button
+                  type="link"
+                  size="small"
+                  icon={<PlusOutlined />}
+                  disabled={
+                    !field.options.length ||
+                    form.form_schema.length <= 1
+                  }
+                  onClick={() => openLinkageEditor(index)}
+                >
+                  设置联动
+                </Button>
+              </div>
+              {optionLinkagesFor(field).length ? (
+                <div className="approval-option-linkage-list">
+                  {optionLinkagesFor(field).map((linkage, linkageIndex) => {
+                    const labels = linkage.field_keys
+                      .map(
+                        (key) =>
+                          form.form_schema.find(
+                            (item) => item.key === key,
+                          )?.label || key,
+                      )
+                      .filter(Boolean);
+                    return (
+                      <div
+                        className="approval-option-linkage-item"
+                        key={`${linkage.option}-${linkageIndex}`}
+                      >
+                        <div>
+                          <strong>{linkage.option}</strong>
+                          <span>显示控件：{labels.join("、")}</span>
+                        </div>
+                        <div>
+                          <Button
+                            type="text"
+                            size="small"
+                            icon={<EditOutlined />}
+                            onClick={() =>
+                              openLinkageEditor(index, linkageIndex)
+                            }
+                          />
+                          <Button
+                            type="text"
+                            size="small"
+                            danger
+                            icon={<DeleteOutlined />}
+                            onClick={() =>
+                              setFieldOptionLinkages(
+                                index,
+                                optionLinkagesFor(field).filter(
+                                  (_, itemIndex) =>
+                                    itemIndex !== linkageIndex,
+                                ),
+                              )
+                            }
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="approval-option-linkage-empty">
+                  暂未设置选项关联
+                </div>
+              )}
             </div>
           </>
         );
@@ -1459,6 +1645,15 @@ export function ApprovalCatalogPage() {
   );
   const selectedField =
     selectedFieldIndex >= 0 ? form.form_schema[selectedFieldIndex] : null;
+  const linkageField = linkageEditor
+    ? form.form_schema[linkageEditor.fieldIndex]
+    : null;
+  const linkageOtherFields = linkageField
+    ? form.form_schema.filter(
+        (item) =>
+          item.key !== linkageField.key && item.type !== "description",
+      )
+    : [];
 
   const flowByCatalog = new Map(
     flows
@@ -2103,6 +2298,61 @@ export function ApprovalCatalogPage() {
             category={form.category}
             fields={form.form_schema}
           />
+        </div>
+      </Modal>
+
+      <Modal
+        open={!!linkageEditor}
+        title={`选项关联 · ${linkageField?.label || "选项控件"}`}
+        width={560}
+        okText="保存联动"
+        cancelText="取消"
+        onOk={saveLinkageEditor}
+        onCancel={() => setLinkageEditor(null)}
+      >
+        <div className="approval-option-linkage-editor">
+          <p>
+            选择某个选项后，仅展示关联控件；没有选择该选项时，关联控件会自动隐藏。
+          </p>
+          <label>
+            <span>触发选项</span>
+            <Select
+              value={linkageEditor?.option || undefined}
+              placeholder="请选择触发选项"
+              options={(linkageField?.options || []).map((item) => ({
+                value: item,
+                label: item,
+              }))}
+              onChange={(value) =>
+                setLinkageEditor((current) =>
+                  current ? { ...current, option: value } : current,
+                )
+              }
+            />
+          </label>
+          <label>
+            <span>关联控件</span>
+            <Select
+              mode="multiple"
+              allowClear
+              value={linkageEditor?.fieldKeys || []}
+              placeholder="选择该选项后需要显示的控件"
+              options={linkageOtherFields.map((item) => ({
+                value: item.key,
+                label: item.label || item.key,
+              }))}
+              onChange={(values) =>
+                setLinkageEditor((current) =>
+                  current ? { ...current, fieldKeys: values } : current,
+                )
+              }
+            />
+          </label>
+          {!linkageOtherFields.length && (
+            <div className="approval-settings-empty">
+              暂无其他控件可设置关联
+            </div>
+          )}
         </div>
       </Modal>
 

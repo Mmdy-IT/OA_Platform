@@ -10,6 +10,7 @@ import { Input, Modal, message } from "antd";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
+  buildApprovalFieldVisibility,
   displayApprovalValue,
   type UploadedApprovalFile,
 } from "../approvalFormUtils";
@@ -192,6 +193,10 @@ export function MobileGenericApprovalDetailPage() {
             "stored_name" in (item as Record<string, unknown>),
         ) as UploadedApprovalFile[])
       : [];
+  const detailVisibility = buildApprovalFieldVisibility(
+    request.form_schema,
+    request.form_values,
+  );
 
   return (
     <div className="mobile-page-body mobile-detail-content">
@@ -225,7 +230,9 @@ export function MobileGenericApprovalDetailPage() {
           <h3>审批表单</h3>
         </div>
         <div className="mobile-generic-detail-fields">
-          {request.form_schema.map((field) => (
+          {request.form_schema
+            .filter((field) => detailVisibility.get(field.key) !== false)
+            .map((field) => (
             <div key={field.key}>
               <span>{field.label || field.key}</span>
               {field.type === "attachment" || field.type === "image" ? (
@@ -242,7 +249,7 @@ export function MobileGenericApprovalDetailPage() {
                 </strong>
               )}
             </div>
-          ))}
+            ))}
           {!request.form_schema.length && (
             <div className="mobile-empty-note">暂无表单字段</div>
           )}

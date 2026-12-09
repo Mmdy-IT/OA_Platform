@@ -22,6 +22,7 @@ import dayjs from "dayjs";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
+  buildApprovalFieldVisibility,
   defaultValueForField,
   isEmptyApprovalValue,
   type ApprovalFormValue,
@@ -155,6 +156,15 @@ export function MobileGenericApprovalCreatePage() {
     return result;
   }, [departments]);
 
+  const fieldVisibility = useMemo(
+    () =>
+      buildApprovalFieldVisibility(
+        definition?.form_schema || [],
+        values,
+      ),
+    [definition, values],
+  );
+
   const selectedIdForName = (name: string): number | null => {
     for (const [id, displayName] of memberById.entries()) {
       if (displayName === name) return id;
@@ -172,6 +182,7 @@ export function MobileGenericApprovalCreatePage() {
       if (["description", "formula", "serial_number"].includes(field.type)) {
         return false;
       }
+      if (fieldVisibility.get(field.key) === false) return false;
       return field.required && isEmptyApprovalValue(values[field.key]);
     });
     if (missing.length) {
@@ -515,7 +526,9 @@ export function MobileGenericApprovalCreatePage() {
           <h3>审批表单</h3>
         </div>
         <div className="mobile-generic-fields">
-          {definition.form_schema.map((field) => (
+          {definition.form_schema
+            .filter((field) => fieldVisibility.get(field.key) !== false)
+            .map((field) => (
             <div
               key={field.key}
               className={`mobile-generic-field ${
@@ -535,7 +548,7 @@ export function MobileGenericApprovalCreatePage() {
               </span>
               {renderField(field)}
             </div>
-          ))}
+            ))}
           {!definition.form_schema.length && (
             <div className="mobile-empty-note">该审批暂未配置表单字段</div>
           )}

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from backend.generic_approvals import _required_missing
+
 
 def create_catalog(client, allow_withdraw: bool = True) -> dict:
     response = client.post(
@@ -436,3 +438,52 @@ def test_generic_approval_attachment_can_be_previewed_by_creator_only(
         f"/api/approval-requests/{draft_id}/files/{file_meta['stored_name']}"
     )
     assert denied.status_code == 403
+
+
+def test_option_linkage_controls_required_field_validation():
+    fields = [
+        {
+            "key": "bank_type",
+            "label": "银行类型",
+            "type": "select",
+            "required": True,
+            "options": ["对公", "对私"],
+            "settings": {
+                "option_linkages": [
+                    {"option": "对公", "field_keys": ["bank_name"]}
+                ]
+            },
+        },
+        {
+            "key": "bank_name",
+            "label": "开户行",
+            "type": "text",
+            "required": True,
+            "options": [],
+        },
+        {
+            "key": "channels",
+            "label": "渠道",
+            "type": "multi_select",
+            "required": False,
+            "options": ["线上", "线下"],
+            "settings": {
+                "option_linkages": [
+                    {"option": "线上", "field_keys": ["website"]}
+                ]
+            },
+        },
+        {
+            "key": "website",
+            "label": "网址",
+            "type": "text",
+            "required": True,
+            "options": [],
+        },
+    ]
+
+    assert _required_missing(fields, {"bank_type": "对私"}) == []
+    assert _required_missing(fields, {"bank_type": "对公"}) == ["开户行"]
+    assert _required_missing(
+        fields, {"bank_type": "对私", "channels": ["线上"]}
+    ) == ["网址"]

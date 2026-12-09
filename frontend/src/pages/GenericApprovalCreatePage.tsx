@@ -23,6 +23,7 @@ import dayjs from "dayjs";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
+  buildApprovalFieldVisibility,
   defaultValueForField,
   isEmptyApprovalValue,
   type ApprovalFormValue,
@@ -157,6 +158,15 @@ export function GenericApprovalCreatePage() {
     return result;
   }, [departments]);
 
+  const fieldVisibility = useMemo(
+    () =>
+      buildApprovalFieldVisibility(
+        definition?.form_schema || [],
+        values,
+      ),
+    [definition, values],
+  );
+
   const selectedIdForName = (name: string): number | null => {
     for (const [id, displayName] of memberById.entries()) {
       if (displayName === name) return id;
@@ -176,6 +186,7 @@ export function GenericApprovalCreatePage() {
       ) {
         return false;
       }
+      if (fieldVisibility.get(field.key) === false) return false;
       return field.required && isEmptyApprovalValue(values[field.key]);
     });
     if (missing.length) {
@@ -520,7 +531,9 @@ export function GenericApprovalCreatePage() {
             <Tag bordered={false}>{definition.category}</Tag>
           </div>
           <div className="generic-approval-fields">
-            {definition.form_schema.map((field) => (
+            {definition.form_schema
+              .filter((field) => fieldVisibility.get(field.key) !== false)
+              .map((field) => (
               <div
                 key={field.key}
                 className={`generic-approval-field ${
@@ -540,7 +553,7 @@ export function GenericApprovalCreatePage() {
                 </span>
                 {renderField(field)}
               </div>
-            ))}
+              ))}
           </div>
           <div className="generic-approval-actions">
             <Button onClick={() => navigate("/approvals/launch")}>

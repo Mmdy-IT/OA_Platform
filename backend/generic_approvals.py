@@ -272,15 +272,117 @@ def _create_cc(
         )
 
 
+def _selected_options(field: dict, value: Any) -> list[str]:
+    if isinstance(value, list):
+        return [str(item).strip() for item in value if str(item).strip()]
+    text = "" if value is None else str(value).strip()
+    if not text:
+        return []
+    if str(field.get("type") or "") == "multi_select":
+        return [item.strip() for item in text.split("、") if item.strip()]
+    return [text]
+
+
+def _condition_matches(value: Any, operator: str, target: str) -> bool:
+    values = (
+        [str(item) for item in value]
+        if isinstance(value, list)
+        else []
+    )
+    text = "" if value is None else str(value)
+    empty = len(values) == 0 if isinstance(value, list) else not text.strip()
+    if operator == "empty":
+        return empty
+    if operator == "not_empty":
+        return not empty
+    if operator == "eq":
+        return target in values if isinstance(value, list) else text.strip() == target.strip()
+    if operator == "ne":
+        return target not in values if isinstance(value, list) else text.strip() != target.strip()
+    if operator == "contains":
+        return target in values if isinstance(value, list) else target in text
+    try:
+        left = float(text)
+        right = float(target)
+    except (TypeError, ValueError):
+        return False
+    if operator == "gt":
+        return left > right
+    if operator == "gte":
+        return left >= right
+    if operator == "lt":
+        return left < right
+    if operator == "lte":
+        return left <= right
+    return False
+
+
+def _option_linkage_targets(
+    form_schema: list[dict],
+) -> dict[str, list[tuple[dict, str]]]:
+    targets: dict[str, list[tuple[dict, str]]] = {}
+    for controller in form_schema:
+        settings = controller.get("settings") or {}
+        linkages = settings.get("option_linkages") if isinstance(settings, dict) else None
+        if not isinstance(linkages, list):
+            continue
+        for linkage in linkages:
+            if not isinstance(linkage, dict):
+                continue
+            option = str(linkage.get("option") or "").strip()
+            field_keys = linkage.get("field_keys")
+            if not option or not isinstance(field_keys, list):
+                continue
+            for key in field_keys:
+                target_key = str(key or "").strip()
+                if target_key:
+                    targets.setdefault(target_key, []).append(
+                        (controller, option)
+                    )
+    return targets
+
+
+def _field_visible(
+    field: dict,
+    values: dict[str, Any],
+    linkage_targets: dict[str, list[tuple[dict, str]]],
+) -> bool:
+    visibility = field.get("visibility") or {}
+    if isinstance(visibility, dict) and visibility.get("field_key"):
+        matched = _condition_matches(
+            values.get(str(visibility.get("field_key"))),
+            str(visibility.get("operator") or "eq"),
+            str(visibility.get("value") or ""),
+        )
+        if str(visibility.get("action") or "show") == "hide":
+            if matched:
+                return False
+        elif not matched:
+            return False
+    links = linkage_targets.get(str(field.get("key") or ""))
+    if links:
+        return any(
+            option
+            in _selected_options(
+                controller, values.get(str(controller.get("key") or ""))
+            )
+            for controller, option in links
+        )
+    return True
+
+
 def _required_missing(
     form_schema: list[dict], values: dict[str, Any]
 ) -> list[str]:
     missing = []
+    linkage_targets = _option_linkage_targets(form_schema)
     for field in form_schema:
         field_type = str(field.get("type") or "text")
         if field_type in {"description", "formula", "serial_number"}:
             continue
         if not field.get("required", True):
+            continue
+        if not _field_visible(field, values, linkage_targets):
             continue
         key = str(field.get("key") or "")
         value = values.get(key)
