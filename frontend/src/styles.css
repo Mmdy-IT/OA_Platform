@@ -4421,6 +4421,34 @@ button.template-card:hover {
 .editor-panel-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .editor-status { display: inline-flex; padding: 4px 8px; align-items: center; gap: 6px; border-radius: 5px; color: #28765f; background: #edf9f4; font-size: 8.5px; font-weight: 550; }
 
+.editor-status-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.template-flow-edit-button.ant-btn {
+  border-color: #5c6948 !important;
+  color: #465132 !important;
+  background: #eef2e8 !important;
+  box-shadow: 0 4px 12px rgba(70, 81, 50, 0.14);
+}
+
+.template-flow-edit-button.ant-btn:hover {
+  border-color: #465132 !important;
+  color: #35442c !important;
+  background: #e2e9da !important;
+}
+
+.template-flow-drawer .ant-drawer-body {
+  padding: 18px;
+  background: #f7f9f3;
+}
+
+.template-flow-drawer .approval-flow-designer {
+  min-height: calc(100vh - 130px);
+}
+
 .editor-meta-grid { display: grid; margin-top: 18px; grid-template-columns: minmax(0, 1.15fr) minmax(150px, 0.55fr) minmax(160px, 0.55fr) 210px; gap: 0 15px; }
 .editor-meta-grid .composer-field { margin-top: 0; }
 .editor-description-field { grid-column: span 4; }

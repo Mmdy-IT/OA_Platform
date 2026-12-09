@@ -41,7 +41,7 @@ export function TemplatesPage() {
 
   const load = async () => {
     try {
-      const result = await api.templates();
+      const result = await api.templates({ mine: true });
       setTemplates(result.items);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "模板列表加载失败");
@@ -156,7 +156,7 @@ export function TemplatesPage() {
       <PageHeader
         eyebrow="TEMPLATE LIBRARY"
         title="合同模板"
-        description="支持上传 Word/PDF 后在线排版，也支持新建模板。模板更新不影响已创建合同。"
+        description="模板保存后仅进入模板库，发布后才会出现在「发起审批 / 合同与用章」。默认仅显示本人模板，管理员可查看全部。"
         actions={
           <>
             <input
@@ -242,6 +242,12 @@ export function TemplatesPage() {
                     <div className="template-card-badges">
                       <Tag bordered={false}>{template.category}</Tag>
                       <span>{template.version}</span>
+                      <Tag
+                        color={template.is_published ? "success" : "default"}
+                        bordered={false}
+                      >
+                        {template.is_published ? "已发布" : "未发布"}
+                      </Tag>
                       {template.status === "archived" && <Tag color="default">已归档</Tag>}
                     </div>
                   </div>

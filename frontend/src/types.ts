@@ -150,8 +150,10 @@ export interface Template {
   content: string;
   fields: TemplateField[];
   approval_flow_id: number | null;
+  approval_catalog_id: number | null;
   version: string;
   status: "active" | "archived";
+  is_published: boolean;
   created_by: number;
   created_at: string;
   updated_at: string;

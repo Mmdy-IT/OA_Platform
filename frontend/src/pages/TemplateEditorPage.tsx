@@ -1,4 +1,5 @@
 import {
+  ApartmentOutlined,
   ArrowLeftOutlined,
   CheckCircleOutlined,
   CodeOutlined,
@@ -8,6 +9,7 @@ import {
   FileProtectOutlined,
   InfoCircleOutlined,
   PlusOutlined,
+  RocketOutlined,
   SaveOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
@@ -27,8 +29,14 @@ import {
 } from "antd";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import {
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { api, ApiError } from "../api";
+import { ApprovalFlowDesigner } from "../components/ApprovalFlowDesigner";
 import { ContractPaper } from "../components/ContractPaper";
 import { PageHeader } from "../components/PageHeader";
 import { RichTextEditor } from "../components/RichTextEditor";
@@ -55,7 +63,8 @@ import {
   isSystemAmountField,
 } from "../money";
 import type {
-  ApprovalFlowOption,
+  ApprovalFieldType,
+  ApprovalFormField,
   TemplateField,
   TemplateFieldType,
   TemplateImportDraft,
@@ -138,7 +147,9 @@ export function TemplateEditorPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const isEdit = !!id;
+  const currentId = isEdit && id ? Number(id) : null;
   const editorRef = useRef<Editor | null>(null);
   const fieldListRef = useRef<HTMLDivElement>(null);
   const importDraft = (location.state as { importDraft?: TemplateImportDraft } | null)?.importDraft;
@@ -148,12 +159,14 @@ export function TemplateEditorPage() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [activeFields, setActiveFields] = useState<string[]>([]);
   const [templateStatus, setTemplateStatus] = useState<"active" | "archived">("active");
+  const [isPublished, setIsPublished] = useState(false);
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
   const [storedCategories, setStoredCategories] = useState<string[]>([]);
   const [version, setVersion] = useState("V1.0");
   const [approvalFlowId, setApprovalFlowId] = useState<number | null>(null);
-  const [approvalFlowOptions, setApprovalFlowOptions] = useState<ApprovalFlowOption[]>([]);
+  const [flowCatalogId, setFlowCatalogId] = useState<number | null>(null);
+  const [flowOpen, setFlowOpen] = useState(false);
   const [description, setDescription] = useState("");
   const [instructions, setInstructions] = useState("");
   const [content, setContent] = useState("");
@@ -171,21 +184,6 @@ export function TemplateEditorPage() {
       })
       .catch(() => {
         if (active) setStoredCategories([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    api
-      .approvalFlowOptions()
-      .then((result) => {
-        if (active) setApprovalFlowOptions(result.items);
-      })
-      .catch(() => {
-        if (active) setApprovalFlowOptions([]);
       });
     return () => {
       active = false;
@@ -226,7 +224,15 @@ export function TemplateEditorPage() {
         setContent(template.content);
         setFields(ensureTemplateSystemFields(template.fields));
         setTemplateStatus(template.status);
+        setIsPublished(template.is_published);
+        setFlowCatalogId(template.approval_catalog_id);
         setApprovalFlowId(template.approval_flow_id ?? null);
+        if (
+          searchParams.get("flow") === "1" &&
+          template.approval_catalog_id
+        ) {
+          setFlowOpen(true);
+        }
       })
       .catch((caught) => {
         if (active) setError(caught instanceof ApiError ? caught.message : "模板加载失败");
@@ -237,7 +243,7 @@ export function TemplateEditorPage() {
     return () => {
       active = false;
     };
-  }, [id, isEdit]);
+  }, [id, isEdit, searchParams]);
 
   const placeholderKeys = useMemo(() => extractPlaceholderKeys(content), [content]);
   const fieldKeys = fields.map((field) => field.key);
@@ -255,6 +261,20 @@ export function TemplateEditorPage() {
       fields
         .map((field, index) => ({ field, index }))
         .filter(({ field }) => !isSystemTemplateField(field)),
+    [fields],
+  );
+  const flowFormFields = useMemo<ApprovalFormField[]>(
+    () =>
+      fields.map((field) => ({
+        key: field.key,
+        label: field.label || field.key,
+        type: (field.type === "currency"
+          ? "amount"
+          : field.type) as ApprovalFieldType,
+        required: field.required,
+        placeholder: field.placeholder,
+        options: field.options,
+      })),
     [fields],
   );
   const duplicateKeys = fieldKeys.filter((key, index) => key && fieldKeys.indexOf(key) !== index);
@@ -396,24 +416,67 @@ export function TemplateEditorPage() {
     };
   };
 
-  const save = async () => {
+  const persistTemplate = async (
+    options: {
+      publish?: boolean;
+      openFlow?: boolean;
+    } = {},
+  ) => {
     const payload = validate();
-    if (!payload) return;
+    if (!payload) return null;
     setSaving(true);
     try {
-      if (isEdit) {
-        const result = await api.updateTemplate(id || "", payload);
-        message.success(`模板已更新至 ${result.version}`);
+      let result: Awaited<ReturnType<typeof api.createTemplate>>;
+      if (currentId) {
+        result = await api.updateTemplate(currentId, payload);
       } else {
-        const result = await api.createTemplate(payload);
-        message.success(`模板已创建（${result.version}）`);
+        result = await api.createTemplate(payload);
+      }
+      if (options.publish) {
+        result = await api.publishTemplate(result.id);
+      }
+      setTemplateStatus(result.status);
+      setIsPublished(result.is_published);
+      setFlowCatalogId(result.approval_catalog_id);
+      setApprovalFlowId(result.approval_flow_id ?? null);
+      setVersion(result.version);
+      if (options.publish) {
+        message.success("模板已发布，已同步到「发起审批 / 合同与用章」");
+      } else if (options.openFlow) {
+        message.success("模板已保存");
+      } else {
+        message.success(
+          currentId
+            ? `模板已保存至 ${result.version}`
+            : `模板已创建（${result.version}），尚未发布`,
+        );
+      }
+      if (options.openFlow) {
+        if (currentId) {
+          setFlowOpen(true);
+        } else {
+          navigate(`/templates/${result.id}/edit?flow=1`, {
+            replace: true,
+          });
+        }
+        return result;
       }
       navigate("/templates");
+      return result;
     } catch (caught) {
       message.error(caught instanceof ApiError ? caught.message : "保存失败，请稍后重试");
+      return null;
     } finally {
       setSaving(false);
     }
+  };
+
+  const openFlowDesigner = async () => {
+    if (!currentId || !flowCatalogId) {
+      await persistTemplate({ openFlow: true });
+      return;
+    }
+    setFlowOpen(true);
   };
 
   if (loading) {
@@ -440,7 +503,51 @@ export function TemplateEditorPage() {
           <>
             <Button icon={<ArrowLeftOutlined />} onClick={() => navigate("/templates")}>返回</Button>
             <Button icon={<EyeOutlined />} onClick={() => setPreviewOpen(true)}>预览</Button>
-            <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={save}>保存模板</Button>
+            <Button
+              type="primary"
+              ghost
+              className="template-flow-edit-button"
+              icon={<ApartmentOutlined />}
+              loading={saving}
+              disabled={category.trim() === "通用类"}
+              title={
+                category.trim() === "通用类"
+                  ? "通用类模板随主合同签署，无需配置审批流程"
+                  : undefined
+              }
+              onClick={() => void openFlowDesigner()}
+            >
+              编辑流程
+            </Button>
+            <Button
+              icon={<SaveOutlined />}
+              loading={saving}
+              onClick={() => void persistTemplate()}
+            >
+              保存模板
+            </Button>
+            <Button
+              type="primary"
+              icon={<RocketOutlined />}
+              loading={saving}
+              disabled={
+                isPublished ||
+                templateStatus === "archived" ||
+                category.trim() === "通用类"
+              }
+              title={
+                category.trim() === "通用类"
+                  ? "通用类模板随主合同签署，无需发布"
+                  : undefined
+              }
+              onClick={() => void persistTemplate({ publish: true })}
+            >
+              {category.trim() === "通用类"
+                ? "通用类无需发布"
+                : isPublished
+                  ? "已发布"
+                  : "发布模板"}
+            </Button>
           </>
         }
       />
@@ -478,7 +585,12 @@ export function TemplateEditorPage() {
       <div className="panel editor-meta-panel">
         <div className="editor-panel-title">
           <div><span className="panel-eyebrow">TEMPLATE PROFILE</span><h3>基本信息</h3></div>
-          <span className="editor-status"><span className="status-dot" />{templateStatus === "active" ? "有效模板" : "已归档"}</span>
+          <div className="editor-status-group">
+            <Tag color={isPublished ? "success" : "default"} bordered={false}>
+              {isPublished ? "已发布" : "未发布"}
+            </Tag>
+            <span className="editor-status"><span className="status-dot" />{templateStatus === "active" ? "有效模板" : "已归档"}</span>
+          </div>
         </div>
         <div className="editor-meta-grid">
           <div className="composer-field">
@@ -507,19 +619,17 @@ export function TemplateEditorPage() {
             </div>
           </div>
           <div className="composer-field">
-            <label htmlFor="template-approval-flow">审批流程</label>
-            <Select
-              id="template-approval-flow"
-              size="large"
-              allowClear
-              value={approvalFlowId ?? undefined}
-              placeholder="未绑定，提交后使用法务单节点审核"
-              onChange={(value) => setApprovalFlowId(value ?? null)}
-              options={approvalFlowOptions.map((flow) => ({
-                value: flow.id,
-                label: `${flow.name} · ${flow.version}`,
-              }))}
-            />
+            <label>发布状态</label>
+            <div className="auto-version-field">
+              <Tag color={isPublished ? "success" : "default"} bordered={false}>
+                {isPublished ? "已发布" : "未发布"}
+              </Tag>
+              <span>
+                {isPublished
+                  ? "已显示在「发起审批 / 合同与用章」"
+                  : "发布后才会显示在「发起审批 / 合同与用章」"}
+              </span>
+            </div>
           </div>
           <div className="composer-field editor-description-field">
             <label htmlFor="template-description">合同说明</label>
@@ -668,7 +778,7 @@ export function TemplateEditorPage() {
             <div className="check-row"><CheckCircleOutlined className={hasRichContent(content) ? "ok" : ""} /><span>已填写合同正文</span></div>
             <div className="check-row"><CheckCircleOutlined className={fields.length ? "ok" : ""} /><span>已配置空白项</span></div>
             <div className="check-row"><CheckCircleOutlined className={!missingDefinitions.length && !duplicateKeys.length && !invalidKeys.length ? "ok" : ""} /><span>占位符与字段定义一致</span></div>
-            <div className="editor-check-note">保存后，模板即出现在业务人员的模板选择列表中。</div>
+            <div className="editor-check-note">保存只会进入「合同模板」；点击“发布模板”后才会出现在「发起审批 / 合同与用章」。</div>
           </div>
         </div>
       </div>
@@ -697,6 +807,40 @@ export function TemplateEditorPage() {
             highlight={false}
           />
         </div>
+      </Drawer>
+
+      <Drawer
+        open={flowOpen}
+        onClose={() => setFlowOpen(false)}
+        width="min(1180px, 96vw)"
+        title={`审批流程 · ${name || "未命名模板"}`}
+        className="template-flow-drawer"
+      >
+        {flowCatalogId ? (
+          <ApprovalFlowDesigner
+            open={flowOpen}
+            catalogId={flowCatalogId}
+            catalogName={`${name || "合同"}审批`}
+            catalogDescription={description}
+            formFields={flowFormFields}
+            onSaved={() => undefined}
+          />
+        ) : (
+          <Alert
+            type="info"
+            showIcon
+            message={
+              category.trim() === "通用类"
+                ? "通用类模板无需配置审批流程"
+                : "请先保存模板"
+            }
+            description={
+              category.trim() === "通用类"
+                ? "通用类模板仅随主合同签署，不会单独进入审批流程。"
+                : "保存模板后会生成对应的审批项，然后即可在这里配置审批流程。"
+            }
+          />
+        )}
       </Drawer>
     </div>
   );

@@ -163,7 +163,8 @@ def test_new_template_creates_linked_approval_without_duplicate_launch_entry(
     assert created.status_code == 201, created.text
     template_id = created.json()["id"]
 
-    catalog = client.get("/api/approval-catalog")
+    login_as(client, "admin", "Admin@123")
+    catalog = client.get("/api/approval-catalog", params={"scope": "all"})
     assert catalog.status_code == 200, catalog.text
     matches = [
         item
@@ -173,14 +174,34 @@ def test_new_template_creates_linked_approval_without_duplicate_launch_entry(
     assert len(matches) == 1
     assert matches[0]["template_id"] == template_id
     assert matches[0]["category"] == "合同及用章"
-    assert matches[0]["status"] == "active"
+    assert matches[0]["status"] == "disabled"
 
+    login_as(client, "legal", "Legal@123")
     launch = client.get("/api/approval-launch-data")
     assert launch.status_code == 200, launch.text
     payload = launch.json()
-    assert any(item["name"] == name for item in payload["templates"])
+    assert not any(item["name"] == name for item in payload["templates"])
     assert not any(
         item["name"] == f"{name}审批" for item in payload["catalog"]
+    )
+
+    published = client.post(f"/api/templates/{template_id}/publish")
+    assert published.status_code == 200, published.text
+    assert published.json()["is_published"] is True
+
+    login_as(client, "admin", "Admin@123")
+    catalog = client.get("/api/approval-catalog", params={"scope": "all"})
+    matches = [
+        item
+        for item in catalog.json()["items"]
+        if item["name"] == f"{name}审批"
+    ]
+    assert len(matches) == 1
+    assert matches[0]["status"] == "active"
+    login_as(client, "legal", "Legal@123")
+    launch = client.get("/api/approval-launch-data")
+    assert any(
+        item["name"] == name for item in launch.json()["templates"]
     )
 
 
@@ -212,6 +233,8 @@ def test_general_template_skips_approval_and_existing_main_templates_are_backfil
     )
     assert main.status_code == 201, main.text
     main_id = main.json()["id"]
+    published_main = client.post(f"/api/templates/{main_id}/publish")
+    assert published_main.status_code == 200, published_main.text
     with db.db_cursor(commit=True) as conn:
         conn.execute(
             "DELETE FROM oa_approval_catalog WHERE template_id = ?", (main_id,)
@@ -228,6 +251,35 @@ def test_general_template_skips_approval_and_existing_main_templates_are_backfil
     assert len(synced) == 1
     assert synced[0]["name"] == "历史主合同模板审批"
     assert synced[0]["status"] == "active"
+
+
+def test_template_manage_list_is_scoped_to_creator_unless_admin(
+    client, login_as
+):
+    login_as(client, "admin", "Admin@123")
+    created = client.post(
+        "/api/templates",
+        json=_payload(
+            "<p>甲方：{{甲方}}</p>",
+            [{"key": "甲方", "label": "甲方"}],
+            name="管理员私有模板",
+        ),
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["is_published"] is False
+    template_id = created.json()["id"]
+
+    login_as(client, "legal", "Legal@123")
+    legal_items = client.get(
+        "/api/templates", params={"mine": "true"}
+    ).json()["items"]
+    assert all(item["id"] != template_id for item in legal_items)
+
+    login_as(client, "admin", "Admin@123")
+    admin_items = client.get(
+        "/api/templates", params={"mine": "true"}
+    ).json()["items"]
+    assert any(item["id"] == template_id for item in admin_items)
 
 
 def test_docx_import_extracts_chinese_placeholders_and_table(client, login_as):

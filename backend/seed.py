@@ -134,8 +134,8 @@ def seed_database() -> None:
                 """
                 INSERT INTO templates(
                     name, contract_code, category, description, instructions, content, fields_json,
-                    version, status, created_by, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
+                    version, status, is_published, created_by, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', 1, ?, ?, ?)
                 """,
                 (
                     item["name"],

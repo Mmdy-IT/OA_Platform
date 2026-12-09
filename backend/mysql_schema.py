@@ -104,6 +104,7 @@ MYSQL_SCHEMA_STATEMENTS: tuple[str, ...] = (
         approval_flow_id BIGINT NULL,
         version VARCHAR(50) NOT NULL DEFAULT 'V1.0',
         status VARCHAR(20) NOT NULL DEFAULT 'active',
+        is_published TINYINT NOT NULL DEFAULT 0,
         created_by BIGINT NULL,
         created_at VARCHAR(40) NOT NULL,
         updated_at VARCHAR(40) NOT NULL,

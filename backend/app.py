@@ -165,7 +165,7 @@ def _sync_template_approval(
 ) -> None:
     template = conn.execute(
         """
-        SELECT name, category, description, status
+        SELECT name, category, description, status, is_published
           FROM templates
          WHERE id = ?
         """,
@@ -193,12 +193,16 @@ def _sync_template_approval(
         return
     approval_name = f"{template['name']}审批"[:120]
     description = str(template["description"] or "").strip()[:500]
+    published = bool(template["is_published"])
+    desired_status = (
+        "active" if template["status"] == "active" and published else "disabled"
+    )
     if existing:
         conn.execute(
             """
             UPDATE oa_approval_catalog
                SET name = ?, category = ?, description = ?,
-                   status = CASE WHEN ? = 'active' THEN status ELSE 'disabled' END,
+                   status = ?,
                    updated_at = ?
              WHERE id = ?
             """,
@@ -206,7 +210,7 @@ def _sync_template_approval(
                 approval_name,
                 TEMPLATE_APPROVAL_CATEGORY,
                 description,
-                template["status"],
+                desired_status,
                 now,
                 existing["id"],
             ),
@@ -229,7 +233,7 @@ def _sync_template_approval(
             TEMPLATE_APPROVAL_CATEGORY,
             description,
             json.dumps(_template_approval_settings(), ensure_ascii=False),
-            "active" if template["status"] == "active" else "disabled",
+            desired_status,
             next_sort_order,
             created_by,
             now,
@@ -405,6 +409,9 @@ def _feishu_login_error(code: str) -> RedirectResponse:
 def _template_dict(row) -> dict:
     data = dict(row)
     data["fields"] = _filter_system_fields(_load_json(data.pop("fields_json", "[]"), []))
+    data["is_published"] = bool(data.get("is_published"))
+    if data.get("approval_catalog_id") is not None:
+        data["approval_catalog_id"] = int(data["approval_catalog_id"])
     return data
 
 
@@ -1019,6 +1026,9 @@ def _fetch_template(conn, template_id: int, user: dict | None = None) -> dict:
     row = conn.execute(
         """
         SELECT t.*, u.display_name AS creator_name,
+               (SELECT id FROM oa_approval_catalog ac
+                 WHERE ac.template_id = t.id ORDER BY ac.id ASC LIMIT 1)
+                   AS approval_catalog_id,
                (SELECT COUNT(*) FROM contracts c WHERE c.template_id = t.id) AS usage_count
           FROM templates t
           LEFT JOIN users u ON u.id = t.created_by
@@ -1031,7 +1041,7 @@ def _fetch_template(conn, template_id: int, user: dict | None = None) -> dict:
     if (
         user
         and "templates" not in set(user.get("permissions") or [])
-        and row["status"] != "active"
+        and (row["status"] != "active" or not bool(row["is_published"]))
     ):
         raise HTTPException(status_code=404, detail="合同模板不存在")
     return _template_dict(row)
@@ -1308,7 +1318,8 @@ def dashboard(user: dict = Depends(require_permission("dashboard"))):
 
         counts = {row["status"]: row["total"] for row in counts_rows}
         template_count = conn.execute(
-            "SELECT COUNT(*) AS total FROM templates WHERE status = 'active'"
+            "SELECT COUNT(*) AS total FROM templates "
+            "WHERE status = 'active' AND is_published = 1"
         ).fetchone()["total"]
 
     stats = {
@@ -1467,15 +1478,21 @@ def warehouses(_user: dict = Depends(require_permission("contracts", "templates"
 def list_templates(
     q: str = "",
     template_status: str = Query(default="", alias="status"),
+    mine: bool = False,
     user: dict = Depends(get_current_user),
 ):
     clauses = []
     params: list = []
-    if "templates" not in set(user.get("permissions") or []):
-        clauses.append("t.status = 'active'")
-    elif template_status in {"active", "archived"}:
-        clauses.append("t.status = ?")
-        params.append(template_status)
+    can_manage = "templates" in set(user.get("permissions") or [])
+    if not can_manage:
+        clauses.append("t.status = 'active' AND t.is_published = 1")
+    else:
+        if mine and not has_role(user, "admin"):
+            clauses.append("(t.created_by = ? OR t.created_by IS NULL)")
+            params.append(user["id"])
+        if template_status in {"active", "archived"}:
+            clauses.append("t.status = ?")
+            params.append(template_status)
     if q.strip():
         clauses.append("(t.name LIKE ? OR t.category LIKE ? OR t.description LIKE ?)")
         keyword = f"%{q.strip()}%"
@@ -1485,6 +1502,9 @@ def list_templates(
         rows = conn.execute(
             f"""
             SELECT t.*, u.display_name AS creator_name,
+                   (SELECT id FROM oa_approval_catalog ac
+                     WHERE ac.template_id = t.id ORDER BY ac.id ASC LIMIT 1)
+                       AS approval_catalog_id,
                    (SELECT COUNT(*) FROM contracts c WHERE c.template_id = t.id) AS usage_count
               FROM templates t
               LEFT JOIN users u ON u.id = t.created_by
@@ -1668,7 +1688,7 @@ def _approval_item_groups(conn) -> list[dict]:
         """
         SELECT id, name
           FROM templates
-         WHERE status = 'active' AND category <> '通用类'
+         WHERE status = 'active' AND is_published = 1 AND category <> '通用类'
          ORDER BY id ASC
         """
     ).fetchall()
@@ -1892,7 +1912,7 @@ def approval_launch_data(user: dict = Depends(get_current_user)):
             """
             SELECT id, name, category
               FROM templates
-             WHERE status = 'active' AND category <> '通用类'
+             WHERE status = 'active' AND is_published = 1 AND category <> '通用类'
              ORDER BY id ASC
             """
         ).fetchall()
@@ -2983,8 +3003,9 @@ def create_template(
             """
             INSERT INTO templates(
                 name, contract_code, category, description, instructions, content, fields_json,
-                approval_flow_id, version, status, created_by, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
+                approval_flow_id, version, status, is_published,
+                created_by, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 0, ?, ?, ?)
             """,
             (
                 data["name"],
@@ -3071,6 +3092,37 @@ def archive_template(
             (utcnow(), template_id),
         )
     return {"ok": True, "message": "模板已归档，历史合同不受影响"}
+
+
+@app.post("/api/templates/{template_id}/publish")
+def publish_template(
+    template_id: int,
+    user: dict = Depends(require_permission("templates")),
+):
+    with db_cursor(commit=True) as conn:
+        row = conn.execute(
+            "SELECT id, status, category FROM templates WHERE id = ?",
+            (template_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="合同模板不存在")
+        if str(row["status"]) != "active":
+            raise HTTPException(status_code=409, detail="已归档模板不能发布")
+        if str(row["category"] or "").strip() == "通用类":
+            raise HTTPException(
+                status_code=422,
+                detail="通用类模板随主合同签署，无需单独发布",
+            )
+        conn.execute(
+            """
+            UPDATE templates
+               SET is_published = 1, updated_at = ?
+             WHERE id = ?
+            """,
+            (utcnow(), template_id),
+        )
+        _sync_template_approval(conn, template_id, created_by=user["id"])
+        return _fetch_template(conn, template_id, user)
 
 
 @app.delete("/api/templates/{template_id}/permanent")

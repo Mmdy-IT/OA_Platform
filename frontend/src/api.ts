@@ -221,10 +221,11 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  templates: (params?: { q?: string; status?: string }) => {
+  templates: (params?: { q?: string; status?: string; mine?: boolean }) => {
     const search = new URLSearchParams();
     if (params?.q) search.set("q", params.q);
     if (params?.status) search.set("status", params.status);
+    if (params?.mine) search.set("mine", "true");
     const query = search.toString();
     return request<ListResponse<Template>>(`/templates${query ? `?${query}` : ""}`);
   },
@@ -496,6 +497,8 @@ export const api = {
   },
   archiveTemplate: (id: number | string) =>
     request<{ ok: boolean; message: string }>(`/templates/${id}`, { method: "DELETE" }),
+  publishTemplate: (id: number | string) =>
+    request<Template>(`/templates/${id}/publish`, { method: "POST" }),
   permanentlyDeleteTemplate: (id: number | string) =>
     request<{ ok: boolean; message: string }>(`/templates/${id}/permanent`, {
       method: "DELETE",
