@@ -173,7 +173,8 @@ export function ApprovalDataPage() {
             disabled={
               item.source === "generic" &&
               item.status !== "draft" &&
-              item.status !== "canceled"
+              item.status !== "canceled" &&
+              item.status !== "rejected"
             }
           >
             删除

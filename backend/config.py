@@ -105,6 +105,18 @@ def password_login_enabled() -> bool:
     )
 
 
+def feishu_bot_notify_enabled() -> bool:
+    """审批机器人卡片推送开关，默认关闭（详见 README「飞书审批通知」）。"""
+    return _as_bool(
+        get_setting(
+            "feishu_bot",
+            "notify_enabled",
+            "OA_FEISHU_BOT_NOTIFY_ENABLED",
+            "false",
+        )
+    )
+
+
 def get_feishu_settings() -> dict[str, object]:
     redirect_uri = get_setting("feishu", "redirect_uri", "OA_FEISHU_REDIRECT_URI", "")
     public_base_url = get_setting(

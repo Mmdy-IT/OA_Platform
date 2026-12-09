@@ -6,13 +6,15 @@ import {
   HomeOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { message } from "antd";
-import { createContext, useContext, useMemo, useState } from "react";
+import { Badge, message } from "antd";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { api } from "../api";
 import { hasPermission, useAuth } from "../auth";
 import { hasRole } from "../roles";
+import { formatDateTime } from "../utils";
 import brandLogo from "../assets/brand-logo-transparent.png";
-import type { PermissionKey } from "../types";
+import type { NotificationItem, PermissionKey } from "../types";
 
 interface MobileNavContextValue {
   openModules: () => void;
@@ -56,6 +58,71 @@ export function MobileLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const [modulesOpen, setModulesOpen] = useState(false);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [messages, setMessages] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      api
+        .notifications()
+        .then((result) => {
+          if (!active) return;
+          setMessages(result.items);
+          setUnreadCount(result.unread_count);
+        })
+        .catch(() => {
+          if (!active) return;
+          setMessages([]);
+          setUnreadCount(0);
+        });
+    };
+    void load();
+    const timer = window.setInterval(load, 60000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const loadMessages = () => {
+    api
+      .notifications()
+      .then((result) => {
+        setMessages(result.items);
+        setUnreadCount(result.unread_count);
+      })
+      .catch(() => undefined);
+  };
+
+  const markAllRead = () => {
+    const keys = messages
+      .filter((item) => !item.read)
+      .flatMap((item) => item.keys);
+    if (!unreadCount || !keys.length) return;
+    api
+      .markNotificationsRead(keys)
+      .then(() => {
+        setUnreadCount(0);
+        setMessages((items) =>
+          items.map((item) => ({ ...item, read: true })),
+        );
+      })
+      .catch(() => undefined);
+  };
+
+  const openInbox = () => {
+    setInboxOpen(true);
+    loadMessages();
+  };
+
+  const openMessage = (item: NotificationItem) => {
+    setInboxOpen(false);
+    markAllRead();
+    navigate(item.link, item.link_state ? { state: item.link_state } : undefined);
+  };
+
   const contractDetail = /^\/contracts\/\d+$/.test(location.pathname);
   const approvalDetail = /^\/approval-requests\/\d+$/.test(
     location.pathname,
@@ -65,7 +132,9 @@ export function MobileLayout() {
   const backPath = contractDetail
     ? detailFrom === "data"
       ? "/approvals/data"
-      : "/contracts"
+      : detailFrom === "center"
+        ? "/approvals/center"
+        : "/contracts"
     : approvalDetail
       ? detailFrom === "data"
         ? "/approvals/data"
@@ -190,8 +259,15 @@ export function MobileLayout() {
               </div>
             </div>
             <div className="mobile-top-actions">
-              <button type="button" className="mobile-icon-button" aria-label="消息">
-                <BellOutlined />
+              <button
+                type="button"
+                className="mobile-icon-button"
+                aria-label="消息"
+                onClick={openInbox}
+              >
+                <Badge count={unreadCount} size="small" offset={[2, -3]}>
+                  <BellOutlined />
+                </Badge>
               </button>
               <button type="button" className="mobile-avatar" onClick={() => navigate("/my")}>
                 {user?.avatar_url ? (
@@ -286,6 +362,48 @@ export function MobileLayout() {
                     </div>
                   ))}
                 </div>
+              </section>
+            </div>
+          )}
+          {inboxOpen && (
+            <div className="mobile-module-overlay" onClick={() => setInboxOpen(false)}>
+              <section
+                className="mobile-module-sheet"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="mobile-drawer-topline">
+                  <span>消息通知</span>
+                  <button
+                    type="button"
+                    className="mobile-icon-button"
+                    onClick={() => setInboxOpen(false)}
+                    aria-label="关闭"
+                  >
+                    <CloseOutlined />
+                  </button>
+                </div>
+                {messages.length ? (
+                  <div className="mobile-inbox-list">
+                    {messages.map((item) => (
+                      <button
+                        type="button"
+                        key={item.id}
+                        className={`mobile-inbox-item${item.read ? "" : " mobile-inbox-unread"}`}
+                        onClick={() => openMessage(item)}
+                      >
+                        <span className={`notification-dot notification-${item.kind}`} />
+                        <span className="mobile-inbox-copy">
+                          <strong>{item.title}</strong>
+                          <span>{item.description}</span>
+                          <small>{formatDateTime(item.created_at)}</small>
+                        </span>
+                        <RightOutlined />
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="mobile-inbox-empty">暂无新消息</div>
+                )}
               </section>
             </div>
           )}

@@ -477,4 +477,13 @@ MYSQL_SCHEMA_STATEMENTS: tuple[str, ...] = (
             CHECK (item_type IN ('catalog', 'template'))
     ) {TABLE_OPTIONS}
     """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_notification_reads (
+        user_id BIGINT NOT NULL,
+        message_key VARCHAR(160) NOT NULL,
+        read_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (user_id, message_key),
+        KEY idx_oa_notification_reads_user (user_id)
+    ) {TABLE_OPTIONS}
+    """,
 )

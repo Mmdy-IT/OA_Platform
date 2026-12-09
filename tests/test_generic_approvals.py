@@ -209,7 +209,9 @@ def test_withdraw_respects_catalog_switch(client, login_as):
     assert "不允许撤回" in withdrawn.json()["detail"]
 
 
-def test_only_draft_or_withdrawn_approvals_can_be_deleted(client, login_as):
+def test_only_draft_withdrawn_or_rejected_approvals_can_be_deleted(
+    client, login_as
+):
     login_as(client, "admin", "Admin@123")
     catalog = create_catalog(client)
     create_flow(client, catalog["id"])
@@ -228,7 +230,7 @@ def test_only_draft_or_withdrawn_approvals_can_be_deleted(client, login_as):
 
     blocked = client.delete(f"/api/approval-requests/{request['id']}")
     assert blocked.status_code == 403, blocked.text
-    assert "仅草稿或已撤回" in blocked.json()["detail"]
+    assert "仅草稿、已撤回或已驳回" in blocked.json()["detail"]
 
     withdrawn = client.post(f"/api/approval-requests/{request['id']}/withdraw")
     assert withdrawn.status_code == 200, withdrawn.text
@@ -237,6 +239,78 @@ def test_only_draft_or_withdrawn_approvals_can_be_deleted(client, login_as):
     denied = client.delete(f"/api/approval-requests/{request['id']}")
     assert denied.status_code == 403, denied.text
     assert "无权删除" in denied.json()["detail"]
+
+    login_as(client, "business", "Business@123")
+    removed = client.delete(f"/api/approval-requests/{request['id']}")
+    assert removed.status_code == 200, removed.text
+    assert (
+        client.get(f"/api/approval-requests/{request['id']}").status_code == 404
+    )
+
+
+def test_rejected_approval_can_be_resubmitted_and_deleted(
+    client, login_as
+):
+    login_as(client, "admin", "Admin@123")
+    catalog = create_catalog(client)
+    create_flow(client, catalog["id"])
+
+    login_as(client, "business", "Business@123")
+    created = client.post(
+        "/api/approval-requests",
+        json={
+            "catalog_id": catalog["id"],
+            "form_values": {"factory": "驳回工厂"},
+            "approver_selections": {},
+        },
+    )
+    assert created.status_code == 201, created.text
+    request = created.json()
+
+    login_as(client, "legal", "Legal@123")
+    rejected = client.post(
+        f"/api/approval-requests/{request['id']}/review",
+        json={"decision": "reject", "comment": "资质材料不全"},
+    )
+    assert rejected.status_code == 200, rejected.text
+
+    login_as(client, "business", "Business@123")
+    current = client.get(f"/api/approval-requests/{request['id']}")
+    assert current.status_code == 200, current.text
+    assert current.json()["status"] == "rejected"
+
+    login_as(client, "legal", "Legal@123")
+    outsider = client.delete(f"/api/approval-requests/{request['id']}")
+    assert outsider.status_code == 403, outsider.text
+    assert "无权删除" in outsider.json()["detail"]
+
+    login_as(client, "business", "Business@123")
+    saved = client.put(
+        f"/api/approval-requests/{request['id']}",
+        json={"form_values": {"factory": "驳回后补充"}},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["form_values"]["factory"] == "驳回后补充"
+
+    resubmitted = client.post(
+        f"/api/approval-requests/{request['id']}/submit",
+        json={
+            "form_values": {"factory": "驳回后补充"},
+            "approver_selections": {},
+        },
+    )
+    assert resubmitted.status_code == 200, resubmitted.text
+    pending = resubmitted.json()
+    assert pending["status"] == "pending"
+    assert pending["current_node_key"] == "legal"
+    assert [task["status"] for task in pending["tasks"]] == ["pending"]
+
+    login_as(client, "legal", "Legal@123")
+    again = client.post(
+        f"/api/approval-requests/{request['id']}/review",
+        json={"decision": "reject", "comment": "仍不完整"},
+    )
+    assert again.status_code == 200, again.text
 
     login_as(client, "business", "Business@123")
     removed = client.delete(f"/api/approval-requests/{request['id']}")

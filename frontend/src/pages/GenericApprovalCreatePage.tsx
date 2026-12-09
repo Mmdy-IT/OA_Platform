@@ -74,7 +74,8 @@ export function GenericApprovalCreatePage() {
       if (
         draft &&
         draft.status !== "draft" &&
-        draft.status !== "canceled"
+        draft.status !== "canceled" &&
+        draft.status !== "rejected"
       ) {
         throw new ApiError("该审批已提交，不能继续编辑草稿", 409);
       }

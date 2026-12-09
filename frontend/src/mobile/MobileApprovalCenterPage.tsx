@@ -1,6 +1,6 @@
 import { AuditOutlined, RightOutlined } from "@ant-design/icons";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { hasPermission, useAuth } from "../auth";
 import type { ContractSummary } from "../types";
@@ -18,6 +18,7 @@ const TABS: { key: TabKey; label: string }[] = [
 
 export function MobileApprovalCenterPage() {
   const { user } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
   const canReview = hasPermission(user, "reviews");
   const [todo, setTodo] = useState<ContractSummary[]>([]);
@@ -26,6 +27,11 @@ export function MobileApprovalCenterPage() {
   const [mine, setMine] = useState<ContractSummary[]>([]);
   const [other, setOther] = useState<ContractSummary[]>([]);
   const [tab, setTab] = useState<TabKey>("todo");
+
+  useEffect(() => {
+    const next = (location.state as { tab?: TabKey } | null)?.tab;
+    if (next && TABS.some((item) => item.key === next)) setTab(next);
+  }, [location.state]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -162,6 +168,7 @@ export function MobileApprovalCenterPage() {
                   contract.source === "generic"
                     ? `/approval-requests/${contract.id}`
                     : `/contracts/${contract.id}`,
+                  { state: { from: "center" } },
                 )
               }
             >

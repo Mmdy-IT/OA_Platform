@@ -79,6 +79,7 @@ from .schemas import (
     BatchReviewRequest,
     BundleRulePayload,
     LoginRequest,
+    NotificationReadRequest,
     PartyCreate,
     PermissionRequestCreate,
     PermissionRequestReview,
@@ -1125,6 +1126,18 @@ def _insert_event(
     )
 
 
+def _queue_feishu_notify(
+    background_tasks: BackgroundTasks,
+    notifier,
+    *args,
+    **kwargs,
+) -> None:
+    """飞书机器人卡片推送开关关闭时跳过投递，审批节点通知改由站内消息承担。"""
+    if not feishu_notify.bot_notify_enabled():
+        return
+    background_tasks.add_task(notifier, *args, **kwargs)
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": "绵绵聚道"}
@@ -1338,69 +1351,309 @@ def dashboard(user: dict = Depends(require_permission("dashboard"))):
     }
 
 
+def _contract_todo_entries(conn, user_id: int) -> list[dict]:
+    rows = conn.execute(
+        """
+        SELECT c.id, c.title, c.contract_no, c.creator_name,
+               COALESCE(
+                   (
+                     SELECT MIN(t.created_at)
+                       FROM contract_approvals ca
+                       JOIN contract_approval_tasks t ON t.approval_id = ca.id
+                      WHERE ca.contract_id = c.id
+                        AND ca.status = 'pending'
+                        AND t.approver_id = ?
+                        AND t.status = 'pending'
+                        AND t.is_active = 1
+                   ),
+                   c.submitted_at,
+                   c.updated_at
+               ) AS todo_at
+          FROM contracts c
+         WHERE c.status = 'pending'
+           AND c.creator_id <> ?
+           AND (
+                 NOT EXISTS (
+                   SELECT 1 FROM contract_approvals ca
+                    WHERE ca.contract_id = c.id AND ca.status = 'pending'
+                 )
+                 OR EXISTS (
+                   SELECT 1
+                     FROM contract_approvals ca
+                     JOIN contract_approval_tasks t ON t.approval_id = ca.id
+                    WHERE ca.contract_id = c.id
+                      AND ca.status = 'pending'
+                      AND t.approver_id = ?
+                      AND t.status = 'pending'
+                      AND t.is_active = 1
+                 )
+               )
+         ORDER BY todo_at DESC
+         LIMIT 50
+        """,
+        (user_id, user_id, user_id),
+    ).fetchall()
+    return [
+        {
+            "key": f"todo:contract:{row['id']}:{row['todo_at'] or ''}",
+            "source": "contract",
+            "title": str(row["title"] or ""),
+            "doc_no": str(row["contract_no"] or ""),
+            "creator": str(row["creator_name"] or ""),
+            "at": str(row["todo_at"] or ""),
+            "single_title": "合同待审核",
+            "link": f"/contracts/{row['id']}",
+            "link_state": {"from": "center"},
+        }
+        for row in rows
+    ]
+
+
+def _approval_todo_entries(conn, user_id: int) -> list[dict]:
+    rows = conn.execute(
+        """
+        SELECT r.id, r.approval_name, r.request_no, r.creator_name,
+               (
+                 SELECT MIN(t.created_at)
+                   FROM approval_request_tasks t
+                  WHERE t.request_id = r.id
+                    AND t.approver_id = ?
+                    AND t.status = 'pending'
+                    AND t.is_active = 1
+               ) AS todo_at
+          FROM approval_requests r
+         WHERE r.status = 'pending'
+           AND r.creator_id <> ?
+           AND EXISTS (
+                 SELECT 1
+                   FROM approval_request_tasks t
+                  WHERE t.request_id = r.id
+                    AND t.approver_id = ?
+                    AND t.status = 'pending'
+                    AND t.is_active = 1
+               )
+         ORDER BY todo_at DESC
+         LIMIT 50
+        """,
+        (user_id, user_id, user_id),
+    ).fetchall()
+    return [
+        {
+            "key": f"todo:approval:{row['id']}:{row['todo_at'] or ''}",
+            "source": "approval",
+            "title": str(row["approval_name"] or ""),
+            "doc_no": str(row["request_no"] or ""),
+            "creator": str(row["creator_name"] or ""),
+            "at": str(row["todo_at"] or ""),
+            "single_title": "审批待处理",
+            "link": f"/approval-requests/{row['id']}",
+            "link_state": {"from": "center"},
+        }
+        for row in rows
+    ]
+
+
+def _result_entries(conn, user_id: int) -> list[dict]:
+    entries: list[dict] = []
+    rows = conn.execute(
+        """
+        SELECT id, title, contract_no, status, review_comment,
+               COALESCE(NULLIF(reviewed_at, ''), updated_at) AS done_at
+          FROM contracts
+         WHERE creator_id = ? AND status IN ('approved', 'rejected')
+         ORDER BY done_at DESC
+         LIMIT 20
+        """,
+        (user_id,),
+    ).fetchall()
+    for row in rows:
+        approved = row["status"] == "approved"
+        entries.append(
+            {
+                "key": f"result:contract:{row['id']}:{row['status']}:{row['done_at'] or ''}",
+                "kind": "approved" if approved else "rejected",
+                "source": "contract",
+                "title": str(row["title"] or ""),
+                "doc_no": str(row["contract_no"] or ""),
+                "detail": (
+                    "可下载正式 PDF"
+                    if approved
+                    else str(row["review_comment"] or "请查看审核意见")
+                ),
+                "at": str(row["done_at"] or ""),
+                "single_title": "合同审核通过" if approved else "合同审核被驳回",
+                "link": f"/contracts/{row['id']}",
+                "link_state": {"from": "center"},
+            }
+        )
+
+    rows = conn.execute(
+        """
+        SELECT r.id, r.approval_name, r.request_no, r.status,
+               (
+                 SELECT t.comment
+                   FROM approval_request_tasks t
+                  WHERE t.request_id = r.id AND t.status = 'rejected'
+                  ORDER BY t.id DESC
+                  LIMIT 1
+               ) AS reject_comment,
+               COALESCE(NULLIF(r.finished_at, ''), r.updated_at) AS done_at
+          FROM approval_requests r
+         WHERE r.creator_id = ? AND r.status IN ('approved', 'rejected')
+         ORDER BY done_at DESC
+         LIMIT 20
+        """,
+        (user_id,),
+    ).fetchall()
+    for row in rows:
+        approved = row["status"] == "approved"
+        comment = str(row["reject_comment"] or "").strip()
+        entries.append(
+            {
+                "key": f"result:approval:{row['id']}:{row['status']}:{row['done_at'] or ''}",
+                "kind": "approved" if approved else "rejected",
+                "source": "approval",
+                "title": str(row["approval_name"] or ""),
+                "doc_no": str(row["request_no"] or ""),
+                "detail": (
+                    "审批已通过"
+                    if approved
+                    else comment or "审批被驳回，请查看详情"
+                ),
+                "at": str(row["done_at"] or ""),
+                "single_title": "审批已通过" if approved else "审批被驳回",
+                "link": f"/approval-requests/{row['id']}",
+                "link_state": {"from": "center"},
+            }
+        )
+    return entries
+
+
+def _aggregate_message(
+    *,
+    kind: str,
+    entries: list[dict],
+    single_title: str,
+    group_title: str,
+    list_link: str,
+    list_state: dict,
+) -> dict:
+    newest = max((entry.get("at") or "" for entry in entries), default="")
+    first = entries[0]
+    if len(entries) == 1:
+        return {
+            "id": first["key"],
+            "kind": kind,
+            "title": single_title,
+            "description": f"{first['title']} · {first.get('detail') or ('发起人 ' + first['creator'])}",
+            "count": 1,
+            "keys": [first["key"]],
+            "link": first["link"],
+            "link_state": first["link_state"],
+            "created_at": newest,
+        }
+    return {
+        "id": f"{kind}:group",
+        "kind": kind,
+        "title": group_title.format(count=len(entries)),
+        "description": f"最新：{first['title']}",
+        "count": len(entries),
+        "keys": [entry["key"] for entry in entries],
+        "link": list_link,
+        "link_state": list_state,
+        "created_at": newest,
+    }
+
+
+def _notification_messages(conn, user: dict) -> list[dict]:
+    user_id = int(user["id"])
+    can_review = "reviews" in set(user.get("permissions") or [])
+    messages: list[dict] = []
+
+    todo: list[dict] = []
+    if can_review:
+        todo.extend(_contract_todo_entries(conn, user_id))
+    todo.extend(_approval_todo_entries(conn, user_id))
+    todo.sort(key=lambda entry: entry["at"], reverse=True)
+    if todo:
+        messages.append(
+            _aggregate_message(
+                kind="todo",
+                entries=todo,
+                single_title=todo[0]["single_title"],
+                group_title="{count} 项审批待处理",
+                list_link="/approvals/center",
+                list_state={"tab": "todo"},
+            )
+        )
+
+    results = _result_entries(conn, user_id)
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for entry in results:
+        groups.setdefault((entry["source"], entry["kind"]), []).append(entry)
+    for (source, outcome), entries in groups.items():
+        approved = outcome == "approved"
+        label = "合同" if source == "contract" else "审批"
+        messages.append(
+            _aggregate_message(
+                kind=outcome,
+                entries=entries,
+                single_title=entries[0]["single_title"],
+                group_title=(
+                    f"{{count}} 份{label}审核通过"
+                    if source == "contract" and approved
+                    else f"{{count}} 份{label}审核被驳回"
+                    if source == "contract"
+                    else f"{{count}} 条审批已通过"
+                    if approved
+                    else f"{{count}} 条审批被驳回"
+                ),
+                list_link="/approvals/center",
+                list_state={"tab": "mine"},
+            )
+        )
+    return messages
+
+
 @app.get("/api/notifications")
 def notifications(user: dict = Depends(get_current_user)):
-    can_review = "reviews" in set(user.get("permissions") or [])
-    items: list[dict] = []
     with db_cursor() as conn:
-        if can_review:
-            rows = conn.execute(
-                """
-                SELECT id, title, contract_no, creator_name, status,
-                       submitted_at, updated_at
-                  FROM contracts
-                 WHERE status = 'pending' AND creator_id != ?
-                 ORDER BY COALESCE(submitted_at, updated_at) DESC
-                 LIMIT 20
-                """,
+        messages = _notification_messages(conn, user)
+        read_keys = {
+            str(row["message_key"])
+            for row in conn.execute(
+                "SELECT message_key FROM oa_notification_reads WHERE user_id = ?",
                 (user["id"],),
             ).fetchall()
-            for row in rows:
-                items.append(
-                    {
-                        "id": f"review-{row['id']}",
-                        "kind": "review",
-                        "title": "待审核合同",
-                        "description": f"{row['title']} · 发起人 {row['creator_name']}",
-                        "contract_id": row["id"],
-                        "contract_no": row["contract_no"],
-                        "status": row["status"],
-                        "created_at": row["submitted_at"] or row["updated_at"],
-                    }
-                )
+        }
+    for message in messages:
+        message["read"] = all(key in read_keys for key in message["keys"])
+    messages.sort(key=lambda message: message.get("created_at") or "", reverse=True)
+    return {
+        "items": messages[:20],
+        "unread_count": sum(1 for message in messages if not message["read"]),
+    }
 
-        rows = conn.execute(
-            """
-            SELECT id, title, contract_no, status, review_comment, updated_at
-              FROM contracts
-             WHERE creator_id = ? AND status IN ('rejected', 'approved')
-             ORDER BY updated_at DESC
-             LIMIT 20
-            """,
-            (user["id"],),
-        ).fetchall()
-        for row in rows:
-            rejected = row["status"] == "rejected"
-            items.append(
-                {
-                    "id": f"status-{row['id']}",
-                    "kind": "rejected" if rejected else "approved",
-                    "title": "合同被驳回" if rejected else "合同审核通过",
-                    "description": (
-                        f"{row['title']} · {row['review_comment'] or '请查看审核意见'}"
-                        if rejected
-                        else f"{row['title']} · 可下载正式 PDF"
-                    ),
-                    "contract_id": row["id"],
-                    "contract_no": row["contract_no"],
-                    "status": row["status"],
-                    "created_at": row["updated_at"],
-                }
+
+@app.post("/api/notifications/read")
+def mark_notifications_read(
+    payload: NotificationReadRequest,
+    user: dict = Depends(get_current_user),
+):
+    keys = [str(key).strip() for key in payload.keys if str(key).strip()]
+    if not keys:
+        return {"marked": 0}
+    now = utcnow()
+    with db_cursor(commit=True) as conn:
+        for key in keys[:200]:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO oa_notification_reads(user_id, message_key, read_at)
+                VALUES (?, ?, ?)
+                """,
+                (user["id"], key, now),
             )
-
-    items.sort(key=lambda item: item.get("created_at") or "", reverse=True)
-    items = items[:20]
-    return {"items": items, "unread_count": len(items)}
+    return {"marked": len(keys[:200])}
 
 
 @app.get("/api/parties")
@@ -2019,8 +2272,10 @@ def create_generic_approval(
         )
     except generic_approvals.GenericApprovalError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    background_tasks.add_task(
-        feishu_notify.notify_generic_approval_pending, item["id"]
+    _queue_feishu_notify(
+        background_tasks,
+        feishu_notify.notify_generic_approval_pending,
+        item["id"],
     )
     return item
 
@@ -2072,8 +2327,10 @@ def submit_generic_approval_draft(
         )
     except generic_approvals.GenericApprovalError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    background_tasks.add_task(
-        feishu_notify.notify_generic_approval_pending, item["id"]
+    _queue_feishu_notify(
+        background_tasks,
+        feishu_notify.notify_generic_approval_pending,
+        item["id"],
     )
     return item
 
@@ -2201,7 +2458,8 @@ def review_generic_approval(
     except generic_approvals.GenericApprovalError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if item["status"] in {"approved", "rejected"}:
-        background_tasks.add_task(
+        _queue_feishu_notify(
+            background_tasks,
             feishu_notify.notify_generic_approval_result,
             request_id,
             decision=payload.decision,
@@ -2209,8 +2467,10 @@ def review_generic_approval(
             reviewer_name=user["display_name"],
         )
     else:
-        background_tasks.add_task(
-            feishu_notify.notify_generic_approval_pending, request_id
+        _queue_feishu_notify(
+            background_tasks,
+            feishu_notify.notify_generic_approval_pending,
+            request_id,
         )
     return item
 
@@ -3861,8 +4121,10 @@ def submit_contract(
                 (row["bundle_id"],),
             ).fetchone()
             if not has_flow:
-                background_tasks.add_task(
-                    feishu_notify.notify_legal_contract_pending, contract_id
+                _queue_feishu_notify(
+                    background_tasks,
+                    feishu_notify.notify_legal_contract_pending,
+                    contract_id,
                 )
             return result
         fields = _fields_used_in_content(
@@ -3945,8 +4207,10 @@ def submit_contract(
             contract_category=row["template_category"],
         )
         if not flow_started:
-            background_tasks.add_task(
-                feishu_notify.notify_legal_contract_pending, contract_id
+            _queue_feishu_notify(
+                background_tasks,
+                feishu_notify.notify_legal_contract_pending,
+                contract_id,
             )
         return _fetch_contract(conn, contract_id, user)
 
@@ -4144,7 +4408,8 @@ def _perform_contract_review(
             review_comment=payload.comment,
             approved_at=now if new_status == "approved" else None,
         )
-        background_tasks.add_task(
+        _queue_feishu_notify(
+            background_tasks,
             feishu_notify.notify_contract_review_result,
             contract_id,
             decision=payload.decision,

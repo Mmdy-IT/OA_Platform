@@ -403,6 +403,16 @@ CREATE TABLE IF NOT EXISTS oa_approval_item_access (
 
 CREATE INDEX IF NOT EXISTS idx_oa_approval_item_access_user
     ON oa_approval_item_access(oa_user_id);
+
+CREATE TABLE IF NOT EXISTS oa_notification_reads (
+    user_id INTEGER NOT NULL,
+    message_key TEXT NOT NULL,
+    read_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, message_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_oa_notification_reads_user
+    ON oa_notification_reads(user_id);
 """
 
 

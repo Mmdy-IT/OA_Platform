@@ -6,7 +6,7 @@ import {
 } from "@ant-design/icons";
 import { Input, Modal, message } from "antd";
 import { useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { hasPermission, useAuth } from "../auth";
 import { htmlToPlainText, renderPlaceholderHtml } from "../richtext";
@@ -15,7 +15,16 @@ import { compactDate, STATUS_LABEL, statusTone } from "./contractUtils";
 
 export function MobileContractDetailPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
+  const detailFrom = (location.state as { from?: string } | null)?.from;
+  const reviewReturnPath =
+    detailFrom === "data"
+      ? "/approvals/data"
+      : detailFrom === "center"
+        ? "/approvals/center"
+        : "/contracts";
   const [contract, setContract] = useState<Contract | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");

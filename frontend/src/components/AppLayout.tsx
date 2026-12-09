@@ -130,6 +130,7 @@ export function AppLayout() {
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [modules, setModules] = useState<PermissionModuleRecord[]>([]);
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [openKeys, setOpenKeys] = useState<string[]>([
@@ -169,10 +170,14 @@ export function AppLayout() {
       api
         .notifications()
         .then((result) => {
-          if (active) setNotifications(result.items);
+          if (!active) return;
+          setNotifications(result.items);
+          setUnreadCount(result.unread_count);
         })
         .catch(() => {
-          if (active) setNotifications([]);
+          if (!active) return;
+          setNotifications([]);
+          setUnreadCount(0);
         });
     };
     void load();
@@ -327,27 +332,59 @@ export function AppLayout() {
   const refreshNotifications = () => {
     api
       .notifications()
-      .then((result) => setNotifications(result.items))
+      .then((result) => {
+        setNotifications(result.items);
+        setUnreadCount(result.unread_count);
+      })
       .catch(() => undefined);
+  };
+
+  const markNotificationsRead = () => {
+    const keys = notifications
+      .filter((item) => !item.read)
+      .flatMap((item) => item.keys);
+    if (!unreadCount || !keys.length) return;
+    api
+      .markNotificationsRead(keys)
+      .then(() => {
+        setNotifications((items) =>
+          items.map((item) => ({ ...item, read: true })),
+        );
+        setUnreadCount(0);
+      })
+      .catch(() => undefined);
+  };
+
+  const openNotification = (item: NotificationItem) => {
+    setNotificationOpen(false);
+    markNotificationsRead();
+    navigate(item.link, item.link_state ? { state: item.link_state } : undefined);
   };
 
   const notificationPanel = (
     <div className="notifications-panel">
       <div className="notifications-head">
         <strong>消息通知</strong>
-        <span>{notifications.length} 条</span>
+        {unreadCount ? (
+          <button
+            type="button"
+            className="notifications-mark-read"
+            onClick={markNotificationsRead}
+          >
+            全部标为已读
+          </button>
+        ) : (
+          <span>{notifications.length} 条</span>
+        )}
       </div>
       {notifications.length ? (
         <div className="notification-list">
           {notifications.map((item) => (
             <button
               type="button"
-              className="notification-item"
+              className={`notification-item${item.read ? "" : " notification-unread"}`}
               key={item.id}
-              onClick={() => {
-                setNotificationOpen(false);
-                navigate(`/contracts/${item.contract_id}`);
-              }}
+              onClick={() => openNotification(item)}
             >
               <span className={`notification-dot notification-${item.kind}`} />
               <span className="notification-copy">
@@ -355,6 +392,7 @@ export function AppLayout() {
                 <span>{item.description}</span>
                 <small>{formatDateTime(item.created_at)}</small>
               </span>
+              {!item.read && <span className="notification-flag">未读</span>}
             </button>
           ))}
         </div>
@@ -437,7 +475,7 @@ export function AppLayout() {
               content={notificationPanel}
               classNames={{ root: "notifications-popover" }}
             >
-              <Badge count={notifications.length} size="small" offset={[-2, 4]}>
+              <Badge count={unreadCount} size="small" offset={[-2, 4]}>
                 <Button type="text" shape="circle" icon={<BellOutlined />} className="topbar-icon" />
               </Badge>
             </Popover>

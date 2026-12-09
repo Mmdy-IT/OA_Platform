@@ -445,7 +445,7 @@ def update_draft(
             raise GenericApprovalError("审批不存在")
         if int(row["creator_id"]) != int(user["id"]):
             raise GenericApprovalError("仅发起人可以编辑该审批草稿")
-        if str(row["status"]) not in {"draft", "canceled"}:
+        if str(row["status"]) not in {"draft", "canceled", "rejected"}:
             raise GenericApprovalError("该审批已提交，不能再保存为草稿")
         conn.execute(
             """
@@ -474,7 +474,7 @@ def submit_draft(
             raise GenericApprovalError("审批不存在")
         if int(row["creator_id"]) != int(user["id"]):
             raise GenericApprovalError("仅发起人可以提交该审批草稿")
-        if str(row["status"]) not in {"draft", "canceled"}:
+        if str(row["status"]) not in {"draft", "canceled", "rejected"}:
             raise GenericApprovalError("该审批已提交，请勿重复操作")
         catalog_id = int(row["catalog_id"])
         catalog = _catalog_row(conn, catalog_id)
@@ -1010,8 +1010,8 @@ def delete_request(request_id: int, user: dict) -> None:
         row = _request_row(conn, request_id)
         if not row:
             raise GenericApprovalError("审批不存在")
-        if str(row["status"]) not in {"draft", "canceled"}:
-            raise GenericApprovalError("仅草稿或已撤回的审批可以删除")
+        if str(row["status"]) not in {"draft", "canceled", "rejected"}:
+            raise GenericApprovalError("仅草稿、已撤回或已驳回的审批可以删除")
         if int(row["creator_id"]) != int(user["id"]) and not has_role(
             user, "admin"
         ):

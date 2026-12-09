@@ -8,7 +8,7 @@ import {
 } from "@ant-design/icons";
 import { Input, Modal, message } from "antd";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   displayApprovalValue,
   type UploadedApprovalFile,
@@ -32,7 +32,12 @@ const STATUS_LABEL = {
 export function MobileGenericApprovalDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
+  const backPath =
+    (location.state as { from?: string } | null)?.from === "data"
+      ? "/approvals/data"
+      : "/approvals/center";
   const [request, setRequest] = useState<GenericApprovalRequest | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -84,14 +89,14 @@ export function MobileGenericApprovalDetailPage() {
     }
     setSubmitting(true);
     try {
-      const updated = await api.reviewGenericApproval(request.id, {
+      await api.reviewGenericApproval(request.id, {
         decision,
         comment: comment.trim(),
       });
-      setRequest(updated);
       setDecision(null);
       setComment("");
       message.success(decision === "approve" ? "审批已通过" : "审批已驳回");
+      navigate(backPath);
     } catch (caught) {
       message.error(
         caught instanceof ApiError ? caught.message : "审批失败",
@@ -163,13 +168,15 @@ export function MobileGenericApprovalDetailPage() {
 
   const isCreator = request.creator_id === user?.id;
   const isCanceled = request.status === "canceled";
+  const isRejected = request.status === "rejected";
   const canEdit =
-    isCreator && (request.status === "draft" || request.status === "canceled");
+    isCreator &&
+    (request.status === "draft" || isCanceled || isRejected);
   const canWithdraw =
     isCreator && request.status === "pending" && request.allow_withdraw;
   const canDelete =
     (isCreator || hasRole(user, "系统管理员")) &&
-    (request.status === "draft" || isCanceled);
+    (request.status === "draft" || isCanceled || isRejected);
   const actionCount =
     (canEdit ? 1 : 0) +
     (canWithdraw ? 1 : 0) +
@@ -364,7 +371,8 @@ export function MobileGenericApprovalDetailPage() {
                 )
               }
             >
-              <EditOutlined /> {isCanceled ? "重新编辑提交" : "编辑草稿"}
+              <EditOutlined />{" "}
+              {isCanceled || isRejected ? "重新编辑提交" : "编辑草稿"}
             </button>
           )}
           {canReview && (

@@ -2279,7 +2279,7 @@ def _local_user_by_id(user_id: int | None) -> dict | None:
     with db_cursor() as conn:
         row = conn.execute(
             "SELECT id, username, display_name, role, roles_json, dept_level1, dept_level2, "
-            "dept_level3, dept_level4 FROM users WHERE id = ?",
+            "dept_level3, dept_level4, union_id FROM users WHERE id = ?",
             (user_id,),
         ).fetchone()
     if not row:
@@ -2831,6 +2831,7 @@ def feishu_union_id_for_oa_user(user_id: int) -> str:
     local_user = _local_user_by_id(user_id)
     if not local_user:
         return ""
+    local_union_id = str(local_user.get("union_id") or "").strip()
     table = _full_table()
     connection = None
     try:
@@ -2848,11 +2849,14 @@ def feishu_union_id_for_oa_user(user_id: int) -> str:
             )
             row = cursor.fetchone()
     except pymysql.MySQLError as exc:
+        if local_union_id:
+            return local_union_id
         raise UserPermissionError("人员权限表连接失败，请稍后重试") from exc
     finally:
         if connection is not None:
             connection.close()
-    return str(row.get("union_id") or "").strip() if row else ""
+    resolved = str(row.get("union_id") or "").strip() if row else ""
+    return resolved or local_union_id
 
 
 def update_user_permission(

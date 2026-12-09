@@ -104,6 +104,11 @@ export const api = {
   dashboard: () => request<DashboardData>("/dashboard"),
   notifications: () =>
     request<{ items: NotificationItem[]; unread_count: number }>("/notifications"),
+  markNotificationsRead: (keys: string[]) =>
+    request<{ marked: number }>("/notifications/read", {
+      method: "POST",
+      body: JSON.stringify({ keys }),
+    }),
   parties: (q = "", partyType = "") => {
     const search = new URLSearchParams();
     if (q) search.set("q", q);

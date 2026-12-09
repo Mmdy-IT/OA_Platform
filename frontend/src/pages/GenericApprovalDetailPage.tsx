@@ -101,14 +101,14 @@ export function GenericApprovalDetailPage() {
     }
     setSubmitting(true);
     try {
-      const updated = await api.reviewGenericApproval(request.id, {
+      await api.reviewGenericApproval(request.id, {
         decision,
         comment: comment.trim(),
       });
-      setRequest(updated);
       setDecision(null);
       setComment("");
       message.success(decision === "approve" ? "审批已通过" : "审批已驳回");
+      navigate(backPath);
     } catch (caught) {
       message.error(
         caught instanceof ApiError ? caught.message : "审批失败",
@@ -188,11 +188,14 @@ export function GenericApprovalDetailPage() {
 
   const isDraft = request.status === "draft";
   const isCanceled = request.status === "canceled";
+  const isRejected = request.status === "rejected";
   const isCreator = request.creator_id === user?.id;
   const canWithdraw =
     isCreator && request.status === "pending" && request.allow_withdraw;
+  const canResubmit = isCreator && (isCanceled || isRejected);
   const canDelete =
-    (isCreator || hasRole(user, "系统管理员")) && (isDraft || isCanceled);
+    (isCreator || hasRole(user, "系统管理员")) &&
+    (isDraft || isCanceled || isRejected);
   const attachmentFiles = (value: unknown): UploadedApprovalFile[] =>
     Array.isArray(value)
       ? (value.filter(
@@ -224,7 +227,7 @@ export function GenericApprovalDetailPage() {
                 编辑草稿
               </Button>
             )}
-            {isCanceled && isCreator && (
+            {canResubmit && (
               <Button
                 type="primary"
                 icon={<EditOutlined />}

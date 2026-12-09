@@ -1020,7 +1020,7 @@ code {
   border-radius: 50%;
 }
 
-.notification-review {
+.notification-todo {
   background: #c58a24;
 }
 
@@ -1062,6 +1062,89 @@ code {
   padding: 30px 15px;
   color: #9aa58d;
   font-size: 11px;
+  text-align: center;
+}
+
+.notification-item.notification-unread {
+  background: #fbfcf6;
+}
+
+.notification-item.notification-unread .notification-copy strong {
+  font-weight: 700;
+}
+
+.notification-flag {
+  align-self: center;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(197, 138, 36, 0.14);
+  color: #a4741d;
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.notifications-mark-read {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #5c6948;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.mobile-inbox-list {
+  display: flex;
+  max-height: 55vh;
+  overflow-y: auto;
+  flex-direction: column;
+}
+
+.mobile-inbox-item {
+  display: flex;
+  padding: 13px 16px;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-bottom: 1px solid #f0f2eb;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.mobile-inbox-item.mobile-inbox-unread {
+  background: #fbfcf6;
+}
+
+.mobile-inbox-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mobile-inbox-copy strong {
+  color: #35402d;
+  font-size: 13px;
+}
+
+.mobile-inbox-copy > span {
+  overflow: hidden;
+  color: #75816c;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-inbox-copy small {
+  color: #a5aea0;
+  font-size: 11px;
+}
+
+.mobile-inbox-empty {
+  padding: 40px 16px;
+  color: #9aa58d;
+  font-size: 13px;
   text-align: center;
 }
 

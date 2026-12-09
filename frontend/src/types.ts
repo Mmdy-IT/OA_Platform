@@ -408,17 +408,19 @@ export interface DashboardData {
   pending_contracts: ContractSummary[];
 }
 
-export type NotificationKind = "review" | "rejected" | "approved";
+export type NotificationKind = "todo" | "approved" | "rejected";
 
 export interface NotificationItem {
   id: string;
   kind: NotificationKind;
   title: string;
   description: string;
-  contract_id: number;
-  contract_no: string;
-  status: ContractStatus;
+  count: number;
+  keys: string[];
+  link: string;
+  link_state?: { from?: string; tab?: string };
   created_at: string;
+  read: boolean;
 }
 
 export interface ListResponse<T> {

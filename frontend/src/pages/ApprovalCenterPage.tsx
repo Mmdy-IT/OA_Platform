@@ -7,7 +7,7 @@ import { Button, Input, Modal, Table, Tabs, Tag, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useEffect, useMemo, useState } from "react";
 import type { Key } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { hasPermission, useAuth } from "../auth";
 import { PageHeader } from "../components/PageHeader";
@@ -24,6 +24,7 @@ const STATUS_LABEL: Record<ContractStatus, string> = {
 
 export function ApprovalCenterPage() {
   const { user } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
   const canReview = hasPermission(user, "reviews");
   const [todo, setTodo] = useState<ContractSummary[]>([]);
@@ -34,6 +35,13 @@ export function ApprovalCenterPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeTab, setActiveTab] = useState("todo");
+
+  useEffect(() => {
+    const tab = (location.state as { tab?: string } | null)?.tab;
+    if (tab && ["todo", "done", "cc", "mine", "other"].includes(tab)) {
+      setActiveTab(tab);
+    }
+  }, [location.state]);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [batchDecision, setBatchDecision] = useState<"approve" | "reject" | null>(
     null,
@@ -138,6 +146,7 @@ export function ApprovalCenterPage() {
               item.source === "generic"
                 ? `/approval-requests/${item.id}`
                 : `/contracts/${item.id}`,
+              { state: { from: "center" } },
             )
           }
         >

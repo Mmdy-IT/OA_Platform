@@ -526,6 +526,10 @@ class BatchReviewRequest(ReviewRequest):
     contract_ids: list[int] = Field(min_length=1, max_length=100)
 
 
+class NotificationReadRequest(BaseModel):
+    keys: list[str] = Field(default_factory=list, max_length=200)
+
+
 class PermissionUpdate(BaseModel):
     permissions: list[str] = Field(default_factory=list, max_length=20)
     union_id: str = Field(default="", max_length=64)

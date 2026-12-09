@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 
 from . import user_permissions
-from .config import get_feishu_settings
+from .config import feishu_bot_notify_enabled, get_feishu_settings
 from .db import db_cursor
 from .feishu import FeishuAuthError, get_feishu_bot_client
 
@@ -13,6 +13,21 @@ logger = logging.getLogger(__name__)
 # Backward-compatible name used by existing notification tests; messages are
 # always sent through the dedicated bot application when one is configured.
 get_feishu_client = get_feishu_bot_client
+
+__all__ = [
+    "bot_notify_enabled",
+    "get_feishu_bot_client",
+    "get_feishu_client",
+    "notify_contract_review_result",
+    "notify_generic_approval_pending",
+    "notify_generic_approval_result",
+    "notify_legal_contract_pending",
+]
+
+
+def bot_notify_enabled() -> bool:
+    """机器人卡片推送是否启用；关闭时审批节点通知只走站内消息。"""
+    return feishu_bot_notify_enabled()
 
 
 def _public_url(path: str) -> str:
@@ -209,41 +224,49 @@ def notify_generic_approval_pending(request_id: int) -> None:
                 return
             tasks = conn.execute(
                 """
-                SELECT DISTINCT approver_id, approver_name, node_name
+                SELECT approver_id, approver_name, node_name, MIN(id) AS first_id
                   FROM approval_request_tasks
                  WHERE request_id = ? AND status = 'pending' AND is_active = 1
-                 ORDER BY id ASC
+                 GROUP BY approver_id, approver_name, node_name
+                 ORDER BY first_id ASC
                 """,
                 (request_id,),
             ).fetchall()
         action_url = _public_url(f"/approval-requests/{request_id}")
         for task in tasks:
-            union_id = user_permissions.feishu_union_id_for_oa_user(
-                int(task["approver_id"])
-            )
-            if not union_id:
-                logger.warning(
-                    "Approver %s has no Feishu union_id; skip notification for approval %s",
+            try:
+                union_id = user_permissions.feishu_union_id_for_oa_user(
+                    int(task["approver_id"])
+                )
+                if not union_id:
+                    logger.warning(
+                        "Approver %s has no Feishu union_id; skip notification for approval %s",
+                        task["approver_id"],
+                        request_id,
+                    )
+                    continue
+                card = _card(
+                    title="审批待处理",
+                    template="orange",
+                    fields=[
+                        ("审批名称", str(request["approval_name"])),
+                        ("申请编号", str(request["request_no"])),
+                        ("发起人", str(request["creator_name"])),
+                        ("发起部门", str(request["creator_department"] or "")),
+                        ("当前节点", str(task["node_name"])),
+                        ("当前处理人", str(task["approver_name"] or "")),
+                    ],
+                    action_text="去处理",
+                    action_url=action_url,
+                    note="有一条新的审批等待你处理，请及时查看。",
+                )
+                _send(union_id, card)
+            except Exception:
+                logger.exception(
+                    "Failed to notify approver %s for generic approval %s",
                     task["approver_id"],
                     request_id,
                 )
-                continue
-            card = _card(
-                title="审批待处理",
-                template="orange",
-                fields=[
-                    ("审批名称", str(request["approval_name"])),
-                    ("申请编号", str(request["request_no"])),
-                    ("发起人", str(request["creator_name"])),
-                    ("发起部门", str(request["creator_department"] or "")),
-                    ("当前节点", str(task["node_name"])),
-                    ("当前处理人", str(task["approver_name"] or "")),
-                ],
-                action_text="去处理",
-                action_url=action_url,
-                note="有一条新的审批等待你处理，请及时查看。",
-            )
-            _send(union_id, card)
     except Exception:
         logger.exception(
             "Failed to notify approvers for generic approval %s", request_id

@@ -17,7 +17,7 @@ import {
 import { Alert, Button, Descriptions, Modal, Result, Skeleton, Tag, Timeline, message } from "antd";
 import TextArea from "antd/es/input/TextArea";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { hasPermission, homePathForUser, useAuth } from "../auth";
 import { ContractPaper } from "../components/ContractPaper";
@@ -54,6 +54,11 @@ export function ContractDetailPage() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const reviewReturnPath =
+    (location.state as { from?: string } | null)?.from === "data"
+      ? "/approvals/data"
+      : "/approvals/center";
   const [contract, setContract] = useState<Contract | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -237,10 +242,10 @@ export function ContractDetailPage() {
     }
     setActionBusy("review");
     try {
-      const updated = await api.reviewContract(contract.id, { decision, comment: comment.trim() });
-      setContract(updated);
+      await api.reviewContract(contract.id, { decision, comment: comment.trim() });
       setReviewOpen(false);
       message.success(decision === "approve" ? "合同审核通过，已开放 PDF 下载" : "合同已驳回给业务修改");
+      navigate(reviewReturnPath);
     } catch (caught) {
       message.error(caught instanceof ApiError ? caught.message : "审核提交失败");
     } finally {
@@ -295,16 +300,6 @@ export function ContractDetailPage() {
             {canEdit && isOwner && contract.status === "pending" && (
               <Button loading={actionBusy === "withdraw"} onClick={withdraw}>撤回审核</Button>
             )}
-            {contract.status === "approved" && (
-              <Button
-                type="primary"
-                icon={<DownloadOutlined />}
-                loading={actionBusy === "download"}
-                onClick={downloadPdf}
-              >
-                下载 PDF
-              </Button>
-            )}
             {canReview && (
               <>
                 <Button danger onClick={() => openReview("reject")}>驳回</Button>
@@ -332,11 +327,6 @@ export function ContractDetailPage() {
           )}
           {contract.status === "draft" && <span>合同尚未提交，完善内容后可提交法务审核。</span>}
         </div>
-        {contract.status === "approved" && (
-          <Button icon={<DownloadOutlined />} loading={actionBusy === "download"} onClick={downloadPdf}>
-            下载正式文件
-          </Button>
-        )}
       </div>
 
       {isOwnPendingReview && (
