@@ -1,7 +1,9 @@
 import {
   CheckCircleOutlined,
   CloseCircleOutlined,
+  DeleteOutlined,
   EditOutlined,
+  RollbackOutlined,
   SendOutlined,
 } from "@ant-design/icons";
 import { Input, Modal, message } from "antd";
@@ -14,6 +16,7 @@ import {
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { ApprovalAttachmentView } from "../components/ApprovalAttachmentView";
+import { hasRole } from "../roles";
 import type { GenericApprovalRequest } from "../types";
 import { formatDateTime } from "../utils";
 import { compactDate } from "./contractUtils";
@@ -36,6 +39,7 @@ export function MobileGenericApprovalDetailPage() {
   const [decision, setDecision] = useState<"approve" | "reject" | null>(null);
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -97,6 +101,58 @@ export function MobileGenericApprovalDetailPage() {
     }
   };
 
+  const withdraw = () => {
+    if (!request) return;
+    Modal.confirm({
+      title: "撤回审批？",
+      content: "撤回后审批将变为已撤销状态，你可以重新编辑并再次提交。",
+      okText: "确认撤回",
+      cancelText: "取消",
+      width: 340,
+      centered: true,
+      onOk: async () => {
+        setActionBusy(true);
+        try {
+          setRequest(await api.withdrawGenericApproval(request.id));
+          message.success("审批已撤回");
+        } catch (caught) {
+          message.error(
+            caught instanceof ApiError ? caught.message : "撤回失败",
+          );
+        } finally {
+          setActionBusy(false);
+        }
+      },
+    });
+  };
+
+  const remove = () => {
+    if (!request) return;
+    Modal.confirm({
+      title: "删除审批记录？",
+      content: "删除后审批记录和附件将无法恢复。",
+      okText: "删除",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
+      width: 340,
+      centered: true,
+      onOk: async () => {
+        setActionBusy(true);
+        try {
+          await api.deleteGenericApproval(request.id);
+          message.success("审批记录已删除");
+          navigate(-1);
+        } catch (caught) {
+          message.error(
+            caught instanceof ApiError ? caught.message : "删除失败",
+          );
+        } finally {
+          setActionBusy(false);
+        }
+      },
+    });
+  };
+
   if (loading) {
     return <div className="mobile-empty-note">正在载入审批…</div>;
   }
@@ -104,6 +160,21 @@ export function MobileGenericApprovalDetailPage() {
   if (error || !request) {
     return <div className="mobile-empty-note">{error || "审批不存在"}</div>;
   }
+
+  const isCreator = request.creator_id === user?.id;
+  const isCanceled = request.status === "canceled";
+  const canEdit =
+    isCreator && (request.status === "draft" || request.status === "canceled");
+  const canWithdraw =
+    isCreator && request.status === "pending" && request.allow_withdraw;
+  const canDelete =
+    (isCreator || hasRole(user, "系统管理员")) &&
+    (request.status === "draft" || isCanceled);
+  const actionCount =
+    (canEdit ? 1 : 0) +
+    (canWithdraw ? 1 : 0) +
+    (canDelete ? 1 : 0) +
+    (canReview ? 2 : 0);
 
   const attachmentFiles = (value: unknown): UploadedApprovalFile[] =>
     Array.isArray(value)
@@ -257,44 +328,69 @@ export function MobileGenericApprovalDetailPage() {
         )}
       </section>
 
-      {request.status === "draft" && (
-        <div className="mobile-fixed-actions is-single">
-          <button
-            type="button"
-            className="primary"
-            onClick={() =>
-              navigate(
-                `/approvals/new?catalog=${request.catalog_id}&draft=${request.id}`,
-              )
-            }
-          >
-            <EditOutlined /> 编辑草稿
-          </button>
-        </div>
-      )}
-
-      {canReview && (
-        <div className="mobile-fixed-actions">
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => {
-              setComment("");
-              setDecision("reject");
-            }}
-          >
-            <CloseCircleOutlined /> 驳回
-          </button>
-          <button
-            type="button"
-            className="primary"
-            onClick={() => {
-              setComment("");
-              setDecision("approve");
-            }}
-          >
-            <CheckCircleOutlined /> 通过
-          </button>
+      {actionCount > 0 && (
+        <div
+          className={`mobile-fixed-actions${
+            actionCount === 1 ? " is-single" : ""
+          }`}
+        >
+          {canDelete && (
+            <button
+              type="button"
+              className="ghost"
+              disabled={actionBusy}
+              onClick={remove}
+            >
+              <DeleteOutlined /> 删除
+            </button>
+          )}
+          {canWithdraw && (
+            <button
+              type="button"
+              className="ghost"
+              disabled={actionBusy}
+              onClick={withdraw}
+            >
+              <RollbackOutlined /> 撤回审批
+            </button>
+          )}
+          {canEdit && (
+            <button
+              type="button"
+              className="primary"
+              onClick={() =>
+                navigate(
+                  `/approvals/new?catalog=${request.catalog_id}&draft=${request.id}`,
+                )
+              }
+            >
+              <EditOutlined /> {isCanceled ? "重新编辑提交" : "编辑草稿"}
+            </button>
+          )}
+          {canReview && (
+            <>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => {
+                  setComment("");
+                  setDecision("reject");
+                }}
+              >
+                <CloseCircleOutlined /> 驳回
+              </button>
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  setComment("");
+                  setDecision("approve");
+                }}
+              >
+                <CheckCircleOutlined /> 通过
+              </button>
+            </>
+          )}
         </div>
       )}
 

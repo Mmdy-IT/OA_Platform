@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 
-def create_catalog(client) -> dict:
+def create_catalog(client, allow_withdraw: bool = True) -> dict:
     response = client.post(
         "/api/approval-catalog",
         json={
@@ -27,7 +27,7 @@ def create_catalog(client) -> dict:
                 }
             ],
             "settings": {
-                "allow_withdraw": True,
+                "allow_withdraw": allow_withdraw,
                 "allow_edit": True,
                 "notify_approver": True,
                 "submitter_scope": "all",
@@ -120,6 +120,130 @@ def test_generic_approval_can_be_created_and_reviewed(client, login_as):
     )
     assert approved.status_code == 200, approved.text
     assert approved.json()["status"] == "approved"
+
+
+def test_generic_approval_can_be_withdrawn_and_resubmitted(client, login_as):
+    login_as(client, "admin", "Admin@123")
+    catalog = create_catalog(client)
+    create_flow(client, catalog["id"])
+
+    login_as(client, "business", "Business@123")
+    created = client.post(
+        "/api/approval-requests",
+        json={
+            "catalog_id": catalog["id"],
+            "form_values": {"factory": "撤回工厂"},
+            "approver_selections": {},
+        },
+    )
+    assert created.status_code == 201, created.text
+    request = created.json()
+    assert request["allow_withdraw"] is True
+
+    login_as(client, "legal", "Legal@123")
+    denied = client.post(f"/api/approval-requests/{request['id']}/withdraw")
+    assert denied.status_code == 422, denied.text
+    assert "仅发起人" in denied.json()["detail"]
+
+    login_as(client, "business", "Business@123")
+    withdrawn = client.post(f"/api/approval-requests/{request['id']}/withdraw")
+    assert withdrawn.status_code == 200, withdrawn.text
+    payload = withdrawn.json()
+    assert payload["status"] == "canceled"
+    assert payload["current_node_key"] == ""
+    assert payload["current_handler"] == ""
+    assert [task["status"] for task in payload["tasks"]] == ["skipped"]
+
+    login_as(client, "legal", "Legal@123")
+    center = client.get("/api/approval-requests/center")
+    assert all(item["id"] != request["id"] for item in center.json()["todo"])
+    stale_review = client.post(
+        f"/api/approval-requests/{request['id']}/review",
+        json={"decision": "approve", "comment": ""},
+    )
+    assert stale_review.status_code == 422, stale_review.text
+
+    login_as(client, "business", "Business@123")
+    resubmitted = client.post(
+        f"/api/approval-requests/{request['id']}/submit",
+        json={
+            "form_values": {"factory": "撤回后重新提交"},
+            "approver_selections": {},
+        },
+    )
+    assert resubmitted.status_code == 200, resubmitted.text
+    pending = resubmitted.json()
+    assert pending["status"] == "pending"
+    assert pending["current_node_key"] == "legal"
+    assert [task["status"] for task in pending["tasks"]] == ["pending"]
+
+    login_as(client, "legal", "Legal@123")
+    approved = client.post(
+        f"/api/approval-requests/{request['id']}/review",
+        json={"decision": "approve", "comment": "重新提交后通过"},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved"
+
+
+def test_withdraw_respects_catalog_switch(client, login_as):
+    login_as(client, "admin", "Admin@123")
+    catalog = create_catalog(client, allow_withdraw=False)
+    create_flow(client, catalog["id"])
+
+    login_as(client, "business", "Business@123")
+    created = client.post(
+        "/api/approval-requests",
+        json={
+            "catalog_id": catalog["id"],
+            "form_values": {"factory": "不可撤回工厂"},
+            "approver_selections": {},
+        },
+    )
+    assert created.status_code == 201, created.text
+    request = created.json()
+    assert request["allow_withdraw"] is False
+
+    withdrawn = client.post(f"/api/approval-requests/{request['id']}/withdraw")
+    assert withdrawn.status_code == 422, withdrawn.text
+    assert "不允许撤回" in withdrawn.json()["detail"]
+
+
+def test_only_draft_or_withdrawn_approvals_can_be_deleted(client, login_as):
+    login_as(client, "admin", "Admin@123")
+    catalog = create_catalog(client)
+    create_flow(client, catalog["id"])
+
+    login_as(client, "business", "Business@123")
+    created = client.post(
+        "/api/approval-requests",
+        json={
+            "catalog_id": catalog["id"],
+            "form_values": {"factory": "待删除工厂"},
+            "approver_selections": {},
+        },
+    )
+    assert created.status_code == 201, created.text
+    request = created.json()
+
+    blocked = client.delete(f"/api/approval-requests/{request['id']}")
+    assert blocked.status_code == 403, blocked.text
+    assert "仅草稿或已撤回" in blocked.json()["detail"]
+
+    withdrawn = client.post(f"/api/approval-requests/{request['id']}/withdraw")
+    assert withdrawn.status_code == 200, withdrawn.text
+
+    login_as(client, "legal", "Legal@123")
+    denied = client.delete(f"/api/approval-requests/{request['id']}")
+    assert denied.status_code == 403, denied.text
+    assert "无权删除" in denied.json()["detail"]
+
+    login_as(client, "business", "Business@123")
+    removed = client.delete(f"/api/approval-requests/{request['id']}")
+    assert removed.status_code == 200, removed.text
+    assert (
+        client.get(f"/api/approval-requests/{request['id']}").status_code == 404
+    )
 
 
 def test_copying_approval_does_not_copy_its_flow(client, login_as):

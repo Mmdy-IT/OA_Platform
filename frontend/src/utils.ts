@@ -39,6 +39,12 @@ export const STATUS_META: Record<
     tone: "red",
     description: "请根据审核意见修改后重新提交",
   },
+  canceled: {
+    label: "已撤销",
+    color: "default",
+    tone: "slate",
+    description: "发起人已撤回，可重新提交或删除",
+  },
 };
 
 export const ROLE_META: Record<string, { label: string; short: string; tone: string }> =

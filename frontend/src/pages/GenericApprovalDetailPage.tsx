@@ -3,7 +3,9 @@ import {
   CheckCircleOutlined,
   CloseCircleOutlined,
   ClockCircleOutlined,
+  DeleteOutlined,
   EditOutlined,
+  RollbackOutlined,
 } from "@ant-design/icons";
 import {
   Alert,
@@ -26,6 +28,7 @@ import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { ApprovalAttachmentView } from "../components/ApprovalAttachmentView";
 import { PageHeader } from "../components/PageHeader";
+import { hasRole } from "../roles";
 import type { GenericApprovalRequest } from "../types";
 import { formatDateTime } from "../utils";
 
@@ -48,6 +51,7 @@ export function GenericApprovalDetailPage() {
   const [decision, setDecision] = useState<"approve" | "reject" | null>(null);
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
   const backPath =
     (location.state as { from?: string } | null)?.from === "data"
       ? "/approvals/data"
@@ -114,6 +118,54 @@ export function GenericApprovalDetailPage() {
     }
   };
 
+  const withdraw = () => {
+    if (!request) return;
+    Modal.confirm({
+      title: "撤回审批？",
+      content: "撤回后审批将变为已撤销状态，你可以重新编辑并再次提交。",
+      okText: "确认撤回",
+      cancelText: "取消",
+      onOk: async () => {
+        setActionBusy(true);
+        try {
+          setRequest(await api.withdrawGenericApproval(request.id));
+          message.success("审批已撤回");
+        } catch (caught) {
+          message.error(
+            caught instanceof ApiError ? caught.message : "撤回失败",
+          );
+        } finally {
+          setActionBusy(false);
+        }
+      },
+    });
+  };
+
+  const remove = () => {
+    if (!request) return;
+    Modal.confirm({
+      title: "删除审批记录？",
+      content: "删除后审批记录和附件将无法恢复。",
+      okText: "删除",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
+      onOk: async () => {
+        setActionBusy(true);
+        try {
+          await api.deleteGenericApproval(request.id);
+          message.success("审批记录已删除");
+          navigate(backPath);
+        } catch (caught) {
+          message.error(
+            caught instanceof ApiError ? caught.message : "删除失败",
+          );
+        } finally {
+          setActionBusy(false);
+        }
+      },
+    });
+  };
+
   if (loading) {
     return (
       <div className="page-stack">
@@ -135,6 +187,12 @@ export function GenericApprovalDetailPage() {
   }
 
   const isDraft = request.status === "draft";
+  const isCanceled = request.status === "canceled";
+  const isCreator = request.creator_id === user?.id;
+  const canWithdraw =
+    isCreator && request.status === "pending" && request.allow_withdraw;
+  const canDelete =
+    (isCreator || hasRole(user, "系统管理员")) && (isDraft || isCanceled);
   const attachmentFiles = (value: unknown): UploadedApprovalFile[] =>
     Array.isArray(value)
       ? (value.filter(
@@ -164,6 +222,38 @@ export function GenericApprovalDetailPage() {
                 }
               >
                 编辑草稿
+              </Button>
+            )}
+            {isCanceled && isCreator && (
+              <Button
+                type="primary"
+                icon={<EditOutlined />}
+                onClick={() =>
+                  navigate(
+                    `/approvals/new?catalog=${request.catalog_id}&draft=${request.id}`,
+                  )
+                }
+              >
+                重新编辑提交
+              </Button>
+            )}
+            {canWithdraw && (
+              <Button
+                icon={<RollbackOutlined />}
+                loading={actionBusy}
+                onClick={withdraw}
+              >
+                撤回审批
+              </Button>
+            )}
+            {canDelete && (
+              <Button
+                danger
+                icon={<DeleteOutlined />}
+                loading={actionBusy}
+                onClick={remove}
+              >
+                删除
               </Button>
             )}
             <Button

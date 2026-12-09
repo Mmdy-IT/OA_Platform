@@ -2215,6 +2215,17 @@ def review_generic_approval(
     return item
 
 
+@app.post("/api/approval-requests/{request_id}/withdraw")
+def withdraw_generic_approval(
+    request_id: int,
+    user: dict = Depends(get_current_user),
+):
+    try:
+        return generic_approvals.withdraw_request(request_id, user)
+    except generic_approvals.GenericApprovalError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @app.delete("/api/approval-requests/{request_id}")
 def delete_generic_approval(
     request_id: int,

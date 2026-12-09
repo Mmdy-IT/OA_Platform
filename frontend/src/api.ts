@@ -322,6 +322,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  withdrawGenericApproval: (id: number | string) =>
+    request<GenericApprovalRequest>(`/approval-requests/${id}/withdraw`, {
+      method: "POST",
+    }),
   genericApprovals: (params?: {
     scope?: "mine" | "all";
     status?: string;

@@ -445,7 +445,7 @@ def update_draft(
             raise GenericApprovalError("审批不存在")
         if int(row["creator_id"]) != int(user["id"]):
             raise GenericApprovalError("仅发起人可以编辑该审批草稿")
-        if str(row["status"]) != "draft":
+        if str(row["status"]) not in {"draft", "canceled"}:
             raise GenericApprovalError("该审批已提交，不能再保存为草稿")
         conn.execute(
             """
@@ -474,7 +474,7 @@ def submit_draft(
             raise GenericApprovalError("审批不存在")
         if int(row["creator_id"]) != int(user["id"]):
             raise GenericApprovalError("仅发起人可以提交该审批草稿")
-        if str(row["status"]) != "draft":
+        if str(row["status"]) not in {"draft", "canceled"}:
             raise GenericApprovalError("该审批已提交，请勿重复操作")
         catalog_id = int(row["catalog_id"])
         catalog = _catalog_row(conn, catalog_id)
@@ -541,6 +541,14 @@ def submit_draft(
             ),
         )
         subject["id"] = request_id
+        conn.execute(
+            "DELETE FROM approval_request_tasks WHERE request_id = ?",
+            (request_id,),
+        )
+        conn.execute(
+            "DELETE FROM approval_request_cc WHERE request_id = ?",
+            (request_id,),
+        )
         duplicate_policy = str(
             definition.get("duplicate_approver_policy") or "skip"
         )
@@ -557,6 +565,14 @@ def _request_row(conn, request_id: int):
         "SELECT * FROM approval_requests WHERE id = ?",
         (request_id,),
     ).fetchone()
+
+
+def _allow_withdraw(conn, catalog_id: int) -> bool:
+    catalog = _catalog_row(conn, catalog_id)
+    if not catalog:
+        return False
+    settings = _json(catalog["settings_json"], {})
+    return bool(settings.get("allow_withdraw", True))
 
 
 def _tasks(conn, request_id: int) -> list[dict]:
@@ -639,6 +655,7 @@ def get_request(request_id: int) -> dict:
             "creator_department": str(row["creator_department"] or ""),
             "current_node_key": str(row["current_node_key"] or ""),
             "current_handler": _current_handlers(conn, request_id),
+            "allow_withdraw": _allow_withdraw(conn, int(row["catalog_id"])),
             "definition": _json(
                 row["definition_snapshot_json"], {"nodes": []}
             ),
@@ -814,6 +831,38 @@ def review_request(
     return get_request(request_id)
 
 
+def withdraw_request(request_id: int, user: dict) -> dict:
+    with db_cursor(commit=True) as conn:
+        row = _request_row(conn, request_id)
+        if not row:
+            raise GenericApprovalError("审批不存在")
+        if int(row["creator_id"]) != int(user["id"]):
+            raise GenericApprovalError("仅发起人可以撤回该审批")
+        if str(row["status"]) != "pending":
+            raise GenericApprovalError("仅审批中的审批可以撤回")
+        if not _allow_withdraw(conn, int(row["catalog_id"])):
+            raise GenericApprovalError("该审批不允许撤回")
+        now = utcnow()
+        conn.execute(
+            """
+            UPDATE approval_request_tasks
+               SET status = 'skipped', is_active = 0
+             WHERE request_id = ? AND status = 'pending'
+            """,
+            (request_id,),
+        )
+        conn.execute(
+            """
+            UPDATE approval_requests
+               SET status = 'canceled', current_node_key = '',
+                   finished_at = ?, updated_at = ?
+             WHERE id = ?
+            """,
+            (now, now, request_id),
+        )
+    return get_request(request_id)
+
+
 def _summary(conn, row) -> dict:
     return {
         "id": int(row["id"]),
@@ -961,11 +1010,8 @@ def delete_request(request_id: int, user: dict) -> None:
         row = _request_row(conn, request_id)
         if not row:
             raise GenericApprovalError("审批不存在")
-        if (
-            str(row["status"]) == "draft"
-            and int(row["creator_id"]) != int(user["id"])
-        ):
-            raise GenericApprovalError("无权删除他人的审批草稿")
+        if str(row["status"]) not in {"draft", "canceled"}:
+            raise GenericApprovalError("仅草稿或已撤回的审批可以删除")
         if int(row["creator_id"]) != int(user["id"]) and not has_role(
             user, "admin"
         ):

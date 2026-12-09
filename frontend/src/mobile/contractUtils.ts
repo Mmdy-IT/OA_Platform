@@ -7,6 +7,7 @@ export const STATUS_LABEL: Record<ContractStatus, string> = {
   pending: "待审核",
   approved: "已通过",
   rejected: "已驳回",
+  canceled: "已撤销",
 };
 
 export function statusTone(status: ContractStatus): MobileTone {

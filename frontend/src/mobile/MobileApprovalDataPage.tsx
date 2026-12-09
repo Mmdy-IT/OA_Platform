@@ -13,6 +13,7 @@ const FILTERS: { key: "" | ContractStatus; label: string }[] = [
   { key: "draft", label: "草稿" },
   { key: "approved", label: "已通过" },
   { key: "rejected", label: "已驳回" },
+  { key: "canceled", label: "已撤销" },
 ];
 
 export function MobileApprovalDataPage() {

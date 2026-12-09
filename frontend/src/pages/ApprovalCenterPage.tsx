@@ -19,6 +19,7 @@ const STATUS_LABEL: Record<ContractStatus, string> = {
   pending: "审批中",
   approved: "已通过",
   rejected: "已驳回",
+  canceled: "已撤销",
 };
 
 export function ApprovalCenterPage() {

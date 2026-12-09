@@ -161,7 +161,12 @@ export interface Template {
   usage_count: number;
 }
 
-export type ContractStatus = "draft" | "pending" | "approved" | "rejected";
+export type ContractStatus =
+  | "draft"
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "canceled";
 
 export interface ContractTableNewRow {
   id: string;
@@ -296,6 +301,7 @@ export interface GenericApprovalRequest {
   creator_department: string;
   current_node_key: string;
   current_handler: string;
+  allow_withdraw: boolean;
   definition: ApprovalFlowDefinition;
   tasks: ApprovalRequestTask[];
   cc: ApprovalRequestCc[];

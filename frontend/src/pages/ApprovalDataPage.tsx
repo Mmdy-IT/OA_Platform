@@ -16,6 +16,7 @@ const STATUS_OPTIONS = [
   { label: "审批中", value: "pending" },
   { label: "已通过", value: "approved" },
   { label: "已驳回", value: "rejected" },
+  { label: "已撤销", value: "canceled" },
 ];
 
 const STATUS_LABEL: Record<ContractStatus, string> = {
@@ -23,6 +24,7 @@ const STATUS_LABEL: Record<ContractStatus, string> = {
   pending: "审批中",
   approved: "已通过",
   rejected: "已驳回",
+  canceled: "已撤销",
 };
 
 export function ApprovalDataPage() {
@@ -162,7 +164,18 @@ export function ApprovalDataPage() {
           >
             查看
           </Button>
-          <Button type="link" size="small" danger icon={<DeleteOutlined />} onClick={() => remove(item)}>
+          <Button
+            type="link"
+            size="small"
+            danger
+            icon={<DeleteOutlined />}
+            onClick={() => remove(item)}
+            disabled={
+              item.source === "generic" &&
+              item.status !== "draft" &&
+              item.status !== "canceled"
+            }
+          >
             删除
           </Button>
         </div>

@@ -69,7 +69,11 @@ export function MobileGenericApprovalCreatePage() {
       const draft = draftId
         ? await api.genericApproval(draftId)
         : null;
-      if (draft && draft.status !== "draft") {
+      if (
+        draft &&
+        draft.status !== "draft" &&
+        draft.status !== "canceled"
+      ) {
         throw new ApiError("该审批已提交，不能继续编辑草稿", 409);
       }
       const definitionResult = await api.genericApprovalDefinition(
