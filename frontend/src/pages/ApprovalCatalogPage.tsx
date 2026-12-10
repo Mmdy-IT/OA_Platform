@@ -14,6 +14,7 @@ import {
 } from "@ant-design/icons";
 import {
   Alert,
+  AutoComplete,
   Button,
   DatePicker,
   Dropdown,
@@ -120,6 +121,35 @@ const DATE_DEFAULT_OPTIONS: { value: DateDefaultMode; label: string }[] = [
   { value: "custom", label: "指定日期" },
 ];
 
+function isOptionField(field: ApprovalFormField): boolean {
+  return field.type === "select" || field.type === "multi_select";
+}
+
+// 联动弹窗按控件名称匹配已有控件，未命中时在保存阶段新建单选控件。
+function findOptionFieldByLabel(
+  fields: ApprovalFormField[],
+  label: string,
+  excludeKey: string,
+): ApprovalFormField | null {
+  const text = label.trim();
+  if (!text) return null;
+  return (
+    fields.find(
+      (item) =>
+        item.key !== excludeKey &&
+        isOptionField(item) &&
+        (item.label || item.key).trim() === text,
+    ) || null
+  );
+}
+
+function normalizeTargetOptions(values: unknown): string[] {
+  if (!Array.isArray(values)) return [];
+  return Array.from(
+    new Set(values.map((value) => String(value || "").trim()).filter(Boolean)),
+  );
+}
+
 function normalizeApprovalSettings(
   settings?: Partial<ApprovalSettings> | null,
 ): ApprovalSettings {
@@ -200,6 +230,7 @@ export function ApprovalCatalogPage() {
   const [linkageEditor, setLinkageEditor] = useState<{
     fieldIndex: number;
     targetFieldKey: string;
+    targetInput: string;
     mappings: Record<string, string[]>;
   } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -483,6 +514,47 @@ export function ApprovalCatalogPage() {
     });
   };
 
+  // 联动显示可以输入目标控件选项之外的值，目标控件增删改选项时需要一并同步，避免已删除的选项仍在发起页出现。
+  const syncLinkagesForTargetOptions = (
+    targetKey: string,
+    transform: (value: string) => string | null,
+  ) => {
+    setForm((current) => ({
+      ...current,
+      form_schema: current.form_schema.map((item) => {
+        const linkages = optionLinkagesFor(item);
+        if (
+          !linkages.some((linkage) => linkage.target_field_key === targetKey)
+        ) {
+          return item;
+        }
+        return {
+          ...item,
+          settings: {
+            ...(item.settings || {}),
+            option_linkages: linkages.map((linkage) =>
+              linkage.target_field_key === targetKey
+                ? {
+                    ...linkage,
+                    mappings: linkage.mappings
+                      .map((mapping) => ({
+                        ...mapping,
+                        target_options: normalizeTargetOptions(
+                          mapping.target_options
+                            .map((value) => transform(value))
+                            .filter((value): value is string => Boolean(value)),
+                        ),
+                      }))
+                      .filter((mapping) => mapping.target_options.length),
+                  }
+                : linkage,
+            ),
+          },
+        };
+      }),
+    }));
+  };
+
   const openLinkageEditor = (
     fieldIndex: number,
     editIndex: number | null = null,
@@ -491,28 +563,22 @@ export function ApprovalCatalogPage() {
     if (!field) return;
     const linkages = optionLinkagesFor(field);
     const current = editIndex === null ? null : linkages[editIndex];
-    const targetFields = form.form_schema.filter(
-      (item) =>
-        item.key !== field.key &&
-        (item.type === "select" || item.type === "multi_select"),
-    );
-    const targetFieldKey =
-      current?.target_field_key || targetFields[0]?.key || "";
-    const targetField = form.form_schema.find(
-      (item) => item.key === targetFieldKey,
-    );
+    const targetField = current
+      ? form.form_schema.find((item) => item.key === current.target_field_key)
+      : undefined;
     const mappings: Record<string, string[]> = {};
     for (const option of field.options) {
       const existing = current?.mappings.find(
         (mapping) => mapping.option === option,
       );
-      mappings[option] = (existing?.target_options || []).filter(
-        (item) => targetField?.options.includes(item),
-      );
+      mappings[option] = normalizeTargetOptions(existing?.target_options);
     }
     setLinkageEditor({
       fieldIndex,
-      targetFieldKey,
+      targetFieldKey: targetField?.key || "",
+      targetInput: targetField
+        ? targetField.label || targetField.key
+        : current?.target_field_key || "",
       mappings,
     });
   };
@@ -521,30 +587,73 @@ export function ApprovalCatalogPage() {
     if (!linkageEditor) return;
     const field = form.form_schema[linkageEditor.fieldIndex];
     if (!field) return;
-    const targetField = form.form_schema.find(
-      (item) => item.key === linkageEditor.targetFieldKey,
-    );
-    if (!targetField) {
-      message.warning("请选择联动控件");
+    const targetName = linkageEditor.targetInput.trim();
+    if (!targetName) {
+      message.warning("请选择或输入联动控件");
+      return;
+    }
+    if (targetName === (field.label || field.key).trim()) {
+      message.warning("联动控件不能与当前控件相同");
       return;
     }
     const mappings = field.options.map((option) => ({
       option,
-      target_options: (linkageEditor.mappings[option] || []).filter((item) =>
-        targetField.options.includes(item),
-      ),
+      target_options: normalizeTargetOptions(linkageEditor.mappings[option]),
     }));
     if (!mappings.some((mapping) => mapping.target_options.length)) {
-      message.warning("请至少为一个选项选择要显示的内容");
+      message.warning("请至少为一个选项设置要显示的内容");
       return;
     }
-    setFieldOptionLinkages(linkageEditor.fieldIndex, [
-      ...optionLinkagesFor(field).filter(
-        (item) => item.target_field_key !== targetField.key,
-      ),
-      { target_field_key: targetField.key, mappings },
-    ]);
+    const targetField =
+      (linkageEditor.targetFieldKey
+        ? form.form_schema.find(
+            (item) => item.key === linkageEditor.targetFieldKey,
+          )
+        : undefined) ||
+      findOptionFieldByLabel(form.form_schema, targetName, field.key);
+    if (targetField) {
+      setFieldOptionLinkages(linkageEditor.fieldIndex, [
+        ...optionLinkagesFor(field).filter(
+          (item) => item.target_field_key !== targetField.key,
+        ),
+        { target_field_key: targetField.key, mappings },
+      ]);
+      setLinkageEditor(null);
+      return;
+    }
+    const seeded = Array.from(
+      new Set(mappings.flatMap((mapping) => mapping.target_options)),
+    );
+    const created: ApprovalFormField = {
+      ...createApprovalField("select"),
+      label: targetName.slice(0, 120),
+      options: seeded.slice(0, 100),
+      required: false,
+    };
+    setForm((current) => ({
+      ...current,
+      form_schema: [
+        ...current.form_schema.map((item, itemIndex) =>
+          itemIndex === linkageEditor.fieldIndex
+            ? {
+                ...item,
+                settings: {
+                  ...(item.settings || {}),
+                  option_linkages: [
+                    ...optionLinkagesFor(item).filter(
+                      (linkage) => linkage.target_field_key !== created.key,
+                    ),
+                    { target_field_key: created.key, mappings },
+                  ],
+                },
+              }
+            : item,
+        ),
+        created,
+      ],
+    }));
     setLinkageEditor(null);
+    message.success(`已新建单选控件「${created.label}」并完成选项联动`);
   };
 
   const removeField = (index: number) => {
@@ -810,6 +919,11 @@ export function ApprovalCatalogPage() {
                             option_linkages: linkages,
                           },
                         });
+                        syncLinkagesForTargetOptions(field.key, (value) =>
+                          value === option
+                            ? nextOption.trim() || value
+                            : value,
+                        );
                       }}
                       onBlur={() =>
                         updateField(index, {
@@ -826,7 +940,7 @@ export function ApprovalCatalogPage() {
                       danger
                       disabled={field.options.length <= 1}
                       icon={<DeleteOutlined />}
-                      onClick={() =>
+                      onClick={() => {
                         updateField(index, {
                           options: field.options.filter(
                             (_, itemIndex) => itemIndex !== optionIndex,
@@ -843,8 +957,11 @@ export function ApprovalCatalogPage() {
                               }),
                             ),
                           },
-                        })
-                      }
+                        });
+                        syncLinkagesForTargetOptions(field.key, (value) =>
+                          value === option ? null : value,
+                        );
+                      }}
                     />
                   </div>
                 ))}
@@ -894,15 +1011,7 @@ export function ApprovalCatalogPage() {
                   type="link"
                   size="small"
                   icon={<PlusOutlined />}
-                  disabled={
-                    !field.options.length ||
-                    !form.form_schema.some(
-                      (item) =>
-                        item.key !== field.key &&
-                        (item.type === "select" ||
-                          item.type === "multi_select"),
-                    )
-                  }
+                  disabled={!field.options.length}
                   onClick={() => openLinkageEditor(index)}
                 >
                   设置联动
@@ -1679,9 +1788,7 @@ export function ApprovalCatalogPage() {
     : null;
   const linkageTargetFields = linkageField
     ? form.form_schema.filter(
-        (item) =>
-          item.key !== linkageField.key &&
-          (item.type === "select" || item.type === "multi_select"),
+        (item) => item.key !== linkageField.key && isOptionField(item),
       )
     : [];
   const linkageTargetField = linkageEditor
@@ -1689,6 +1796,10 @@ export function ApprovalCatalogPage() {
         (item) => item.key === linkageEditor.targetFieldKey,
       )
     : null;
+  const linkageTargetName =
+    linkageTargetField?.label ||
+    linkageEditor?.targetInput.trim() ||
+    "联动控件";
 
   const flowByCatalog = new Map(
     flows
@@ -2368,46 +2479,47 @@ export function ApprovalCatalogPage() {
             <label>
               联动控件 <em>*</em>
             </label>
-            <Select
-              allowClear
-              value={linkageEditor?.targetFieldKey || undefined}
-              placeholder="请选择联动控件"
+            <AutoComplete
+              value={linkageEditor?.targetInput ?? ""}
+              placeholder="选择已有控件，或输入新控件名称"
               options={linkageTargetFields.map((item) => ({
-                value: item.key,
-                label: item.label || item.key,
+                value: item.label || item.key,
               }))}
+              filterOption={(input, option) =>
+                String(option?.value ?? "")
+                  .trim()
+                  .toLowerCase()
+                  .includes(input.trim().toLowerCase())
+              }
               onChange={(value) => {
-                const nextTarget = form.form_schema.find(
-                  (item) => item.key === value,
+                const text = String(value ?? "");
+                const matched = findOptionFieldByLabel(
+                  form.form_schema,
+                  text,
+                  linkageField?.key ?? "",
                 );
-                setLinkageEditor((current) => {
-                  if (!current) return current;
-                  const nextMappings: Record<string, string[]> = {};
-                  const currentField = form.form_schema[current.fieldIndex];
-                  for (const option of currentField?.options || []) {
-                    nextMappings[option] = (
-                      current.mappings[option] || []
-                    ).filter((item) => nextTarget?.options.includes(item));
-                  }
-                  return {
-                    ...current,
-                    targetFieldKey: value || "",
-                    mappings: nextMappings,
-                  };
-                });
+                setLinkageEditor((current) =>
+                  current
+                    ? {
+                        ...current,
+                        targetInput: text,
+                        targetFieldKey: matched?.key || "",
+                      }
+                    : current,
+                );
               }}
             />
           </div>
           {!linkageTargetFields.length && (
             <div className="approval-settings-empty">
-              暂无其他单选/多选控件可设置联动
+              表单里还没有其他单选/多选控件，可直接输入控件名称，确定后自动新建。
             </div>
           )}
-          {linkageField && linkageTargetField && (
+          {linkageField && linkageEditor && (
             <div className="approval-linkage-content">
               <div className="approval-linkage-content-head">
                 <span>{linkageField.label || linkageField.key} 选择</span>
-                <span>{linkageTargetField.label || linkageTargetField.key} 显示</span>
+                <span>{linkageTargetName} 显示</span>
               </div>
               <div className="approval-linkage-content-body">
                 {linkageField.options.map((option) => (
@@ -2418,14 +2530,17 @@ export function ApprovalCatalogPage() {
                       options={[{ value: option, label: option }]}
                     />
                     <Select
-                      mode="multiple"
+                      mode="tags"
                       allowClear
-                      value={linkageEditor?.mappings[option] || []}
-                      placeholder="选择要显示的选项"
-                      options={linkageTargetField.options.map((item) => ({
-                        value: item,
-                        label: item,
-                      }))}
+                      value={linkageEditor.mappings[option] || []}
+                      placeholder="选择或输入要显示的选项"
+                      tokenSeparators={[",", "、"]}
+                      options={(linkageTargetField?.options || []).map(
+                        (item) => ({
+                          value: item,
+                          label: item,
+                        }),
+                      )}
                       onChange={(values) =>
                         setLinkageEditor((current) =>
                           current
@@ -2433,7 +2548,7 @@ export function ApprovalCatalogPage() {
                                 ...current,
                                 mappings: {
                                   ...current.mappings,
-                                  [option]: values,
+                                  [option]: normalizeTargetOptions(values),
                                 },
                               }
                             : current,
@@ -2443,10 +2558,15 @@ export function ApprovalCatalogPage() {
                   </div>
                 ))}
               </div>
+              {!linkageTargetField && (
+                <div className="approval-linkage-tip">
+                  <InfoCircleOutlined />
+                  确定后会新建单选控件「{linkageTargetName}」，选项取自下方输入的选项。
+                </div>
+              )}
               <div className="approval-linkage-tip">
                 <InfoCircleOutlined />
-                其他情况时，{linkageTargetField.label || linkageTargetField.key}
-                将展示全部选项
+                其他情况时，{linkageTargetName} 将展示全部选项
               </div>
             </div>
           )}

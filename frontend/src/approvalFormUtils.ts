@@ -218,10 +218,14 @@ export function approvalOptionsForField(
       selected.includes(mapping.option),
     );
     if (!matched.length) return field.options;
-    const allowed = new Set(
-      matched.flatMap((mapping) => mapping.target_options),
+    const allowed = Array.from(
+      new Set(matched.flatMap((mapping) => mapping.target_options)),
     );
-    return field.options.filter((option) => allowed.has(option));
+    const allowedSet = new Set(allowed);
+    return [
+      ...field.options.filter((option) => allowedSet.has(option)),
+      ...allowed.filter((option) => !field.options.includes(option)),
+    ];
   }
   return field.options;
 }
