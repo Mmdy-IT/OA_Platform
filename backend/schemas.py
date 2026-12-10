@@ -530,6 +530,38 @@ class NotificationReadRequest(BaseModel):
     keys: list[str] = Field(default_factory=list, max_length=200)
 
 
+class BankAccountInput(BaseModel):
+    account_type: Literal["personal", "corporate"]
+    account_name: str = Field(min_length=1, max_length=120)
+    account_number: str = Field(min_length=8, max_length=32)
+    bank_name: str = Field(min_length=1, max_length=120)
+    region: str = Field(default="", max_length=120)
+    branch_name: str = Field(default="", max_length=255)
+    remark: str = Field(default="", max_length=255)
+
+    @model_validator(mode="after")
+    def normalize_account(self):
+        for name in (
+            "account_name",
+            "account_number",
+            "bank_name",
+            "region",
+            "branch_name",
+            "remark",
+        ):
+            setattr(self, name, str(getattr(self, name) or "").strip())
+        self.account_number = "".join(self.account_number.split())
+        if not self.account_name or not self.bank_name:
+            raise ValueError("户名与开户银行不能为空")
+        if not (
+            self.account_number.isascii()
+            and self.account_number.isdigit()
+            and 8 <= len(self.account_number) <= 32
+        ):
+            raise ValueError("银行账号需为 8-32 位数字")
+        return self
+
+
 class PermissionUpdate(BaseModel):
     permissions: list[str] = Field(default_factory=list, max_length=20)
     union_id: str = Field(default="", max_length=64)

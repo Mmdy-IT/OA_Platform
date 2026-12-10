@@ -129,6 +129,25 @@ export interface WarehouseInfo {
   warehouse_address: string;
 }
 
+export type BankAccountType = "personal" | "corporate";
+
+export interface BankAccount {
+  id: number;
+  account_type: BankAccountType;
+  account_name: string;
+  account_number: string;
+  bank_name: string;
+  region: string;
+  branch_name: string;
+  remark: string;
+}
+
+export type BankAccountInput = Omit<BankAccount, "id">;
+
+export interface ApprovalBankAccountValue extends BankAccountInput {
+  account_id?: number | null;
+}
+
 export interface TemplateField {
   key: string;
   label: string;

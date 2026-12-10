@@ -1348,13 +1348,20 @@ export function ApprovalCatalogPage() {
         );
       case "bank_account":
         return (
-          <div className="approval-settings-line">
-            <span>开户支行必填</span>
-            <Switch
-              checked={Boolean(setting("require_branch", true))}
-              onChange={(checked) => setSetting("require_branch", checked)}
-            />
-          </div>
+          <>
+            <div className="approval-settings-line">
+              <span>开户支行必填</span>
+              <Switch
+                checked={Boolean(setting("require_branch", true))}
+                onChange={(checked) => setSetting("require_branch", checked)}
+              />
+            </div>
+            <div className="approval-settings-hint">
+              <p>
+                发起人在发起页以单选方式选择收款账户，也可点「添加账户」填写个人账户或对公账户；确定后账户自动保存（仅自己可见），下次发起可直接选择，并可在下拉项中修改或删除。
+              </p>
+            </div>
+          </>
         );
       case "phone":
         return (

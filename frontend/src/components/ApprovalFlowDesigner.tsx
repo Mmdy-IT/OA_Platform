@@ -593,10 +593,13 @@ export const ApprovalFlowDesigner = forwardRef<
   );
   const conditionFieldOptions = useMemo(
     () =>
-      formFields.map((field) => ({
-        label: field.label || field.key,
-        value: field.key,
-      })),
+      formFields
+        // 收款账户提交的是结构化账户信息，无法作为条件比较对象。
+        .filter((field) => field.type !== "bank_account")
+        .map((field) => ({
+          label: field.label || field.key,
+          value: field.key,
+        })),
     [formFields],
   );
   const conditionFieldLabels = useMemo(

@@ -12336,3 +12336,98 @@ button.template-card:hover {
     grid-template-columns: 1fr;
   }
 }
+
+.bank-account-field {
+  width: 100%;
+}
+
+.bank-account-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bank-account-option-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bank-account-option-name {
+  color: #1f2329;
+  font-weight: 600;
+}
+
+.bank-account-option-tag {
+  margin-inline-end: 0;
+}
+
+.bank-account-option-sub {
+  color: #7d8a73;
+  font-size: 11px;
+}
+
+.bank-account-option-edit {
+  opacity: 0;
+  padding: 0 2px;
+  transition: opacity 0.15s ease;
+}
+
+.bank-account-option:hover .bank-account-option-edit,
+.ant-select-item-option-active .bank-account-option-edit {
+  opacity: 1;
+}
+
+.bank-account-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bank-account-popup-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 2px;
+  border-top: 1px solid #eef0ea;
+}
+
+.bank-account-popup-tip {
+  color: #9aa2af;
+  font-size: 10px;
+}
+
+.bank-account-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.bank-account-form-row {
+  display: flex;
+  gap: 12px;
+}
+
+.bank-account-form-row > .ant-form-item {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .bank-account-modal {
+    max-width: calc(100vw - 24px);
+  }
+
+  .bank-account-form-row {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .bank-account-option-edit {
+    opacity: 1;
+  }
+}

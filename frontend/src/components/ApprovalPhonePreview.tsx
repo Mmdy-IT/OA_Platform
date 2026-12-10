@@ -41,7 +41,7 @@ const PLACEHOLDERS: Record<ApprovalFieldType, string> = {
   related_approval: "请选择关联审批",
   address: "请选择地址",
   location: "获取定位",
-  bank_account: "请填写收款账户",
+  bank_account: "请选择收款账户",
   phone: "请输入电话",
   serial_number: "系统自动生成",
   bitable: "选择多维表格",
@@ -61,6 +61,7 @@ const DOWN_TYPES: ApprovalFieldType[] = [
   "department",
   "contact",
   "related_approval",
+  "bank_account",
 ];
 
 function FieldLabel({
@@ -114,7 +115,9 @@ function PhoneField({
 }) {
   const rawPlaceholder = field.placeholder?.trim() || "";
   const placeholderHint =
-    (["department", "contact", "select", "multi_select"].includes(field.type) &&
+    (["department", "contact", "select", "multi_select", "bank_account"].includes(
+      field.type,
+    ) &&
     rawPlaceholder === "请输入"
       ? ""
       : rawPlaceholder);

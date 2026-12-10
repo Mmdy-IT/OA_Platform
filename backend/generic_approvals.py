@@ -325,6 +325,20 @@ def _field_visible(
     return True
 
 
+def _is_blank_value(value: Any) -> bool:
+    if value is None or value == "" or value == []:
+        return True
+    if isinstance(value, dict):
+        return not any(str(item or "").strip() for item in value.values())
+    return False
+
+
+def _bank_account_selected(value: Any) -> bool:
+    return isinstance(value, dict) and bool(
+        str(value.get("account_number") or "").strip()
+    )
+
+
 def _required_missing(
     form_schema: list[dict], values: dict[str, Any]
 ) -> list[str]:
@@ -339,8 +353,13 @@ def _required_missing(
             continue
         key = str(field.get("key") or "")
         value = values.get(key)
-        if value is None or value == "" or value == [] or value == {}:
-            missing.append(str(field.get("label") or key))
+        label = str(field.get("label") or key)
+        if field_type == "bank_account":
+            if not _bank_account_selected(value):
+                missing.append(label)
+            continue
+        if _is_blank_value(value):
+            missing.append(label)
     return missing
 
 

@@ -12,6 +12,8 @@ import type {
   ApprovalGroup,
   ApprovalHandoverHistory,
   ApprovalHandoverSummary,
+  BankAccount,
+  BankAccountInput,
   Contract,
   ContractAttachment,
   ContractApproverRequirement,
@@ -126,6 +128,19 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(payload),
     }),
+  bankAccounts: () => request<{ items: BankAccount[] }>("/bank-accounts"),
+  createBankAccount: (payload: BankAccountInput) =>
+    request<BankAccount>("/bank-accounts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateBankAccount: (accountId: number, payload: BankAccountInput) =>
+    request<BankAccount>(`/bank-accounts/${accountId}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deleteBankAccount: (accountId: number) =>
+    request<{ ok: boolean }>(`/bank-accounts/${accountId}`, { method: "DELETE" }),
   warehouses: () => request<{ items: WarehouseInfo[] }>("/warehouses"),
 
   adminPermissions: () =>

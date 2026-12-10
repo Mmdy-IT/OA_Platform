@@ -28,6 +28,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import (
     approval_flows,
+    bank_accounts,
     contract_archive,
     db as db_module,
     generic_approvals,
@@ -77,6 +78,7 @@ from .schemas import (
     ApprovalOrderPayload,
     APPROVAL_CATEGORIES,
     BatchReviewRequest,
+    BankAccountInput,
     BundleRulePayload,
     LoginRequest,
     NotificationReadRequest,
@@ -1654,6 +1656,58 @@ def mark_notifications_read(
                 (user["id"], key, now),
             )
     return {"marked": len(keys[:200])}
+
+
+@app.get("/api/bank-accounts")
+def list_bank_accounts(user: dict = Depends(get_current_user)):
+    return {"items": bank_accounts.list_accounts(int(user["id"]))}
+
+
+@app.post("/api/bank-accounts", status_code=status.HTTP_201_CREATED)
+def create_bank_account(
+    payload: BankAccountInput,
+    user: dict = Depends(get_current_user),
+):
+    try:
+        return bank_accounts.create_account(payload.model_dump(), int(user["id"]))
+    except bank_accounts.BankAccountConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except bank_accounts.BankAccountLimit as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+
+
+@app.put("/api/bank-accounts/{account_id}")
+def update_bank_account(
+    account_id: int,
+    payload: BankAccountInput,
+    user: dict = Depends(get_current_user),
+):
+    try:
+        return bank_accounts.update_account(
+            account_id, payload.model_dump(), int(user["id"])
+        )
+    except bank_accounts.BankAccountNotFound as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    except bank_accounts.BankAccountConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.delete("/api/bank-accounts/{account_id}")
+def delete_bank_account(
+    account_id: int,
+    user: dict = Depends(get_current_user),
+):
+    try:
+        bank_accounts.delete_account(account_id, int(user["id"]))
+    except bank_accounts.BankAccountNotFound as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    return {"ok": True}
 
 
 @app.get("/api/parties")

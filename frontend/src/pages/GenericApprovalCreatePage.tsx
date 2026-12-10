@@ -26,13 +26,14 @@ import {
   approvalOptionsForField,
   buildApprovalFieldVisibility,
   defaultValueForField,
-  isEmptyApprovalValue,
+  isApprovalValueMissing,
   type ApprovalFormValue,
   type UploadedApprovalFile,
 } from "../approvalFormUtils";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { ApprovalMemberTreePicker } from "../components/ApprovalMemberTreePicker";
+import { BankAccountField } from "../components/BankAccountField";
 import { PageHeader } from "../components/PageHeader";
 import type {
   ApprovalDepartmentNode,
@@ -188,7 +189,7 @@ export function GenericApprovalCreatePage() {
         return false;
       }
       if (fieldVisibility.get(field.key) === false) return false;
-      return field.required && isEmptyApprovalValue(values[field.key]);
+      return field.required && isApprovalValueMissing(field, values[field.key]);
     });
     if (missing.length) {
       message.warning(
@@ -455,6 +456,15 @@ export function GenericApprovalCreatePage() {
             </div>
           )}
         </div>
+      );
+    }
+    if (field.type === "bank_account") {
+      return (
+        <BankAccountField
+          value={value}
+          requireBranch={field.settings?.require_branch !== false}
+          onChange={(next) => updateValue(field.key, next)}
+        />
       );
     }
     if (field.type === "textarea") {

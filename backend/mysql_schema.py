@@ -486,4 +486,23 @@ MYSQL_SCHEMA_STATEMENTS: tuple[str, ...] = (
         KEY idx_oa_notification_reads_user (user_id)
     ) {TABLE_OPTIONS}
     """,
+    f"""
+    CREATE TABLE IF NOT EXISTS oa_bank_accounts (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        user_id BIGINT NOT NULL,
+        account_type VARCHAR(20) NOT NULL,
+        account_name VARCHAR(120) NOT NULL,
+        account_number VARCHAR(32) NOT NULL,
+        bank_name VARCHAR(120) NOT NULL,
+        region VARCHAR(120) NOT NULL DEFAULT '',
+        branch_name VARCHAR(255) NOT NULL DEFAULT '',
+        remark VARCHAR(255) NOT NULL DEFAULT '',
+        created_at VARCHAR(40) NOT NULL,
+        updated_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id),
+        KEY idx_oa_bank_accounts_user (user_id),
+        CONSTRAINT chk_oa_bank_accounts_type
+            CHECK (account_type IN ('personal', 'corporate'))
+    ) {TABLE_OPTIONS}
+    """,
 )

@@ -1,5 +1,9 @@
 import dayjs from "dayjs";
-import type { ApprovalFormField } from "./types";
+import type {
+  ApprovalBankAccountValue,
+  ApprovalFormField,
+  BankAccountType,
+} from "./types";
 
 export interface ApprovalOptionMapping {
   option: string;
@@ -23,6 +27,7 @@ export type ApprovalFormValue =
   | number
   | string[]
   | UploadedApprovalFile[]
+  | ApprovalBankAccountValue
   | null;
 
 export function defaultValueForField(
@@ -52,12 +57,70 @@ export function defaultValueForField(
 export function isEmptyApprovalValue(
   value: ApprovalFormValue | undefined,
 ): boolean {
-  return (
-    value === undefined ||
-    value === null ||
-    value === "" ||
-    (Array.isArray(value) && value.length === 0)
-  );
+  if (value === undefined || value === null || value === "") return true;
+  if (Array.isArray(value)) return value.length === 0;
+  if (typeof value === "object") {
+    return !Object.values(value).some((item) => String(item ?? "").trim());
+  }
+  return false;
+}
+
+export function isApprovalValueMissing(
+  field: ApprovalFormField,
+  value: unknown,
+): boolean {
+  if (field.type === "bank_account") {
+    return !toApprovalBankAccountValue(value);
+  }
+  return isEmptyApprovalValue(value as ApprovalFormValue | undefined);
+}
+
+export const BANK_ACCOUNT_TYPE_LABELS: Record<BankAccountType, string> = {
+  personal: "个人账户",
+  corporate: "对公账户",
+};
+
+export function bankAccountTail(accountNumber: string): string {
+  const digits = String(accountNumber || "").replace(/\D/g, "");
+  return digits.slice(-4);
+}
+
+export function toApprovalBankAccountValue(
+  value: unknown,
+): ApprovalBankAccountValue | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const accountType = String(raw.account_type || "");
+  const accountNumber = String(raw.account_number || "").trim();
+  if (!accountNumber) return null;
+  return {
+    account_type: accountType === "corporate" ? "corporate" : "personal",
+    account_name: String(raw.account_name || "").trim(),
+    account_number: accountNumber,
+    bank_name: String(raw.bank_name || "").trim(),
+    region: String(raw.region || "").trim(),
+    branch_name: String(raw.branch_name || "").trim(),
+    remark: String(raw.remark || "").trim(),
+    account_id:
+      raw.account_id === undefined || raw.account_id === null
+        ? undefined
+        : Number(raw.account_id),
+  };
+}
+
+export function formatBankAccountValue(
+  value: ApprovalBankAccountValue,
+): string {
+  const parts = [
+    BANK_ACCOUNT_TYPE_LABELS[value.account_type],
+    `户名：${value.account_name}`,
+    `账号：${value.account_number}`,
+    `开户银行：${value.bank_name}`,
+  ];
+  if (value.region) parts.push(`开户地区：${value.region}`);
+  if (value.branch_name) parts.push(`开户支行：${value.branch_name}`);
+  if (value.remark) parts.push(`备注：${value.remark}`);
+  return parts.filter(Boolean).join(" ｜ ");
 }
 
 export function optionLinkagesFor(
@@ -246,6 +309,10 @@ export function displayApprovalValue(
         .filter(Boolean)
         .join("、");
     }
+  }
+  if (field.type === "bank_account") {
+    const account = toApprovalBankAccountValue(value);
+    if (account) return formatBankAccountValue(account);
   }
   if (Array.isArray(value)) return value.map(String).join("、");
   if (typeof value === "object") return JSON.stringify(value);

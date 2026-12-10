@@ -413,6 +413,24 @@ CREATE TABLE IF NOT EXISTS oa_notification_reads (
 
 CREATE INDEX IF NOT EXISTS idx_oa_notification_reads_user
     ON oa_notification_reads(user_id);
+
+CREATE TABLE IF NOT EXISTS oa_bank_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    account_type TEXT NOT NULL
+        CHECK (account_type IN ('personal', 'corporate')),
+    account_name TEXT NOT NULL,
+    account_number TEXT NOT NULL,
+    bank_name TEXT NOT NULL,
+    region TEXT NOT NULL DEFAULT '',
+    branch_name TEXT NOT NULL DEFAULT '',
+    remark TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_oa_bank_accounts_user
+    ON oa_bank_accounts(user_id);
 """
 
 

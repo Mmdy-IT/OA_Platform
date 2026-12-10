@@ -78,6 +78,7 @@ function defaultApprovalPlaceholder(type: ApprovalFieldType): string {
   if (type === "serial_number") return "系统自动生成";
   if (type === "formula") return "自动计算";
   if (type === "department" || type === "contact") return "请选择";
+  if (type === "bank_account") return "请选择收款账户";
   if (OPTION_TYPES.includes(type)) return "请选择";
   return "请输入";
 }
