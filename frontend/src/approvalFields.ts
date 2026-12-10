@@ -67,6 +67,16 @@ export function approvalFieldLabel(type: ApprovalFieldType): string {
 }
 
 const OPTION_TYPES: ApprovalFieldType[] = ["select", "multi_select"];
+
+// 关联审批的「展示字段」只列可平铺成文本的控件。
+export const RELATED_HIDDEN_FIELD_TYPES: ApprovalFieldType[] = [
+  "description",
+  "attachment",
+  "image",
+  "table",
+  "bitable",
+  "related_approval",
+];
 const NON_REQUIRED_TYPES: ApprovalFieldType[] = [
   "description",
   "formula",
@@ -79,6 +89,7 @@ function defaultApprovalPlaceholder(type: ApprovalFieldType): string {
   if (type === "formula") return "自动计算";
   if (type === "department" || type === "contact") return "请选择";
   if (type === "bank_account") return "请选择收款账户";
+  if (type === "related_approval") return "请选择关联审批";
   if (OPTION_TYPES.includes(type)) return "请选择";
   return "请输入";
 }

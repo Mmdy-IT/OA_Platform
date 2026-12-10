@@ -79,6 +79,7 @@ from .schemas import (
     APPROVAL_CATEGORIES,
     BatchReviewRequest,
     BankAccountInput,
+    RelatedApprovalQuery,
     BundleRulePayload,
     LoginRequest,
     NotificationReadRequest,
@@ -2293,6 +2294,21 @@ def generic_approval_requirements(
         }
     except generic_approvals.GenericApprovalError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/approval-requests/related-options")
+def generic_approval_related_options(
+    payload: RelatedApprovalQuery,
+    user: dict = Depends(get_current_user),
+):
+    return {
+        "items": generic_approvals.related_options(
+            user,
+            scopes=[scope.model_dump() for scope in payload.scopes],
+            only_approved=payload.only_approved,
+            query=payload.query,
+        )
+    }
 
 
 @app.post("/api/approval-requests", status_code=status.HTTP_201_CREATED)

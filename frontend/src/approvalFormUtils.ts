@@ -2,7 +2,10 @@ import dayjs from "dayjs";
 import type {
   ApprovalBankAccountValue,
   ApprovalFormField,
+  ApprovalRelatedFieldDisplay,
+  ApprovalRelatedValue,
   BankAccountType,
+  RelatedApprovalScope,
 } from "./types";
 
 export interface ApprovalOptionMapping {
@@ -28,6 +31,7 @@ export type ApprovalFormValue =
   | string[]
   | UploadedApprovalFile[]
   | ApprovalBankAccountValue
+  | ApprovalRelatedValue
   | null;
 
 export function defaultValueForField(
@@ -50,6 +54,7 @@ export function defaultValueForField(
     return field.default_value || currentUserName;
   }
   if (field.type === "multi_select") return [];
+  if (field.type === "related_approval") return null;
   if (field.type === "attachment" || field.type === "image") return [];
   return field.default_value || "";
 }
@@ -71,6 +76,11 @@ export function isApprovalValueMissing(
 ): boolean {
   if (field.type === "bank_account") {
     return !toApprovalBankAccountValue(value);
+  }
+  if (field.type === "related_approval") {
+    // 历史表单里可能是手填的文本，按非空即已填写处理。
+    if (typeof value === "string") return !value.trim();
+    return !toApprovalRelatedValue(value);
   }
   return isEmptyApprovalValue(value as ApprovalFormValue | undefined);
 }
@@ -120,6 +130,104 @@ export function formatBankAccountValue(
   if (value.region) parts.push(`开户地区：${value.region}`);
   if (value.branch_name) parts.push(`开户支行：${value.branch_name}`);
   if (value.remark) parts.push(`备注：${value.remark}`);
+  return parts.filter(Boolean).join(" ｜ ");
+}
+
+export const RELATED_APPROVAL_STATUS_LABELS: Record<string, string> = {
+  draft: "草稿",
+  pending: "审批中",
+  approved: "已通过",
+  rejected: "已驳回",
+  canceled: "已撤销",
+};
+
+export function relatedApprovalStatusLabel(status: string): string {
+  return RELATED_APPROVAL_STATUS_LABELS[String(status || "")] || String(status || "");
+}
+
+export function toApprovalRelatedValue(value: unknown): ApprovalRelatedValue | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const requestId = Number(raw.request_id || 0);
+  const title = String(raw.title || "").trim();
+  if (!requestId || !title) return null;
+  const fields: ApprovalRelatedFieldDisplay[] = Array.isArray(raw.fields)
+    ? raw.fields
+        .map((item) => {
+          const field = (item || {}) as Record<string, unknown>;
+          return {
+            label: String(field.label || "").trim(),
+            value: String(field.value ?? "").trim(),
+          };
+        })
+        .filter((item) => item.label && item.value)
+    : [];
+  return {
+    request_id: requestId,
+    request_no: String(raw.request_no || "").trim(),
+    title,
+    catalog_id: Number(raw.catalog_id || 0),
+    catalog_name: String(raw.catalog_name || "").trim(),
+    status: String(raw.status || "").trim(),
+    submitter_name: String(raw.submitter_name || "").trim(),
+    submitter_department: String(raw.submitter_department || "").trim(),
+    submitted_at: String(raw.submitted_at || "").trim(),
+    fields,
+  };
+}
+
+export function relatedApprovalMeta(value: ApprovalRelatedValue): string {
+  const parts = [value.catalog_name, value.request_no, value.submitter_name].filter(
+    Boolean,
+  );
+  const date = dayjs(value.submitted_at);
+  parts.push(date.isValid() ? date.format("YYYY-MM-DD") : "");
+  return parts.filter(Boolean).join(" · ");
+}
+
+export interface RelatedApprovalConfig {
+  scopes: RelatedApprovalScope[];
+  scopeEnabled: boolean;
+  onlyApproved: boolean;
+}
+
+export function relatedApprovalConfig(
+  field: ApprovalFormField,
+): RelatedApprovalConfig {
+  const settings = field.settings || {};
+  const rawScopes = Array.isArray(settings.related_scopes)
+    ? (settings.related_scopes as unknown[])
+    : [];
+  const scopes: RelatedApprovalScope[] = [];
+  const seen = new Set<number>();
+  rawScopes.forEach((item) => {
+    if (!item || typeof item !== "object") return;
+    const raw = item as Record<string, unknown>;
+    const catalogId = Number(raw.catalog_id || 0);
+    if (!catalogId || seen.has(catalogId)) return;
+    seen.add(catalogId);
+    scopes.push({
+      catalog_id: catalogId,
+      fields: Array.isArray(raw.fields) ? raw.fields.map(String) : [],
+    });
+  });
+  return {
+    scopes,
+    scopeEnabled: settings.scope_enabled !== false,
+    onlyApproved: settings.only_approved === true,
+  };
+}
+
+export function formatRelatedApprovalValue(
+  value: ApprovalRelatedValue,
+): string {
+  const parts = [
+    value.title,
+    value.request_no ? `单号：${value.request_no}` : "",
+    value.submitter_name ? `提交人：${value.submitter_name}` : "",
+    value.status ? `状态：${relatedApprovalStatusLabel(value.status)}` : "",
+    ...value.fields.map((item) => `${item.label}：${item.value}`),
+  ];
   return parts.filter(Boolean).join(" ｜ ");
 }
 
@@ -313,6 +421,10 @@ export function displayApprovalValue(
   if (field.type === "bank_account") {
     const account = toApprovalBankAccountValue(value);
     if (account) return formatBankAccountValue(account);
+  }
+  if (field.type === "related_approval") {
+    const related = toApprovalRelatedValue(value);
+    if (related) return formatRelatedApprovalValue(related);
   }
   if (Array.isArray(value)) return value.map(String).join("、");
   if (typeof value === "object") return JSON.stringify(value);

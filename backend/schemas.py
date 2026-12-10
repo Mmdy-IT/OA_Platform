@@ -562,6 +562,22 @@ class BankAccountInput(BaseModel):
         return self
 
 
+class RelatedApprovalScope(BaseModel):
+    catalog_id: int = Field(ge=1)
+    fields: list[str] = Field(default_factory=list, max_length=40)
+
+    @field_validator("fields")
+    @classmethod
+    def clean_fields(cls, value: list[str]) -> list[str]:
+        return [str(item or "").strip()[:64] for item in value if str(item or "").strip()]
+
+
+class RelatedApprovalQuery(BaseModel):
+    scopes: list[RelatedApprovalScope] = Field(default_factory=list, max_length=20)
+    only_approved: bool = False
+    query: str = Field(default="", max_length=120)
+
+
 class PermissionUpdate(BaseModel):
     permissions: list[str] = Field(default_factory=list, max_length=20)
     union_id: str = Field(default="", max_length=64)

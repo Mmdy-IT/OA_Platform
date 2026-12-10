@@ -91,7 +91,7 @@ function optionText(account: BankAccount): string {
 
 export function BankAccountField({
   value,
-  requireBranch = true,
+  requireBranch = false,
   onChange,
 }: BankAccountFieldProps) {
   const [accounts, setAccounts] = useState<BankAccount[]>([]);

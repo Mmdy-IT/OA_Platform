@@ -148,6 +148,35 @@ export interface ApprovalBankAccountValue extends BankAccountInput {
   account_id?: number | null;
 }
 
+export interface RelatedApprovalScope {
+  catalog_id: number;
+  fields: string[];
+}
+
+export interface RelatedApprovalOptionPayload {
+  scopes: RelatedApprovalScope[];
+  only_approved: boolean;
+  query: string;
+}
+
+export interface ApprovalRelatedFieldDisplay {
+  label: string;
+  value: string;
+}
+
+export interface ApprovalRelatedValue {
+  request_id: number;
+  request_no: string;
+  title: string;
+  catalog_id: number;
+  catalog_name: string;
+  status: string;
+  submitter_name: string;
+  submitter_department?: string;
+  submitted_at: string;
+  fields: ApprovalRelatedFieldDisplay[];
+}
+
 export interface TemplateField {
   key: string;
   label: string;

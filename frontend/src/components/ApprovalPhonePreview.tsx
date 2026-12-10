@@ -115,7 +115,7 @@ function PhoneField({
 }) {
   const rawPlaceholder = field.placeholder?.trim() || "";
   const placeholderHint =
-    (["department", "contact", "select", "multi_select", "bank_account"].includes(
+    (["department", "contact", "select", "multi_select", "bank_account", "related_approval"].includes(
       field.type,
     ) &&
     rawPlaceholder === "请输入"

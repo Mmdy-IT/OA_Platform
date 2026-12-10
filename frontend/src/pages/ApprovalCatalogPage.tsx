@@ -2,6 +2,7 @@ import {
   ApartmentOutlined,
   ArrowDownOutlined,
   ArrowUpOutlined,
+  CloseOutlined,
   CopyOutlined,
   DeleteOutlined,
   EditOutlined,
@@ -41,6 +42,7 @@ import {
   APPROVAL_FIELD_TYPES,
   createApprovalField,
   normalizeApprovalFieldPlaceholder,
+  RELATED_HIDDEN_FIELD_TYPES,
 } from "../approvalFields";
 import {
   optionLinkagesFor,
@@ -340,7 +342,8 @@ export function ApprovalCatalogPage() {
         message.success(publish ? "审批已创建并发布" : "审批已创建");
       }
       setForm(payload);
-      setOpen(false);
+      // 编辑时点「保存」保持弹窗打开，方便接着调整表单与流程；发布后回到列表。
+      if (!editing || publish) setOpen(false);
       await load();
     } catch (caught) {
       message.error(caught instanceof ApiError ? caught.message : "保存失败");
@@ -1279,33 +1282,138 @@ export function ApprovalCatalogPage() {
             </>
           );
         }
-      case "related_approval":
+      case "related_approval": {
+        const scopeEnabled = Boolean(setting("scope_enabled", true));
+        const scopes = (
+          Array.isArray(setting("related_scopes", []))
+            ? (setting("related_scopes", []) as {
+                catalog_id: number;
+                fields: string[];
+              }[])
+            : []
+        ).map((item) => ({
+          catalog_id: Number(item?.catalog_id || 0),
+          fields: Array.isArray(item?.fields) ? item.fields.map(String) : [],
+        }));
+        const saveScopes = (next: { catalog_id: number; fields: string[] }[]) =>
+          setSetting("related_scopes", next);
+        const patchScope = (
+          index: number,
+          patch: Partial<{ catalog_id: number; fields: string[] }>,
+        ) =>
+          saveScopes(
+            scopes.map((item, position) =>
+              position === index ? { ...item, ...patch } : item,
+            ),
+          );
         return (
           <>
-            <label className="approval-settings-field">
-              <span>选择方式</span>
-              <Radio.Group
-                value={Boolean(setting("multiple", false)) ? "multiple" : "single"}
-                onChange={(event) =>
-                  setSetting("multiple", event.target.value === "multiple")
-                }
-              >
-                <Radio value="single">单选</Radio>
-                <Radio value="multiple">多选</Radio>
-              </Radio.Group>
-            </label>
-            <label className="approval-settings-field">
-              <span>关联审批编码</span>
-              <Input
-                value={String(setting("approval_code", ""))}
-                onChange={(event) =>
-                  setSetting("approval_code", event.target.value)
-                }
-                placeholder="输入需要关联的审批编码"
+            <div className="approval-settings-line">
+              <span>配置可选范围</span>
+              <Switch
+                checked={scopeEnabled}
+                onChange={(checked) => setSetting("scope_enabled", checked)}
               />
-            </label>
+            </div>
+            {scopeEnabled ? (
+              <div className="related-scope-editor">
+                <p className="approval-settings-note">
+                  提交人仅可关联以下范围内的审批
+                </p>
+                {scopes.map((scope, index) => {
+                  const catalog = items.find(
+                    (item) => item.id === scope.catalog_id,
+                  );
+                  const displayOptions = (catalog?.form_schema || [])
+                    .filter(
+                      (option) =>
+                        !RELATED_HIDDEN_FIELD_TYPES.includes(option.type),
+                    )
+                    .map((option) => ({
+                      value: option.key,
+                      label: option.label || option.key,
+                    }));
+                  return (
+                    <div className="related-scope-card" key={index}>
+                      <Button
+                        className="related-scope-remove"
+                        type="text"
+                        size="small"
+                        icon={<CloseOutlined />}
+                        onClick={() =>
+                          saveScopes(
+                            scopes.filter((_, position) => position !== index),
+                          )
+                        }
+                      />
+                      <label className="approval-settings-field">
+                        <span>选择审批</span>
+                        <Select
+                          showSearch
+                          optionFilterProp="label"
+                          placeholder="请选择或搜索名称"
+                          value={scope.catalog_id || undefined}
+                          options={items.map((item) => ({
+                            value: item.id,
+                            label: item.name,
+                          }))}
+                          onChange={(value) =>
+                            patchScope(index, {
+                              catalog_id: Number(value || 0),
+                              fields: [],
+                            })
+                          }
+                        />
+                      </label>
+                      <label className="approval-settings-field">
+                        <span>选择展示字段</span>
+                        <Select
+                          mode="multiple"
+                          allowClear
+                          maxTagCount="responsive"
+                          placeholder={catalog ? "请选择" : "请先选择审批"}
+                          value={scope.fields}
+                          options={displayOptions}
+                          onChange={(value) =>
+                            patchScope(index, {
+                              fields: (value as string[]) || [],
+                            })
+                          }
+                        />
+                      </label>
+                    </div>
+                  );
+                })}
+                <Button
+                  type="link"
+                  icon={<PlusOutlined />}
+                  onClick={() =>
+                    saveScopes([...scopes, { catalog_id: 0, fields: [] }])
+                  }
+                >
+                  添加范围
+                </Button>
+              </div>
+            ) : (
+              <div className="approval-settings-hint">
+                <p>未配置范围时，提交人可关联本人发起或参与过的全部审批单。</p>
+              </div>
+            )}
+            <div className="approval-settings-line">
+              <span>仅可关联审批通过的单据</span>
+              <Switch
+                checked={Boolean(setting("only_approved", false))}
+                onChange={(checked) => setSetting("only_approved", checked)}
+              />
+            </div>
+            <div className="approval-settings-hint">
+              <p>
+                发起人在发起页点选关联审批单，可搜索标题、单号或提交人；配置展示字段后，已选单据会以卡片形式外显这些字段。
+              </p>
+            </div>
           </>
         );
+      }
       case "address":
         return (
           <>
@@ -1352,7 +1460,7 @@ export function ApprovalCatalogPage() {
             <div className="approval-settings-line">
               <span>开户支行必填</span>
               <Switch
-                checked={Boolean(setting("require_branch", true))}
+                checked={Boolean(setting("require_branch", false))}
                 onChange={(checked) => setSetting("require_branch", checked)}
               />
             </div>
@@ -1360,6 +1468,7 @@ export function ApprovalCatalogPage() {
               <p>
                 发起人在发起页以单选方式选择收款账户，也可点「添加账户」填写个人账户或对公账户；确定后账户自动保存（仅自己可见），下次发起可直接选择，并可在下拉项中修改或删除。
               </p>
+              <p>开户支行默认选填，开启后发起人必须填写支行才能保存账户。</p>
             </div>
           </>
         );

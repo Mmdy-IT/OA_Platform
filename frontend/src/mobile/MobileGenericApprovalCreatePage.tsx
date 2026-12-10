@@ -26,6 +26,7 @@ import {
   buildApprovalFieldVisibility,
   defaultValueForField,
   isApprovalValueMissing,
+  relatedApprovalConfig,
   type ApprovalFormValue,
   type UploadedApprovalFile,
 } from "../approvalFormUtils";
@@ -33,6 +34,7 @@ import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { ApprovalMemberTreePicker } from "../components/ApprovalMemberTreePicker";
 import { BankAccountField } from "../components/BankAccountField";
+import { RelatedApprovalField } from "../components/RelatedApprovalField";
 import type {
   ApprovalDepartmentNode,
   ApprovalFormField,
@@ -460,7 +462,19 @@ export function MobileGenericApprovalCreatePage() {
       return (
         <BankAccountField
           value={value}
-          requireBranch={field.settings?.require_branch !== false}
+          requireBranch={field.settings?.require_branch === true}
+          onChange={(next) => updateValue(field.key, next)}
+        />
+      );
+    }
+    if (field.type === "related_approval") {
+      const config = relatedApprovalConfig(field);
+      return (
+        <RelatedApprovalField
+          value={value}
+          scopes={config.scopes}
+          scopeEnabled={config.scopeEnabled}
+          onlyApproved={config.onlyApproved}
           onChange={(next) => updateValue(field.key, next)}
         />
       );

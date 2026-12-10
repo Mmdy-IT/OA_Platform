@@ -14,6 +14,8 @@ import type {
   ApprovalHandoverSummary,
   BankAccount,
   BankAccountInput,
+  ApprovalRelatedValue,
+  RelatedApprovalOptionPayload,
   Contract,
   ContractAttachment,
   ContractApproverRequirement,
@@ -141,6 +143,11 @@ export const api = {
     }),
   deleteBankAccount: (accountId: number) =>
     request<{ ok: boolean }>(`/bank-accounts/${accountId}`, { method: "DELETE" }),
+  relatedApprovalOptions: (payload: RelatedApprovalOptionPayload) =>
+    request<{ items: ApprovalRelatedValue[] }>(
+      "/approval-requests/related-options",
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
   warehouses: () => request<{ items: WarehouseInfo[] }>("/warehouses"),
 
   adminPermissions: () =>

@@ -1079,6 +1079,164 @@ def list_requests(
         )
 
 
+_BANK_TYPE_LABELS = {"personal": "个人账户", "corporate": "对公账户"}
+
+
+def _related_field_text(field: dict, value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "是" if value else "否"
+    if isinstance(value, (int, float)):
+        text = str(value)
+    elif isinstance(value, str):
+        text = value.strip()
+    elif isinstance(value, list):
+        parts = []
+        for item in value:
+            if isinstance(item, dict):
+                parts.append(
+                    str(
+                        item.get("name")
+                        or item.get("title")
+                        or item.get("label")
+                        or ""
+                    ).strip()
+                )
+            else:
+                parts.append(str(item).strip())
+        text = "、".join(part for part in parts if part)
+    elif isinstance(value, dict):
+        if str(field.get("type") or "") == "bank_account" and value.get(
+            "account_number"
+        ):
+            tail = str(value.get("account_number"))[-4:]
+            text = "%s %s（尾号 %s）" % (
+                str(value.get("account_name") or ""),
+                str(value.get("bank_name") or ""),
+                tail,
+            )
+        else:
+            text = " ".join(
+                str(item).strip()
+                for item in value.values()
+                if isinstance(item, (str, int, float))
+                and str(item or "").strip()
+            )
+    else:
+        text = str(value)
+    return text.strip()[:200]
+
+
+def _scope_map(scopes: list[dict] | None) -> dict[int, list[str]]:
+    result: dict[int, list[str]] = {}
+    for item in scopes or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            catalog_id = int(item.get("catalog_id") or 0)
+        except (TypeError, ValueError):
+            continue
+        if catalog_id <= 0:
+            continue
+        keys = result.setdefault(catalog_id, [])
+        for key in item.get("fields") or []:
+            name = str(key or "")
+            if name and name not in keys:
+                keys.append(name)
+    return result
+
+
+def related_options(
+    user: dict,
+    *,
+    scopes: list[dict] | None = None,
+    only_approved: bool = False,
+    query: str = "",
+    limit: int = 50,
+) -> list[dict]:
+    """可被「关联审批」控件选中的审批单：按范围过滤，仅本人发起或参与过的可见。"""
+    uid = int(user["id"])
+    scope_by_catalog = _scope_map(scopes)
+    where = ["status <> 'draft'"]
+    params: list[Any] = []
+    if scope_by_catalog:
+        placeholders = ", ".join("?" for _ in scope_by_catalog)
+        where.append(f"catalog_id IN ({placeholders})")
+        params.extend(scope_by_catalog.keys())
+    if only_approved:
+        where.append("status = 'approved'")
+    if not has_role(user, "admin"):
+        where.append(
+            """(creator_id = ?
+              OR EXISTS (SELECT 1 FROM approval_request_tasks t
+                          WHERE t.request_id = approval_requests.id
+                            AND t.approver_id = ?)
+              OR EXISTS (SELECT 1 FROM approval_request_cc c
+                          WHERE c.request_id = approval_requests.id
+                            AND c.user_id = ?))"""
+        )
+        params.extend([uid, uid, uid])
+    keyword = str(query or "").strip()
+    if keyword:
+        like = f"%{keyword}%"
+        where.append(
+            "(approval_name LIKE ? OR request_no LIKE ? OR creator_name LIKE ?)"
+        )
+        params.extend([like, like, like])
+    with db_cursor() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT * FROM approval_requests
+             WHERE {' AND '.join(where)}
+             ORDER BY submitted_at DESC, id DESC
+             LIMIT {int(limit)}
+            """,
+            params,
+        ).fetchall()
+        catalog_names: dict[int, str] = {}
+        items: list[dict] = []
+        for row in rows:
+            catalog_id = int(row["catalog_id"])
+            if catalog_id not in catalog_names:
+                catalog = _catalog_row(conn, catalog_id)
+                catalog_names[catalog_id] = (
+                    str(catalog["name"]) if catalog else str(row["category"] or "")
+                )
+            schema = _json(row["form_schema_json"], [])
+            values = _json(row["form_values_json"], {})
+            wanted = scope_by_catalog.get(catalog_id, [])
+            display: list[dict] = []
+            for field in schema if isinstance(schema, list) else []:
+                if not isinstance(field, dict):
+                    continue
+                key = str(field.get("key") or "")
+                if key not in wanted:
+                    continue
+                text = _related_field_text(
+                    field, values.get(key) if isinstance(values, dict) else None
+                )
+                if text:
+                    display.append(
+                        {"label": str(field.get("label") or key), "value": text}
+                    )
+            items.append(
+                {
+                    "request_id": int(row["id"]),
+                    "request_no": str(row["request_no"]),
+                    "title": str(row["approval_name"]),
+                    "catalog_id": catalog_id,
+                    "catalog_name": catalog_names[catalog_id],
+                    "status": str(row["status"]),
+                    "submitter_name": str(row["creator_name"] or ""),
+                    "submitter_department": str(row["creator_department"] or ""),
+                    "submitted_at": str(row["submitted_at"] or ""),
+                    "fields": display,
+                }
+            )
+    return items
+
+
 def delete_request(request_id: int, user: dict) -> None:
     with db_cursor(commit=True) as conn:
         row = _request_row(conn, request_id)

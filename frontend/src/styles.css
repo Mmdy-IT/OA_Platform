@@ -12431,3 +12431,215 @@ button.template-card:hover {
     opacity: 1;
   }
 }
+
+/* 关联审批控件 */
+.related-approval-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  padding: 4px 11px;
+  border: 1px solid #d9dde4;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.related-approval-trigger:hover {
+  border-color: #2f6bff;
+}
+
+.related-approval-trigger.is-disabled {
+  background: #f5f6f8;
+  border-color: #e6e9ef;
+  cursor: not-allowed;
+}
+
+.related-approval-trigger-text {
+  color: #8c94a3;
+  font-size: 13px;
+}
+
+.related-approval-trigger-icon {
+  color: #b6bcc7;
+  font-size: 11px;
+}
+
+.related-approval-card {
+  padding: 10px 12px;
+  border: 1px solid #e3e6ec;
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.related-approval-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.related-approval-card-title {
+  overflow: hidden;
+  color: #1f2329;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.related-approval-card-meta {
+  margin-top: 2px;
+  color: #8c94a3;
+  font-size: 12px;
+}
+
+.related-approval-card-fields {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #e3e6ec;
+}
+
+.related-approval-card-row {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.related-approval-card-label {
+  flex: none;
+  min-width: 76px;
+  color: #8c94a3;
+}
+
+.related-approval-card-value {
+  color: #1f2329;
+  word-break: break-all;
+}
+
+.related-approval-card-actions {
+  margin-top: 6px;
+  margin-left: -4px;
+}
+
+.related-approval-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 340px;
+  margin-top: 10px;
+  overflow-y: auto;
+}
+
+.related-approval-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e6e9ef;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.related-approval-item:hover {
+  border-color: #9db9ff;
+  background: #f7faff;
+}
+
+.related-approval-item.is-active {
+  border-color: #2f6bff;
+  background: #f2f6ff;
+}
+
+.related-approval-radio {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  border: 1px solid #c4cad6;
+  border-radius: 50%;
+}
+
+.related-approval-item.is-active .related-approval-radio {
+  border-color: #2f6bff;
+  box-shadow: inset 0 0 0 3px #2f6bff;
+}
+
+.related-approval-item-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.related-approval-item-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.related-approval-item-meta {
+  margin-top: 2px;
+  color: #8c94a3;
+  font-size: 12px;
+}
+
+.related-approval-item-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 4px;
+  color: #4e5969;
+  font-size: 12px;
+}
+
+.related-approval-tip {
+  margin: 10px 0 0;
+  color: #9aa2af;
+  font-size: 12px;
+}
+
+.related-scope-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.related-scope-card {
+  position: relative;
+  padding: 12px 40px 2px 12px;
+  border: 1px solid #e6e9ef;
+  border-radius: 8px;
+  background: #fafbfd;
+}
+
+.related-scope-remove {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  color: #9aa2af;
+}
+
+.related-scope-card .approval-settings-field {
+  margin-bottom: 10px;
+}
+
+@media (max-width: 640px) {
+  .related-approval-modal {
+    max-width: calc(100vw - 24px);
+  }
+
+  .related-approval-list {
+    max-height: 56vh;
+  }
+
+  .related-approval-card-label {
+    min-width: 64px;
+  }
+}
+
+.related-approval-loading {
+  min-height: 180px;
+}
