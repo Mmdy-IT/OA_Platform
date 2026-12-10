@@ -1800,6 +1800,13 @@ export function ApprovalCatalogPage() {
     linkageTargetField?.label ||
     linkageEditor?.targetInput.trim() ||
     "联动控件";
+  // 联动控件尚未创建时没有选项列表，把本次已录入的值回填成下拉候选，避免重复手输。
+  const linkageTargetOptions = Array.from(
+    new Set([
+      ...(linkageTargetField?.options || []),
+      ...Object.values(linkageEditor?.mappings || {}).flat(),
+    ]),
+  ).filter((item) => item.trim());
 
   const flowByCatalog = new Map(
     flows
@@ -2535,12 +2542,10 @@ export function ApprovalCatalogPage() {
                       value={linkageEditor.mappings[option] || []}
                       placeholder="选择或输入要显示的选项"
                       tokenSeparators={[",", "、"]}
-                      options={(linkageTargetField?.options || []).map(
-                        (item) => ({
-                          value: item,
-                          label: item,
-                        }),
-                      )}
+                      options={linkageTargetOptions.map((item) => ({
+                        value: item,
+                        label: item,
+                      }))}
                       onChange={(values) =>
                         setLinkageEditor((current) =>
                           current
