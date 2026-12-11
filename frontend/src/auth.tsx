@@ -5,6 +5,7 @@ import { Spin } from "antd";
 import { api, ApiError } from "./api";
 import type { PermissionKey, Role, User } from "./types";
 import { hasAnyRole, hasRole } from "./roles";
+import brandLogo from "./assets/brand-logo-transparent.png";
 
 interface AuthContextValue {
   user: User | null;
@@ -103,7 +104,7 @@ export function RequireAuth() {
   if (loading) {
     return (
       <div className="fullscreen-loader">
-        <div className="brand-loader-mark">MM</div>
+        <img className="brand-loader-logo" src={brandLogo} alt="绵绵聚道" />
         <Spin size="large" />
         <span>正在载入绵绵聚道…</span>
       </div>

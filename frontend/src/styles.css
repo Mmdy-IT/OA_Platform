@@ -104,17 +104,11 @@ code {
   font-size: 13px;
 }
 
-.brand-loader-mark {
-  display: grid;
-  width: 64px;
-  height: 64px;
-  place-items: center;
-  border-radius: 18px;
-  color: #fff;
-  background: linear-gradient(145deg, #6b7c55, #3f4d31);
-  box-shadow: 0 16px 34px rgba(47, 58, 36, 0.24);
-  font-weight: 800;
-  letter-spacing: -0.04em;
+.brand-loader-logo {
+  display: block;
+  width: 68px;
+  height: 68px;
+  object-fit: contain;
 }
 
 /* Login */
@@ -10241,11 +10235,6 @@ button.template-card:hover {
 .topbar-user:hover {
   border-color: var(--palette-moss);
   background: var(--palette-paper);
-}
-
-.brand-loader-mark {
-  background: var(--palette-sage);
-  box-shadow: 0 16px 34px rgba(70, 81, 50, 0.2);
 }
 
 .permission-role.role-admin,
