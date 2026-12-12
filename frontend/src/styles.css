@@ -13021,3 +13021,24 @@ button.template-card:hover {
 .po-pay-field > span {
   color: var(--ink-500);
 }
+
+/* 采购订单录单页：卡片内容不要贴着边框 */
+.po-form-page .panel {
+  padding: 18px 24px 20px;
+}
+
+.po-form-page .panel > .ant-tabs > .ant-tabs-nav {
+  margin-bottom: 22px;
+}
+
+.po-form-page .ops-lines-head {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+@media (max-width: 720px) {
+  .po-form-page .panel {
+    padding: 14px 16px 16px;
+  }
+}
