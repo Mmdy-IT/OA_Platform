@@ -827,19 +827,74 @@ export interface PurchaseRequirement {
 
 export interface PurchaseOrderLine {
   id?: number;
+  line_type: string;
+  material_code: string;
   material_name: string;
+  supplier_material_code: string;
+  supplier_material_name: string;
   spec: string;
+  aux_property: string;
+  material_version: string;
   unit: string;
   quantity: number;
   unit_price: number;
   amount?: number;
+  warehouse: string;
+  location: string;
+  base_unit: string;
+  base_qty: number;
+  aux_unit: string;
+  aux_qty: number;
+  tax_rate: string;
+  tax_rate_pct: number;
   delivery_date: string;
+}
+
+export interface PurchaseOrderDelivery {
+  id?: number;
+  line_index: number;
+  plan_date: string;
+  unit: string;
+  plan_qty: number;
+  plan_base_qty: number;
+  delivered_qty: number;
+  undelivered_qty: number;
+  latest_delivery_date: string;
+  address: string;
+  place: string;
+  remark: string;
+}
+
+export type PurchaseOrderTrade = Record<string, string>;
+
+export interface PurchaseOrderPayment {
+  id?: number;
+  settle_org: string;
+  is_prepay: number;
+  pay_date: string;
+  pay_rate: number;
+  pay_amount: number;
+  remark: string;
 }
 
 export interface PurchaseOrder {
   id: number;
   po_no: string;
   kingdee_bill_no: string;
+  org_name: string;
+  bill_type: string;
+  biz_type: string;
+  order_date: string;
+  close_status: "normal" | "closed";
+  demand_org: string;
+  settle_org: string;
+  payment_terms: string;
+  price_list: string;
+  pay_plan_scheme: string;
+  pay_by_rate: number;
+  purchase_dept: string;
+  purchase_group: string;
+  buyer: string;
   supplier_name: string;
   supplier_code: string;
   contract_no: string;
@@ -850,12 +905,30 @@ export interface PurchaseOrder {
   sync_message: string;
   creator_id: number | null;
   creator_name: string;
+  reviewer_name: string;
+  review_comment: string;
   remark: string;
+  trade: PurchaseOrderTrade;
   submitted_at: string | null;
   reviewed_at: string | null;
   created_at: string;
   updated_at: string;
   lines: PurchaseOrderLine[];
+  deliveries: PurchaseOrderDelivery[];
+  payments: PurchaseOrderPayment[];
+}
+
+export interface Material {
+  id: number;
+  material_code: string;
+  material_name: string;
+  spec: string;
+  unit: string;
+  category: string;
+  status: "active" | "inactive";
+  remark: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface SupplierAdmission {

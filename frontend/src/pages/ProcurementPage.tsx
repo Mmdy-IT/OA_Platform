@@ -4,14 +4,10 @@ import {
   EditOutlined,
   PlusOutlined,
   ReloadOutlined,
-  SyncOutlined,
 } from "@ant-design/icons";
 import {
   Button,
-  Form,
   Input,
-  InputNumber,
-  Modal,
   Popconfirm,
   Progress,
   Select,
@@ -27,12 +23,15 @@ import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { hasPermission } from "../auth";
 import { PageHeader } from "../components/PageHeader";
+import {
+  ProcurementReviewModal,
+  type ProcurementReviewTarget,
+} from "../components/ProcurementReviewModal";
+import { PurchaseOrderList } from "../components/PurchaseOrderList";
 import { RecordFormModal } from "../components/RecordFormModal";
 import type { RecordField } from "../components/RecordFormModal";
 import type {
   ProcurementAnalysis,
-  PurchaseOrder,
-  PurchaseOrderLine,
   PurchaseRequirement,
   SupplierAdmission,
 } from "../types";
@@ -115,243 +114,12 @@ function sectionForPath(pathname: string) {
   return "";
 }
 
-interface ReviewState {
-  type: "requirement" | "order" | "admission";
-  id: number;
-  title: string;
-}
-
-function ReviewModal({
-  state,
-  onClose,
-  onDone,
-}: {
-  state: ReviewState | null;
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const [comment, setComment] = useState("");
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (state) setComment("");
-  }, [state]);
-
-  const submit = async (approved: boolean) => {
-    if (!state) return;
-    setLoading(true);
-    try {
-      if (state.type === "requirement") {
-        await api.reviewPurchaseRequirement(state.id, approved, comment);
-      } else if (state.type === "order") {
-        await api.reviewPurchaseOrder(state.id, approved, comment);
-      } else {
-        await api.reviewSupplierAdmission(state.id, approved, comment);
-      }
-      message.success(approved ? "审批已通过" : "审批已驳回");
-      onClose();
-      onDone();
-    } catch (error) {
-      message.error(error instanceof ApiError ? error.message : "审批失败");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <Modal
-      open={Boolean(state)}
-      title={state ? `审批 · ${state.title}` : "审批"}
-      onCancel={onClose}
-      footer={
-        <Space>
-          <Button onClick={onClose}>取消</Button>
-          <Button danger loading={loading} onClick={() => submit(false)}>
-            驳回
-          </Button>
-          <Button type="primary" loading={loading} onClick={() => submit(true)}>
-            通过
-          </Button>
-        </Space>
-      }
-    >
-      <Input.TextArea
-        rows={4}
-        value={comment}
-        onChange={(event) => setComment(event.target.value)}
-        placeholder="填写审批意见（驳回时建议说明原因）"
-      />
-    </Modal>
-  );
-}
-
-function OrderEditorModal({
-  open,
-  order,
-  onCancel,
-  onSubmit,
-}: {
-  open: boolean;
-  order: PurchaseOrder | null;
-  onCancel: () => void;
-  onSubmit: (values: {
-    supplier_name: string;
-    supplier_code: string;
-    contract_no: string;
-    delivery_date: string;
-    remark: string;
-    lines: PurchaseOrderLine[];
-  }) => Promise<void>;
-}) {
-  const [form] = Form.useForm();
-  const [saving, setSaving] = useState(false);
-  const lines = Form.useWatch("lines", form) as PurchaseOrderLine[] | undefined;
-  const total = (lines || []).reduce(
-    (sum, line) => sum + Number(line?.quantity || 0) * Number(line?.unit_price || 0),
-    0,
-  );
-
-  useEffect(() => {
-    if (!open) return;
-    form.resetFields();
-    form.setFieldsValue(
-      order
-        ? {
-            supplier_name: order.supplier_name,
-            supplier_code: order.supplier_code,
-            contract_no: order.contract_no,
-            delivery_date: order.delivery_date,
-            remark: order.remark,
-            lines: order.lines.length
-              ? order.lines.map((line) => ({
-                  material_name: line.material_name,
-                  spec: line.spec,
-                  unit: line.unit,
-                  quantity: line.quantity,
-                  unit_price: line.unit_price,
-                  delivery_date: line.delivery_date,
-                }))
-              : [{}],
-          }
-        : { lines: [{}] },
-    );
-  }, [form, open, order]);
-
-  const submit = async () => {
-    const values = await form.validateFields();
-    setSaving(true);
-    try {
-      await onSubmit({
-        supplier_name: values.supplier_name,
-        supplier_code: values.supplier_code || "",
-        contract_no: values.contract_no || "",
-        delivery_date: values.delivery_date || "",
-        remark: values.remark || "",
-        lines: (values.lines || []).map((line: PurchaseOrderLine) => ({
-          material_name: line.material_name,
-          spec: line.spec || "",
-          unit: line.unit || "",
-          quantity: Number(line.quantity || 0),
-          unit_price: Number(line.unit_price || 0),
-          delivery_date: line.delivery_date || "",
-        })),
-      });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Modal
-      open={open}
-      title={order ? `编辑采购订单 · ${order.po_no}` : "新建采购订单"}
-      width={980}
-      onCancel={onCancel}
-      onOk={submit}
-      confirmLoading={saving}
-      okText="保存"
-      cancelText="取消"
-      destroyOnClose
-    >
-      <Form form={form} layout="vertical">
-        <div className="ops-form-grid">
-          <Form.Item
-            name="supplier_name"
-            label="供应商名称"
-            rules={[{ required: true, message: "请填写供应商名称" }]}
-          >
-            <Input placeholder="例如：浙江青禾包装有限公司" />
-          </Form.Item>
-          <Form.Item name="supplier_code" label="供应商编码">
-            <Input placeholder="金蝶供应商编码，可暂不填写" />
-          </Form.Item>
-          <Form.Item name="contract_no" label="关联合同编号">
-            <Input placeholder="选填" />
-          </Form.Item>
-          <Form.Item name="delivery_date" label="交付日期">
-            <Input type="date" />
-          </Form.Item>
-        </div>
-        <Form.Item name="remark" label="备注">
-          <Input.TextArea rows={2} placeholder="选填" />
-        </Form.Item>
-        <div className="ops-lines-head">
-          <strong>采购明细</strong>
-          <span>合计金额：{money(total)}</span>
-        </div>
-        <Form.List name="lines">
-          {(fields, { add, remove }) => (
-            <div className="ops-lines">
-              {fields.map((field) => (
-                <div className="ops-line-row" key={field.key}>
-                  <Form.Item
-                    {...field}
-                    name={[field.name, "material_name"]}
-                    rules={[{ required: true, message: "请填写物料名称" }]}
-                  >
-                    <Input placeholder="物料名称" />
-                  </Form.Item>
-                  <Form.Item {...field} name={[field.name, "spec"]}>
-                    <Input placeholder="规格" />
-                  </Form.Item>
-                  <Form.Item {...field} name={[field.name, "unit"]}>
-                    <Input placeholder="单位" />
-                  </Form.Item>
-                  <Form.Item {...field} name={[field.name, "quantity"]}>
-                    <InputNumber min={0} placeholder="数量" style={{ width: "100%" }} />
-                  </Form.Item>
-                  <Form.Item {...field} name={[field.name, "unit_price"]}>
-                    <InputNumber min={0} placeholder="单价" style={{ width: "100%" }} />
-                  </Form.Item>
-                  <Form.Item {...field} name={[field.name, "delivery_date"]}>
-                    <Input type="date" />
-                  </Form.Item>
-                  <Button
-                    type="text"
-                    danger
-                    icon={<DeleteOutlined />}
-                    onClick={() => remove(field.name)}
-                  />
-                </div>
-              ))}
-              <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({})}>
-                添加明细行
-              </Button>
-            </div>
-          )}
-        </Form.List>
-      </Form>
-    </Modal>
-  );
-}
-
 export function ProcurementPage() {
   const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const section = sectionForPath(location.pathname);
   const [requirements, setRequirements] = useState<PurchaseRequirement[]>([]);
-  const [orders, setOrders] = useState<PurchaseOrder[]>([]);
   const [admissions, setAdmissions] = useState<SupplierAdmission[]>([]);
   const [analysis, setAnalysis] = useState<ProcurementAnalysis | null>(null);
   const [loading, setLoading] = useState(false);
@@ -361,9 +129,7 @@ export function ProcurementPage() {
   const [requirementFormOpen, setRequirementFormOpen] = useState(false);
   const [admissionEditing, setAdmissionEditing] = useState<SupplierAdmission | null>(null);
   const [admissionFormOpen, setAdmissionFormOpen] = useState(false);
-  const [orderEditing, setOrderEditing] = useState<PurchaseOrder | null>(null);
-  const [orderFormOpen, setOrderFormOpen] = useState(false);
-  const [review, setReview] = useState<ReviewState | null>(null);
+  const [review, setReview] = useState<ProcurementReviewTarget | null>(null);
   const [saving, setSaving] = useState(false);
 
   const canRequirements = hasPermission(user, "procurement_requirements");
@@ -397,14 +163,6 @@ export function ProcurementPage() {
           .catch(() => setRequirements([])),
       );
     }
-    if (canOrders) {
-      tasks.push(
-        api
-          .purchaseOrders()
-          .then((result) => setOrders(result.items))
-          .catch(() => setOrders([])),
-      );
-    }
     if (canAdmissions) {
       tasks.push(
         api
@@ -435,13 +193,6 @@ export function ProcurementPage() {
     });
   }, [keyword, requirements, statusFilter]);
 
-  const filteredOrders = useMemo(() => {
-    return orders.filter((item) => {
-      if (statusFilter && item.status !== statusFilter) return false;
-      const text = `${item.po_no} ${item.supplier_name} ${item.contract_no} ${item.creator_name}`.toLowerCase();
-      return text.includes(keyword.trim().toLowerCase());
-    });
-  }, [keyword, orders, statusFilter]);
 
   const filteredAdmissions = useMemo(() => {
     return admissions.filter((item) => {
@@ -531,29 +282,6 @@ export function ProcurementPage() {
     }
   };
 
-  const saveOrder = async (values: {
-    supplier_name: string;
-    supplier_code: string;
-    contract_no: string;
-    delivery_date: string;
-    remark: string;
-    lines: PurchaseOrderLine[];
-  }) => {
-    try {
-      if (orderEditing) {
-        await api.updatePurchaseOrder(orderEditing.id, values);
-      } else {
-        await api.createPurchaseOrder(values);
-      }
-      message.success("采购订单已保存");
-      setOrderFormOpen(false);
-      setOrderEditing(null);
-      await load();
-    } catch (error) {
-      message.error(error instanceof ApiError ? error.message : "保存失败");
-      throw error;
-    }
-  };
 
   const submitRequirement = async (item: PurchaseRequirement) => {
     try {
@@ -565,15 +293,6 @@ export function ProcurementPage() {
     }
   };
 
-  const submitOrder = async (item: PurchaseOrder) => {
-    try {
-      await api.submitPurchaseOrder(item.id);
-      message.success("已提交审批");
-      await load();
-    } catch (error) {
-      message.error(error instanceof ApiError ? error.message : "提交失败");
-    }
-  };
 
   const submitAdmission = async (item: SupplierAdmission) => {
     try {
@@ -585,15 +304,6 @@ export function ProcurementPage() {
     }
   };
 
-  const syncOrder = async (item: PurchaseOrder) => {
-    try {
-      await api.syncPurchaseOrderToKingdee(item.id);
-      message.success("已执行模拟同步，金蝶接口尚未接入");
-      await load();
-    } catch (error) {
-      message.error(error instanceof ApiError ? error.message : "同步失败");
-    }
-  };
 
   const removeRequirement = async (item: PurchaseRequirement) => {
     try {
@@ -605,15 +315,6 @@ export function ProcurementPage() {
     }
   };
 
-  const removeOrder = async (item: PurchaseOrder) => {
-    try {
-      await api.deletePurchaseOrder(item.id);
-      message.success("已删除");
-      await load();
-    } catch (error) {
-      message.error(error instanceof ApiError ? error.message : "删除失败");
-    }
-  };
 
   const removeAdmission = async (item: SupplierAdmission) => {
     try {
@@ -695,95 +396,6 @@ export function ProcurementPage() {
     },
   ];
 
-  const orderColumns: ColumnsType<PurchaseOrder> = [
-    {
-      title: "订单编号",
-      dataIndex: "po_no",
-      width: 170,
-      render: (value: string) => <span className="proc-code">{value}</span>,
-    },
-    { title: "供应商", dataIndex: "supplier_name", width: 220, ellipsis: true },
-    {
-      title: "订单金额",
-      dataIndex: "total_amount",
-      width: 130,
-      align: "right",
-      render: (value: number) => money(value),
-    },
-    { title: "交付日期", dataIndex: "delivery_date", width: 120 },
-    {
-      title: "状态",
-      dataIndex: "status",
-      width: 100,
-      render: (value: string) => <StatusTag value={value} />,
-    },
-    {
-      title: "金蝶同步",
-      dataIndex: "sync_status",
-      width: 110,
-      render: (value: string, item) => (
-        <div>
-          <StatusTag value={value} />
-          {item.kingdee_bill_no && <div className="ops-mini">{item.kingdee_bill_no}</div>}
-        </div>
-      ),
-    },
-    { title: "发起人", dataIndex: "creator_name", width: 100 },
-    {
-      title: "操作",
-      key: "actions",
-      width: 340,
-      render: (_, item) => (
-        <Space size={4} wrap>
-          {["draft", "rejected"].includes(item.status) && (
-            <>
-              <Button
-                type="link"
-                size="small"
-                icon={<EditOutlined />}
-                onClick={() => {
-                  setOrderEditing(item);
-                  setOrderFormOpen(true);
-                }}
-              >
-                编辑
-              </Button>
-              <Button type="link" size="small" onClick={() => submitOrder(item)}>
-                提交
-              </Button>
-            </>
-          )}
-          {item.status === "pending" && canApprove && (
-            <Button
-              type="link"
-              size="small"
-              icon={<AuditOutlined />}
-              onClick={() => setReview({ type: "order", id: item.id, title: item.po_no })}
-            >
-              审批
-            </Button>
-          )}
-          {["approved", "executing"].includes(item.status) && item.sync_status !== "synced" && (
-            <Button
-              type="link"
-              size="small"
-              icon={<SyncOutlined />}
-              onClick={() => syncOrder(item)}
-            >
-              同步金蝶
-            </Button>
-          )}
-          {["draft", "rejected", "canceled"].includes(item.status) && (
-            <Popconfirm title="确认删除该采购订单？" onConfirm={() => removeOrder(item)}>
-              <Button type="link" size="small" danger icon={<DeleteOutlined />}>
-                删除
-              </Button>
-            </Popconfirm>
-          )}
-        </Space>
-      ),
-    },
-  ];
 
   const admissionColumns: ColumnsType<SupplierAdmission> = [
     {
@@ -985,18 +597,6 @@ export function ProcurementPage() {
             新建采购需求
           </Button>
         )}
-        {activeTab === "orders" && canOrders && (
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => {
-              setOrderEditing(null);
-              setOrderFormOpen(true);
-            }}
-          >
-            新建采购订单
-          </Button>
-        )}
         {activeTab === "admissions" && canAdmissions && (
           <Button
             type="primary"
@@ -1030,7 +630,7 @@ export function ProcurementPage() {
           analysisPanel
         ) : (
           <>
-            {toolbar}
+            {activeTab !== "orders" && toolbar}
             {activeTab === "requirements" && (
               <Table
                 rowKey="id"
@@ -1041,16 +641,7 @@ export function ProcurementPage() {
                 pagination={{ pageSize: 10, showSizeChanger: false }}
               />
             )}
-            {activeTab === "orders" && (
-              <Table
-                rowKey="id"
-                loading={loading}
-                columns={orderColumns}
-                dataSource={filteredOrders}
-                scroll={{ x: 1290 }}
-                pagination={{ pageSize: 10, showSizeChanger: false }}
-              />
-            )}
+            {activeTab === "orders" && <PurchaseOrderList canApprove={canApprove} />}
             {activeTab === "admissions" && (
               <Table
                 rowKey="id"
@@ -1112,18 +703,8 @@ export function ProcurementPage() {
         onSubmit={saveAdmission}
       />
 
-      <OrderEditorModal
-        open={orderFormOpen}
-        order={orderEditing}
-        onCancel={() => {
-          setOrderFormOpen(false);
-          setOrderEditing(null);
-        }}
-        onSubmit={saveOrder}
-      />
-
-      <ReviewModal
-        state={review}
+      <ProcurementReviewModal
+        target={review}
         onClose={() => setReview(null)}
         onDone={() => void load()}
       />

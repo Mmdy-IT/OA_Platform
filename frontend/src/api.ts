@@ -37,7 +37,11 @@ import type {
   PermissionRequestRecord,
   ProcurementAnalysis,
   PurchaseOrder,
+  PurchaseOrderDelivery,
+  PurchaseOrderLine,
+  PurchaseOrderPayment,
   PurchaseRequirement,
+  Material,
   SupplierAdmission,
   SupplierProfile,
   DeliveryMonitor,
@@ -103,6 +107,50 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     throw new ApiError(error.message, response.status, error.fields);
   }
   return payload as T;
+}
+
+export interface PurchaseOrderFilters {
+  q?: string;
+  status?: string;
+  org?: string;
+  close_status?: string;
+  date_from?: string;
+  date_to?: string;
+}
+
+export interface PurchaseOrderPayload {
+  org_name: string;
+  bill_type: string;
+  biz_type: string;
+  order_date: string;
+  demand_org: string;
+  settle_org: string;
+  payment_terms: string;
+  price_list: string;
+  pay_plan_scheme: string;
+  pay_by_rate: boolean;
+  purchase_dept: string;
+  purchase_group: string;
+  buyer: string;
+  supplier_name: string;
+  supplier_code: string;
+  contract_no: string;
+  delivery_date: string;
+  remark: string;
+  trade: Record<string, string>;
+  lines: Omit<PurchaseOrderLine, "id" | "amount">[];
+  deliveries: PurchaseOrderDelivery[];
+  payments: PurchaseOrderPayment[];
+}
+
+export interface MaterialPayload {
+  material_code: string;
+  material_name: string;
+  spec: string;
+  unit: string;
+  category: string;
+  status: "active" | "inactive";
+  remark: string;
 }
 
 export const api = {
@@ -741,52 +789,26 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ approved, comment }),
     }),
-  purchaseOrders: (q = "", status = "") => {
+  purchaseOrders: (filters: PurchaseOrderFilters = {}) => {
     const search = new URLSearchParams();
-    if (q) search.set("q", q);
-    if (status) search.set("status", status);
+    if (filters.q) search.set("q", filters.q);
+    if (filters.status) search.set("status", filters.status);
+    if (filters.org) search.set("org", filters.org);
+    if (filters.close_status) search.set("close_status", filters.close_status);
+    if (filters.date_from) search.set("date_from", filters.date_from);
+    if (filters.date_to) search.set("date_to", filters.date_to);
     const suffix = search.toString();
     return request<{ items: PurchaseOrder[] }>(
       `/procurement/orders${suffix ? `?${suffix}` : ""}`,
     );
   },
-  createPurchaseOrder: (payload: {
-    supplier_name: string;
-    supplier_code: string;
-    contract_no: string;
-    delivery_date: string;
-    remark: string;
-    lines: {
-      material_name: string;
-      spec: string;
-      unit: string;
-      quantity: number;
-      unit_price: number;
-      delivery_date: string;
-    }[];
-  }) =>
+  purchaseOrder: (id: number) => request<PurchaseOrder>(`/procurement/orders/${id}`),
+  createPurchaseOrder: (payload: PurchaseOrderPayload) =>
     request<PurchaseOrder>("/procurement/orders", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  updatePurchaseOrder: (
-    id: number,
-    payload: {
-      supplier_name: string;
-      supplier_code: string;
-      contract_no: string;
-      delivery_date: string;
-      remark: string;
-      lines: {
-        material_name: string;
-        spec: string;
-        unit: string;
-        quantity: number;
-        unit_price: number;
-        delivery_date: string;
-      }[];
-    },
-  ) =>
+  updatePurchaseOrder: (id: number, payload: PurchaseOrderPayload) =>
     request<PurchaseOrder>(`/procurement/orders/${id}`, {
       method: "PUT",
       body: JSON.stringify(payload),
@@ -804,9 +826,37 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ approved, comment }),
     }),
+  closePurchaseOrder: (id: number, closed: boolean) =>
+    request<PurchaseOrder>(`/procurement/orders/${id}/close`, {
+      method: "POST",
+      body: JSON.stringify({ closed }),
+    }),
   syncPurchaseOrderToKingdee: (id: number) =>
     request<PurchaseOrder>(`/procurement/orders/${id}/sync-kingdee`, {
       method: "POST",
+    }),
+  materials: (q = "", status = "") => {
+    const search = new URLSearchParams();
+    if (q) search.set("q", q);
+    if (status) search.set("status", status);
+    const suffix = search.toString();
+    return request<{ items: Material[] }>(
+      `/procurement/materials${suffix ? `?${suffix}` : ""}`,
+    );
+  },
+  createMaterial: (payload: MaterialPayload) =>
+    request<Material>("/procurement/materials", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateMaterial: (id: number, payload: MaterialPayload) =>
+    request<Material>(`/procurement/materials/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deleteMaterial: (id: number) =>
+    request<{ ok: boolean }>(`/procurement/materials/${id}`, {
+      method: "DELETE",
     }),
   supplierAdmissions: (q = "", status = "") => {
     const search = new URLSearchParams();

@@ -12920,3 +12920,104 @@ button.template-card:hover {
     justify-content: space-between;
   }
 }
+
+/* Purchase order list + form */
+.po-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.po-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-900);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.po-link:hover {
+  color: var(--ink-500);
+  text-decoration: underline;
+}
+
+.po-list-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  color: var(--ink-500);
+  font-size: 12px;
+}
+
+.po-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 18px;
+}
+
+.po-form-grid .ant-form-item {
+  margin-bottom: 18px;
+}
+
+.po-form-span {
+  grid-column: 1 / -1;
+}
+
+.po-trade-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.po-readonly-hint {
+  margin-left: 10px;
+  color: var(--ink-500);
+  font-size: 12px;
+}
+
+@media (max-width: 1180px) {
+  .po-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .po-trade-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .po-form-grid,
+  .po-trade-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .po-list-foot {
+    align-items: flex-start;
+  }
+}
+
+.po-pay-head {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.po-pay-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.po-pay-field > span {
+  color: var(--ink-500);
+}

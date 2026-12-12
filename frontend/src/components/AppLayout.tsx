@@ -76,6 +76,11 @@ function pageNameFor(pathname: string): string {
   if (pathname.startsWith("/templates/") && pathname.endsWith("/edit")) {
     return "合同管理 / 编辑合同模板";
   }
+  if (pathname === "/procurement/orders/new") return "采购管理 / 新增采购订单";
+  if (pathname.startsWith("/procurement/orders/") && pathname.endsWith("/edit")) {
+    return "采购管理 / 采购订单详情";
+  }
+  if (pathname.startsWith("/procurement/materials")) return "采购管理 / 物料档案";
   const found = Object.keys(PAGE_NAMES).find((path) =>
     pathname.startsWith(path),
   );
@@ -127,6 +132,7 @@ function modulePathFor(pathname: string): string {
   if (pathname.startsWith("/bundle-rules")) return "/bundle-rules";
   if (pathname.startsWith("/procurement/requirements")) return "/procurement/requirements";
   if (pathname.startsWith("/procurement/orders")) return "/procurement/orders";
+  if (pathname.startsWith("/procurement/materials")) return "/procurement/orders";
   if (pathname.startsWith("/procurement/admissions")) return "/procurement/admissions";
   if (pathname.startsWith("/procurement/analysis")) return "/procurement/analysis";
   if (pathname.startsWith("/procurement")) return "/procurement";

@@ -24,6 +24,7 @@ import { EditContractPage } from "./pages/EditContractPage";
 import { GenericApprovalCreatePage } from "./pages/GenericApprovalCreatePage";
 import { GenericApprovalDetailPage } from "./pages/GenericApprovalDetailPage";
 import { LoginPage } from "./pages/LoginPage";
+import { MaterialCatalogPage } from "./pages/MaterialCatalogPage";
 import { MobilePreviewPage } from "./pages/MobilePreviewPage";
 import { NewContractPage } from "./pages/NewContractPage";
 import { NoAccessPage } from "./pages/NoAccessPage";
@@ -31,6 +32,7 @@ import { NotFoundPage } from "./pages/NotFoundPage";
 import { PartyDirectoryPage } from "./pages/PartyDirectoryPage";
 import { PermissionRequestPage } from "./pages/PermissionRequestPage";
 import { ProcurementPage } from "./pages/ProcurementPage";
+import { PurchaseOrderFormPage } from "./pages/PurchaseOrderFormPage";
 import { SupplyChainPage } from "./pages/SupplyChainPage";
 import { TemplateEditorPage } from "./pages/TemplateEditorPage";
 import { TemplatesPage } from "./pages/TemplatesPage";
@@ -325,6 +327,30 @@ export default function App() {
                   element={
                     <RequirePermission permissions={["bundle_rules"]}>
                       <BundleRulesPage />
+                    </RequirePermission>
+                  }
+                />
+                <Route
+                  path="/procurement/orders/new"
+                  element={
+                    <RequirePermission permissions={["procurement_orders"]}>
+                      <PurchaseOrderFormPage />
+                    </RequirePermission>
+                  }
+                />
+                <Route
+                  path="/procurement/orders/:orderId/edit"
+                  element={
+                    <RequirePermission permissions={["procurement_orders"]}>
+                      <PurchaseOrderFormPage />
+                    </RequirePermission>
+                  }
+                />
+                <Route
+                  path="/procurement/materials"
+                  element={
+                    <RequirePermission permissions={["procurement_orders"]}>
+                      <MaterialCatalogPage />
                     </RequirePermission>
                   }
                 />
