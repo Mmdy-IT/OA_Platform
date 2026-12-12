@@ -40,7 +40,17 @@ const PAGE_NAMES: Record<string, string> = {
   "/parties": "合同管理 / 乙方主体信息",
   "/templates": "合同管理 / 合同模板",
   "/bundle-rules": "合同管理 / 合同包规则",
-  "/procurement": "采购管理",
+  "/procurement/requirements": "采购管理 / 采购需求",
+  "/procurement/orders": "采购管理 / 采购订单",
+  "/procurement/admissions": "采购管理 / 供应商准入",
+  "/procurement/analysis": "采购管理 / 采购分析",
+  "/procurement": "采购管理 / 采购概览",
+  "/supplychain/suppliers": "供应链管理 / 供应商档案",
+  "/supplychain/delivery": "供应链管理 / 交付监控",
+  "/supplychain/quality": "供应链管理 / 质量看板",
+  "/supplychain/exceptions": "供应链管理 / 异常待办",
+  "/supplychain/performance": "供应链管理 / 供应商绩效",
+  "/supplychain": "供应链管理 / 供应链总览",
   "/approvals/launch": "审批管理 / 发起审批",
   "/approvals/center": "审批管理 / 审批中心",
   "/approvals/flows": "审批管理 / 流程设计",
@@ -115,7 +125,17 @@ function modulePathFor(pathname: string): string {
   if (pathname.startsWith("/approval-flows")) return "/approvals/flows";
   if (pathname.startsWith("/templates")) return "/templates";
   if (pathname.startsWith("/bundle-rules")) return "/bundle-rules";
+  if (pathname.startsWith("/procurement/requirements")) return "/procurement/requirements";
+  if (pathname.startsWith("/procurement/orders")) return "/procurement/orders";
+  if (pathname.startsWith("/procurement/admissions")) return "/procurement/admissions";
+  if (pathname.startsWith("/procurement/analysis")) return "/procurement/analysis";
   if (pathname.startsWith("/procurement")) return "/procurement";
+  if (pathname.startsWith("/supplychain/suppliers")) return "/supplychain/suppliers";
+  if (pathname.startsWith("/supplychain/delivery")) return "/supplychain/delivery";
+  if (pathname.startsWith("/supplychain/quality")) return "/supplychain/quality";
+  if (pathname.startsWith("/supplychain/exceptions")) return "/supplychain/exceptions";
+  if (pathname.startsWith("/supplychain/performance")) return "/supplychain/performance";
+  if (pathname.startsWith("/supplychain")) return "/supplychain";
   if (pathname.startsWith("/permission-requests")) return "/permission-requests";
   if (pathname.startsWith("/admin/permissions")) return "/admin/permissions";
   if (pathname.startsWith("/party-a")) return "/party-a";
@@ -135,6 +155,8 @@ export function AppLayout() {
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [openKeys, setOpenKeys] = useState<string[]>([
     "contract-management",
+    "procurement-management",
+    "supplychain-management",
     "approval-management",
     "system-management",
   ]);

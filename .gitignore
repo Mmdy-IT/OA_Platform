@@ -12,3 +12,5 @@ frontend/dist/
 config.ini
 config.local.ini
 data/verify-*.png
+.preview-data/
+.preview-runtime/

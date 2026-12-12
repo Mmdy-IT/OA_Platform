@@ -26,7 +26,8 @@ const HOME_ROUTES: { permission: PermissionKey; path: string }[] = [
 ];
 
 export function hasPermission(user: User | null, permission: PermissionKey): boolean {
-  return Boolean(user?.permissions?.includes(permission));
+  if (!user) return false;
+  return hasRole(user, "admin") || Boolean(user.permissions?.includes(permission));
 }
 
 export function hasAnyPermission(user: User | null, permissions: PermissionKey[]): boolean {

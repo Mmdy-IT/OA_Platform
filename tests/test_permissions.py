@@ -206,6 +206,10 @@ def test_login_returns_module_permissions(client, login_as):
         "approvals_center",
         "approvals_data",
         "procurement",
+        "procurement_requirements",
+        "procurement_orders",
+        "procurement_supplier_access",
+        "procurement_analysis",
     ]
 
     login_as(client, "legal", "Legal@123")
@@ -244,6 +248,10 @@ def test_new_user_without_permission_record_gets_ordinary_permissions(monkeypatc
         "approvals_center",
         "approvals_data",
         "procurement",
+        "procurement_requirements",
+        "procurement_orders",
+        "procurement_supplier_access",
+        "procurement_analysis",
     )
     assert user_permissions.new_user_permissions() == (
         "dashboard",
@@ -252,6 +260,10 @@ def test_new_user_without_permission_record_gets_ordinary_permissions(monkeypatc
         "approvals_center",
         "approvals_data",
         "procurement",
+        "procurement_requirements",
+        "procurement_orders",
+        "procurement_supplier_access",
+        "procurement_analysis",
     )
 
 
@@ -530,6 +542,17 @@ def test_permission_management_endpoints(client, login_as, monkeypatch):
         "approvals_catalog",
         "approvals_handover",
         "procurement",
+        "procurement_requirements",
+        "procurement_orders",
+        "procurement_supplier_access",
+        "procurement_analysis",
+        "procurement_approvals",
+        "supplychain",
+        "supplychain_suppliers",
+        "supplychain_delivery",
+        "supplychain_quality",
+        "supplychain_exceptions",
+        "supplychain_performance",
     ]
 
     captured: dict = {}

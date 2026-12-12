@@ -32,7 +32,9 @@ from . import (
     contract_archive,
     db as db_module,
     generic_approvals,
+    procurement,
     party_db,
+    supply_chain,
     user_permissions,
     warehouse_db,
 )
@@ -103,6 +105,7 @@ from .security import (
 )
 from .tables import normalize_table_adjustments
 from .user_permissions import resolve_access_profile
+from .operations_routes import procurement_router, supply_router
 
 
 FRONTEND_DIST = BASE_DIR / "frontend" / "dist"
@@ -256,6 +259,8 @@ def _sync_existing_template_approvals() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    procurement.ensure_tables()
+    supply_chain.ensure_tables()
     _sync_existing_template_approvals()
     yield
 
@@ -266,6 +271,9 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+app.include_router(procurement_router)
+app.include_router(supply_router)
 
 cors_origins = [
     item.strip()

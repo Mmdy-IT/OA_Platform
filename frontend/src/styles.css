@@ -12632,3 +12632,283 @@ button.template-card:hover {
 .related-approval-loading {
   min-height: 180px;
 }
+
+.department-tree-picker {
+  overflow: hidden;
+  border: 1px solid #dfe5d7;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.department-tree-picker.is-open {
+  border-color: #7c8c6b;
+}
+
+.department-tree-trigger {
+  display: flex;
+  width: 100%;
+  min-height: 34px;
+  padding: 7px 10px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 0;
+  color: #68755c;
+  background: #fff;
+  cursor: pointer;
+  font-size: 10.5px;
+  text-align: left;
+}
+
+.department-tree-trigger:hover {
+  background: #fafbf7;
+}
+
+.department-tree-trigger > span {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+}
+
+.department-tree-trigger > span .anticon:first-child {
+  color: #7c8c6b;
+}
+
+.department-tree-panel {
+  display: flex;
+  padding: 10px;
+  flex-direction: column;
+  gap: 9px;
+  border-top: 1px solid #edf0e8;
+  background: #fcfdf9;
+}
+
+.department-tree-body {
+  max-height: 280px;
+  padding: 8px;
+  overflow-y: auto;
+  border: 1px solid #e7ebdf;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.department-tree-empty {
+  padding: 20px 12px;
+  color: #929d87;
+  font-size: 10px;
+  text-align: center;
+}
+
+.department-tree-summary {
+  color: #7f8b74;
+  font-size: 9.5px;
+}
+
+.department-tree-body .ant-tree {
+  color: #536049;
+  background: transparent;
+  font-size: 10.5px;
+}
+
+.department-tree-body .ant-tree-node-content-wrapper {
+  line-height: 25px;
+}
+
+/* Procurement & supply chain operations */
+.ops-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+}
+
+.ops-search-icon {
+  color: var(--ink-400);
+  font-size: 12px;
+}
+
+.ops-overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.ops-pending-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ops-pending-list > div {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 2px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.ops-pending-list > div:last-child {
+  border-bottom: none;
+}
+
+.ops-pending-list strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ops-pending-list small {
+  color: var(--ink-500);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.ops-mini {
+  margin-top: 4px;
+  color: var(--ink-500);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.ops-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+.ops-lines-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 0 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.ops-lines-head strong {
+  font-size: 13px;
+}
+
+.ops-lines-head span {
+  color: var(--ink-500);
+  font-size: 12px;
+}
+
+.ops-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ops-line-row {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 0.65fr 0.8fr 0.9fr 1fr auto;
+  align-items: start;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: rgba(213, 218, 206, 0.12);
+}
+
+.ops-line-row .ant-form-item {
+  margin-bottom: 0;
+}
+
+.ops-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ops-progress > span {
+  color: var(--ink-500);
+  font-size: 11px;
+}
+
+.ops-record-form .ant-form-item {
+  margin-bottom: 14px;
+}
+
+.supplychain-page .ops-overview-grid {
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr);
+}
+
+.ops-mobile-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding: 0 16px 14px;
+}
+
+.ops-mobile-tabs button {
+  flex: 0 0 auto;
+}
+
+.ops-mobile-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 16px 16px;
+}
+
+.ops-mobile-kpis > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--white);
+}
+
+.ops-mobile-kpis .anticon {
+  color: var(--palette-sage-soft);
+  font-size: 18px;
+}
+
+.ops-mobile-kpis strong {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.ops-mobile-kpis span {
+  color: var(--ink-500);
+  font-size: 12px;
+}
+
+@media (max-width: 1180px) {
+  .ops-overview-grid,
+  .supplychain-page .ops-overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ops-line-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .ops-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ops-line-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ops-toolbar {
+    align-items: stretch;
+  }
+
+  .ops-toolbar > .ant-space {
+    width: 100%;
+    justify-content: space-between;
+  }
+}

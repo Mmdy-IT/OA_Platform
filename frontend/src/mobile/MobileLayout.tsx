@@ -38,7 +38,17 @@ const PAGE_TITLES: Record<string, string> = {
   "/party-a": "甲方主体信息",
   "/parties": "乙方主体信息",
   "/reviews": "审核工作台",
+  "/procurement/requirements": "采购需求",
+  "/procurement/orders": "采购订单",
+  "/procurement/admissions": "供应商准入",
+  "/procurement/analysis": "采购分析",
   "/procurement": "采购管理",
+  "/supplychain/suppliers": "供应商档案",
+  "/supplychain/delivery": "交付监控",
+  "/supplychain/quality": "质量看板",
+  "/supplychain/exceptions": "异常待办",
+  "/supplychain/performance": "供应商绩效",
+  "/supplychain": "供应链管理",
   "/permission-requests": "权限申请",
   "/admin/permissions": "员工管理",
   "/bundle-rules": "合同包规则",
@@ -189,7 +199,46 @@ export function MobileLayout() {
       },
       {
         name: "采购管理",
-        items: [{ label: "采购管理", path: "/procurement", icon: "采", badge: "演示" }],
+        items: [
+          ...(allowed("procurement")
+            ? [{ label: "采购概览", path: "/procurement", icon: "采", badge: "进入" }]
+            : []),
+          ...(allowed("procurement_requirements")
+            ? [{ label: "采购需求", path: "/procurement/requirements", icon: "需", badge: "进入" }]
+            : []),
+          ...(allowed("procurement_orders")
+            ? [{ label: "采购订单", path: "/procurement/orders", icon: "单", badge: "进入" }]
+            : []),
+          ...(allowed("procurement_supplier_access")
+            ? [{ label: "供应商准入", path: "/procurement/admissions", icon: "准", badge: "进入" }]
+            : []),
+          ...(allowed("procurement_analysis")
+            ? [{ label: "采购分析", path: "/procurement/analysis", icon: "析", badge: "进入" }]
+            : []),
+        ],
+      },
+      {
+        name: "供应链管理",
+        items: [
+          ...(allowed("supplychain")
+            ? [{ label: "供应链总览", path: "/supplychain", icon: "链", badge: "进入" }]
+            : []),
+          ...(allowed("supplychain_suppliers")
+            ? [{ label: "供应商档案", path: "/supplychain/suppliers", icon: "供", badge: "进入" }]
+            : []),
+          ...(allowed("supplychain_delivery")
+            ? [{ label: "交付监控", path: "/supplychain/delivery", icon: "交", badge: "进入" }]
+            : []),
+          ...(allowed("supplychain_quality")
+            ? [{ label: "质量看板", path: "/supplychain/quality", icon: "质", badge: "进入" }]
+            : []),
+          ...(allowed("supplychain_exceptions")
+            ? [{ label: "异常待办", path: "/supplychain/exceptions", icon: "异", badge: "进入" }]
+            : []),
+          ...(allowed("supplychain_performance")
+            ? [{ label: "供应商绩效", path: "/supplychain/performance", icon: "绩", badge: "进入" }]
+            : []),
+        ],
       },
       {
         name: "系统管理",
@@ -215,6 +264,16 @@ export function MobileLayout() {
       "/parties",
       "/reviews",
       "/procurement",
+      "/procurement/requirements",
+      "/procurement/orders",
+      "/procurement/admissions",
+      "/procurement/analysis",
+      "/supplychain",
+      "/supplychain/suppliers",
+      "/supplychain/delivery",
+      "/supplychain/quality",
+      "/supplychain/exceptions",
+      "/supplychain/performance",
       "/permission-requests",
       "/admin/permissions",
       "/bundle-rules",
@@ -341,7 +400,7 @@ export function MobileLayout() {
                   <RightOutlined />
                 </div>
                 <div className="mobile-drawer-groups">
-                  {groups.map((group) => (
+                  {groups.filter((group) => group.items.length > 0).map((group) => (
                     <div className="mobile-drawer-group" key={group.name}>
                       <h3>{group.name}</h3>
                       <div className="mobile-drawer-list">

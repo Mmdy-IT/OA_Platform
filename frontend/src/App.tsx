@@ -31,6 +31,7 @@ import { NotFoundPage } from "./pages/NotFoundPage";
 import { PartyDirectoryPage } from "./pages/PartyDirectoryPage";
 import { PermissionRequestPage } from "./pages/PermissionRequestPage";
 import { ProcurementPage } from "./pages/ProcurementPage";
+import { SupplyChainPage } from "./pages/SupplyChainPage";
 import { TemplateEditorPage } from "./pages/TemplateEditorPage";
 import { TemplatesPage } from "./pages/TemplatesPage";
 import { MobileContractDetailPage } from "./mobile/MobileContractDetailPage";
@@ -50,6 +51,7 @@ import { MobileGenericApprovalDetailPage } from "./mobile/MobileGenericApprovalD
 import { MobilePartyPage } from "./mobile/MobilePartyPage";
 import { MobilePermissionRequestPage } from "./mobile/MobilePermissionRequestPage";
 import { MobileProcurementPage } from "./mobile/MobileProcurementPage";
+import { MobileSupplyChainPage } from "./mobile/MobileSupplyChainPage";
 import { MobileReviewsPage } from "./mobile/MobileReviewsPage";
 import { MobileUnavailablePage } from "./mobile/MobileUnavailablePage";
 import { useIsMobile } from "./mobile/useIsMobile";
@@ -327,10 +329,35 @@ export default function App() {
                   }
                 />
                 <Route
-                  path="/procurement"
+                  path="/procurement/*"
                   element={
-                    <RequirePermission permissions={["procurement"]}>
+                    <RequirePermission
+                      permissions={[
+                        "procurement",
+                        "procurement_requirements",
+                        "procurement_orders",
+                        "procurement_supplier_access",
+                        "procurement_analysis",
+                      ]}
+                    >
                       <ProcurementPage />
+                    </RequirePermission>
+                  }
+                />
+                <Route
+                  path="/supplychain/*"
+                  element={
+                    <RequirePermission
+                      permissions={[
+                        "supplychain",
+                        "supplychain_suppliers",
+                        "supplychain_delivery",
+                        "supplychain_quality",
+                        "supplychain_exceptions",
+                        "supplychain_performance",
+                      ]}
+                    >
+                      <SupplyChainPage />
                     </RequirePermission>
                   }
                 />
@@ -464,10 +491,35 @@ export default function App() {
                     }
                   />
                   <Route
-                    path="/procurement"
+                    path="/procurement/*"
                     element={
-                      <RequirePermission permissions={["procurement"]}>
+                      <RequirePermission
+                        permissions={[
+                          "procurement",
+                          "procurement_requirements",
+                          "procurement_orders",
+                          "procurement_supplier_access",
+                          "procurement_analysis",
+                        ]}
+                      >
                         <MobileProcurementPage />
+                      </RequirePermission>
+                    }
+                  />
+                  <Route
+                    path="/supplychain/*"
+                    element={
+                      <RequirePermission
+                        permissions={[
+                          "supplychain",
+                          "supplychain_suppliers",
+                          "supplychain_delivery",
+                          "supplychain_quality",
+                          "supplychain_exceptions",
+                          "supplychain_performance",
+                        ]}
+                      >
+                        <MobileSupplyChainPage />
                       </RequirePermission>
                     }
                   />

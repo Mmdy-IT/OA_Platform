@@ -35,6 +35,17 @@ import type {
   PermissionModule,
   PermissionModuleRecord,
   PermissionRequestRecord,
+  ProcurementAnalysis,
+  ProcurementOverview,
+  PurchaseOrder,
+  PurchaseRequirement,
+  SupplierAdmission,
+  SupplierProfile,
+  DeliveryMonitor,
+  QualityRecord,
+  SupplyException,
+  SupplierScorecard,
+  SupplyChainOverview,
   Template,
   TemplateImportDraft,
   TemplatePayload,
@@ -685,4 +696,317 @@ export const api = {
     anchor.remove();
     URL.revokeObjectURL(url);
   },
+  procurementOverview: () =>
+    request<ProcurementOverview>("/procurement/overview"),
+  purchaseRequirements: (q = "", status = "") => {
+    const search = new URLSearchParams();
+    if (q) search.set("q", q);
+    if (status) search.set("status", status);
+    const suffix = search.toString();
+    return request<{ items: PurchaseRequirement[] }>(
+      `/procurement/requirements${suffix ? `?${suffix}` : ""}`,
+    );
+  },
+  createPurchaseRequirement: (payload: {
+    title: string;
+    department: string;
+    budget_amount: number;
+    needed_date: string;
+    reason: string;
+  }) =>
+    request<PurchaseRequirement>("/procurement/requirements", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updatePurchaseRequirement: (
+    id: number,
+    payload: {
+      title: string;
+      department: string;
+      budget_amount: number;
+      needed_date: string;
+      reason: string;
+    },
+  ) =>
+    request<PurchaseRequirement>(`/procurement/requirements/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deletePurchaseRequirement: (id: number) =>
+    request<{ ok: boolean }>(`/procurement/requirements/${id}`, {
+      method: "DELETE",
+    }),
+  submitPurchaseRequirement: (id: number) =>
+    request<PurchaseRequirement>(`/procurement/requirements/${id}/submit`, {
+      method: "POST",
+    }),
+  reviewPurchaseRequirement: (id: number, approved: boolean, comment = "") =>
+    request<PurchaseRequirement>(`/procurement/requirements/${id}/review`, {
+      method: "POST",
+      body: JSON.stringify({ approved, comment }),
+    }),
+  purchaseOrders: (q = "", status = "") => {
+    const search = new URLSearchParams();
+    if (q) search.set("q", q);
+    if (status) search.set("status", status);
+    const suffix = search.toString();
+    return request<{ items: PurchaseOrder[] }>(
+      `/procurement/orders${suffix ? `?${suffix}` : ""}`,
+    );
+  },
+  createPurchaseOrder: (payload: {
+    supplier_name: string;
+    supplier_code: string;
+    contract_no: string;
+    delivery_date: string;
+    remark: string;
+    lines: {
+      material_name: string;
+      spec: string;
+      unit: string;
+      quantity: number;
+      unit_price: number;
+      delivery_date: string;
+    }[];
+  }) =>
+    request<PurchaseOrder>("/procurement/orders", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updatePurchaseOrder: (
+    id: number,
+    payload: {
+      supplier_name: string;
+      supplier_code: string;
+      contract_no: string;
+      delivery_date: string;
+      remark: string;
+      lines: {
+        material_name: string;
+        spec: string;
+        unit: string;
+        quantity: number;
+        unit_price: number;
+        delivery_date: string;
+      }[];
+    },
+  ) =>
+    request<PurchaseOrder>(`/procurement/orders/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deletePurchaseOrder: (id: number) =>
+    request<{ ok: boolean }>(`/procurement/orders/${id}`, {
+      method: "DELETE",
+    }),
+  submitPurchaseOrder: (id: number) =>
+    request<PurchaseOrder>(`/procurement/orders/${id}/submit`, {
+      method: "POST",
+    }),
+  reviewPurchaseOrder: (id: number, approved: boolean, comment = "") =>
+    request<PurchaseOrder>(`/procurement/orders/${id}/review`, {
+      method: "POST",
+      body: JSON.stringify({ approved, comment }),
+    }),
+  syncPurchaseOrderToKingdee: (id: number) =>
+    request<PurchaseOrder>(`/procurement/orders/${id}/sync-kingdee`, {
+      method: "POST",
+    }),
+  supplierAdmissions: (q = "", status = "") => {
+    const search = new URLSearchParams();
+    if (q) search.set("q", q);
+    if (status) search.set("status", status);
+    const suffix = search.toString();
+    return request<{ items: SupplierAdmission[] }>(
+      `/procurement/admissions${suffix ? `?${suffix}` : ""}`,
+    );
+  },
+  createSupplierAdmission: (payload: {
+    supplier_name: string;
+    category: string;
+    credit_code: string;
+    contact_name: string;
+    contact_phone: string;
+    qualification: string;
+  }) =>
+    request<SupplierAdmission>("/procurement/admissions", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateSupplierAdmission: (
+    id: number,
+    payload: {
+      supplier_name: string;
+      category: string;
+      credit_code: string;
+      contact_name: string;
+      contact_phone: string;
+      qualification: string;
+    },
+  ) =>
+    request<SupplierAdmission>(`/procurement/admissions/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deleteSupplierAdmission: (id: number) =>
+    request<{ ok: boolean }>(`/procurement/admissions/${id}`, {
+      method: "DELETE",
+    }),
+  submitSupplierAdmission: (id: number) =>
+    request<SupplierAdmission>(`/procurement/admissions/${id}/submit`, {
+      method: "POST",
+    }),
+  reviewSupplierAdmission: (id: number, approved: boolean, comment = "") =>
+    request<SupplierAdmission>(`/procurement/admissions/${id}/review`, {
+      method: "POST",
+      body: JSON.stringify({ approved, comment }),
+    }),
+  procurementAnalysis: () =>
+    request<ProcurementAnalysis>("/procurement/analysis"),
+  supplyChainOverview: () =>
+    request<SupplyChainOverview>("/supplychain/overview"),
+  supplierProfiles: (q = "", status = "") => {
+    const search = new URLSearchParams();
+    if (q) search.set("q", q);
+    if (status) search.set("status", status);
+    const suffix = search.toString();
+    return request<{ items: SupplierProfile[] }>(
+      `/supplychain/suppliers${suffix ? `?${suffix}` : ""}`,
+    );
+  },
+  createSupplierProfile: (payload: Omit<SupplierProfile, "id" | "created_at" | "updated_at">) =>
+    request<SupplierProfile>("/supplychain/suppliers", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateSupplierProfile: (
+    id: number,
+    payload: Omit<SupplierProfile, "id" | "created_at" | "updated_at">,
+  ) =>
+    request<SupplierProfile>(`/supplychain/suppliers/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deleteSupplierProfile: (id: number) =>
+    request<{ ok: boolean }>(`/supplychain/suppliers/${id}`, {
+      method: "DELETE",
+    }),
+  deliveryMonitors: (q = "", status = "") => {
+    const search = new URLSearchParams();
+    if (q) search.set("q", q);
+    if (status) search.set("status", status);
+    const suffix = search.toString();
+    return request<{ items: DeliveryMonitor[] }>(
+      `/supplychain/deliveries${suffix ? `?${suffix}` : ""}`,
+    );
+  },
+  createDeliveryMonitor: (payload: Omit<DeliveryMonitor, "id" | "created_at" | "updated_at">) =>
+    request<DeliveryMonitor>("/supplychain/deliveries", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateDeliveryMonitor: (
+    id: number,
+    payload: Omit<DeliveryMonitor, "id" | "created_at" | "updated_at">,
+  ) =>
+    request<DeliveryMonitor>(`/supplychain/deliveries/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deleteDeliveryMonitor: (id: number) =>
+    request<{ ok: boolean }>(`/supplychain/deliveries/${id}`, {
+      method: "DELETE",
+    }),
+  qualityRecords: (q = "", result = "") => {
+    const search = new URLSearchParams();
+    if (q) search.set("q", q);
+    if (result) search.set("result", result);
+    const suffix = search.toString();
+    return request<{ items: QualityRecord[] }>(
+      `/supplychain/quality${suffix ? `?${suffix}` : ""}`,
+    );
+  },
+  createQualityRecord: (payload: Omit<QualityRecord, "id" | "created_at">) =>
+    request<QualityRecord>("/supplychain/quality", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateQualityRecord: (
+    id: number,
+    payload: Omit<QualityRecord, "id" | "created_at">,
+  ) =>
+    request<QualityRecord>(`/supplychain/quality/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deleteQualityRecord: (id: number) =>
+    request<{ ok: boolean }>(`/supplychain/quality/${id}`, {
+      method: "DELETE",
+    }),
+  supplyExceptions: (q = "", status = "") => {
+    const search = new URLSearchParams();
+    if (q) search.set("q", q);
+    if (status) search.set("status", status);
+    const suffix = search.toString();
+    return request<{ items: SupplyException[] }>(
+      `/supplychain/exceptions${suffix ? `?${suffix}` : ""}`,
+    );
+  },
+  createSupplyException: (payload: Omit<SupplyException, "id" | "exception_no" | "created_at" | "updated_at">) =>
+    request<SupplyException>("/supplychain/exceptions", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateSupplyException: (
+    id: number,
+    payload: Omit<SupplyException, "id" | "exception_no" | "created_at" | "updated_at">,
+  ) =>
+    request<SupplyException>(`/supplychain/exceptions/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deleteSupplyException: (id: number) =>
+    request<{ ok: boolean }>(`/supplychain/exceptions/${id}`, {
+      method: "DELETE",
+    }),
+  supplierScorecards: (q = "", period = "") => {
+    const search = new URLSearchParams();
+    if (q) search.set("q", q);
+    if (period) search.set("period", period);
+    const suffix = search.toString();
+    return request<{ items: SupplierScorecard[] }>(
+      `/supplychain/scorecards${suffix ? `?${suffix}` : ""}`,
+    );
+  },
+  createSupplierScorecard: (payload: {
+    supplier_name: string;
+    period: string;
+    otif: number;
+    pass_rate: number;
+    response_rate: number;
+    note: string;
+  }) =>
+    request<SupplierScorecard>("/supplychain/scorecards", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateSupplierScorecard: (
+    id: number,
+    payload: {
+      supplier_name: string;
+      period: string;
+      otif: number;
+      pass_rate: number;
+      response_rate: number;
+      note: string;
+    },
+  ) =>
+    request<SupplierScorecard>(`/supplychain/scorecards/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deleteSupplierScorecard: (id: number) =>
+    request<{ ok: boolean }>(`/supplychain/scorecards/${id}`, {
+      method: "DELETE",
+    }),
 };

@@ -13,7 +13,18 @@ export type PermissionKey =
   | "approvals_data"
   | "approvals_catalog"
   | "approvals_handover"
-  | "procurement";
+  | "procurement"
+  | "procurement_requirements"
+  | "procurement_orders"
+  | "procurement_supplier_access"
+  | "procurement_analysis"
+  | "procurement_approvals"
+  | "supplychain"
+  | "supplychain_suppliers"
+  | "supplychain_delivery"
+  | "supplychain_quality"
+  | "supplychain_exceptions"
+  | "supplychain_performance";
 
 export interface User {
   id: number;
@@ -793,4 +804,179 @@ export interface ContractPayload {
   title: string;
   field_values: Record<string, string>;
   table_adjustments?: ContractTableAdjustments;
+}
+
+export type OperationStatus = "draft" | "pending" | "approved" | "rejected" | "canceled";
+
+export interface PurchaseRequirement {
+  id: number;
+  req_no: string;
+  title: string;
+  department: string;
+  applicant_id: number | null;
+  applicant_name: string;
+  budget_amount: number;
+  needed_date: string;
+  reason: string;
+  status: OperationStatus;
+  reviewer_name: string;
+  review_comment: string;
+  submitted_at: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PurchaseOrderLine {
+  id?: number;
+  material_name: string;
+  spec: string;
+  unit: string;
+  quantity: number;
+  unit_price: number;
+  amount?: number;
+  delivery_date: string;
+}
+
+export interface PurchaseOrder {
+  id: number;
+  po_no: string;
+  kingdee_bill_no: string;
+  supplier_name: string;
+  supplier_code: string;
+  contract_no: string;
+  total_amount: number;
+  delivery_date: string;
+  status: OperationStatus | "executing" | "completed";
+  sync_status: "not_connected" | "pending" | "synced" | "failed";
+  sync_message: string;
+  creator_id: number | null;
+  creator_name: string;
+  remark: string;
+  submitted_at: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  lines: PurchaseOrderLine[];
+}
+
+export interface SupplierAdmission {
+  id: number;
+  admission_no: string;
+  supplier_name: string;
+  category: string;
+  credit_code: string;
+  contact_name: string;
+  contact_phone: string;
+  qualification: string;
+  status: OperationStatus;
+  creator_id: number | null;
+  creator_name: string;
+  reviewer_name: string;
+  review_comment: string;
+  submitted_at: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProcurementOverview {
+  requirement_total: number;
+  requirement_pending: number;
+  requirement_budget: number;
+  order_total: number;
+  order_pending: number;
+  order_executing: number;
+  order_amount: number;
+  admission_total: number;
+  admission_pending: number;
+}
+
+export interface ProcurementAnalysis {
+  by_supplier: { supplier_name: string; total: number; amount: number }[];
+  by_month: { month: string; total: number; amount: number }[];
+}
+
+export interface SupplierProfile {
+  id: number;
+  supplier_code: string;
+  supplier_name: string;
+  category: string;
+  level: "A" | "B" | "C" | "D";
+  status: "active" | "paused" | "exited";
+  contact_name: string;
+  contact_phone: string;
+  qualification_expiry: string;
+  note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DeliveryMonitor {
+  id: number;
+  po_no: string;
+  supplier_name: string;
+  material_name: string;
+  quantity: number;
+  delivered_qty: number;
+  promised_date: string;
+  actual_date: string;
+  status: "on_track" | "delayed" | "completed";
+  risk_note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QualityRecord {
+  id: number;
+  batch_no: string;
+  supplier_name: string;
+  material_name: string;
+  inspection_type: string;
+  result: "pass" | "fail" | "conditional";
+  defect_rate: number;
+  inspected_at: string;
+  note: string;
+  created_at: string;
+}
+
+export interface SupplyException {
+  id: number;
+  exception_no: string;
+  exception_type: "delivery" | "quality" | "other";
+  title: string;
+  supplier_name: string;
+  severity: "low" | "medium" | "high";
+  status: "open" | "processing" | "closed";
+  owner: string;
+  due_date: string;
+  description: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupplierScorecard {
+  id: number;
+  supplier_name: string;
+  period: string;
+  otif: number;
+  pass_rate: number;
+  response_rate: number;
+  score: number;
+  level: "A" | "B" | "C" | "D";
+  note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupplyChainOverview {
+  supplier_total: number;
+  supplier_active: number;
+  delivery_total: number;
+  delivery_delayed: number;
+  quality_total: number;
+  quality_pass_rate: number;
+  exception_open: number;
+  exception_processing: number;
+  score_a: number;
 }

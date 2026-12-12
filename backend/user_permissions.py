@@ -289,20 +289,241 @@ DEFAULT_MODULES: list[dict[str, Any]] = [
         "status": "enabled",
     },
     {
-        "module_key": "procurement",
+        "module_key": "procurement-management",
         "parent_key": "",
         "label": "采购管理",
         "group_name": "采购管理",
-        "kind": "page",
-        "description": "访问采购管理模块。",
-        "menu_path": "/procurement",
+        "kind": "group",
+        "description": "",
+        "menu_path": "",
         "icon": "ShoppingCartOutlined",
         "sort_order": 40,
+        "configurable": 0,
+        "admin_only": 0,
+        "visible_scope": "all",
+        "permission_key": "",
+        "default_roles": [],
+        "status": "enabled",
+    },
+    {
+        "module_key": "procurement",
+        "parent_key": "procurement-management",
+        "label": "采购概览",
+        "group_name": "采购管理",
+        "kind": "page",
+        "description": "查看采购需求、订单、供应商准入和采购分析概览。",
+        "menu_path": "/procurement",
+        "icon": "ShoppingCartOutlined",
+        "sort_order": 10,
         "configurable": 1,
         "admin_only": 0,
         "visible_scope": "permission",
         "permission_key": "procurement",
         "default_roles": ["admin", "legal", "business"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "procurement_requirements",
+        "parent_key": "procurement-management",
+        "label": "采购需求",
+        "group_name": "采购管理",
+        "kind": "page",
+        "description": "新建、编辑、提交采购需求并跟推进度。",
+        "menu_path": "/procurement/requirements",
+        "icon": "FormOutlined",
+        "sort_order": 20,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "procurement_requirements",
+        "default_roles": ["admin", "business"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "procurement_orders",
+        "parent_key": "procurement-management",
+        "label": "采购订单",
+        "group_name": "采购管理",
+        "kind": "page",
+        "description": "新建、编辑、审批采购订单并预留金蝶同步。",
+        "menu_path": "/procurement/orders",
+        "icon": "FileTextOutlined",
+        "sort_order": 30,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "procurement_orders",
+        "default_roles": ["admin", "business"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "procurement_supplier_access",
+        "parent_key": "procurement-management",
+        "label": "供应商准入",
+        "group_name": "采购管理",
+        "kind": "page",
+        "description": "提交和审批新供应商准入申请。",
+        "menu_path": "/procurement/admissions",
+        "icon": "TeamOutlined",
+        "sort_order": 40,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "procurement_supplier_access",
+        "default_roles": ["admin", "business"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "procurement_analysis",
+        "parent_key": "procurement-management",
+        "label": "采购分析",
+        "group_name": "采购管理",
+        "kind": "page",
+        "description": "按供应商和月份查看采购金额与订单结构。",
+        "menu_path": "/procurement/analysis",
+        "icon": "DatabaseOutlined",
+        "sort_order": 50,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "procurement_analysis",
+        "default_roles": ["admin", "business"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "procurement_approvals",
+        "parent_key": "procurement-management",
+        "label": "采购审批",
+        "group_name": "采购管理",
+        "kind": "page",
+        "description": "审批采购需求、采购订单和供应商准入，不在菜单中单独显示。",
+        "menu_path": "",
+        "icon": "AuditOutlined",
+        "sort_order": 60,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "procurement_approvals",
+        "default_roles": ["admin"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "supplychain-management",
+        "parent_key": "",
+        "label": "供应链管理",
+        "group_name": "供应链管理",
+        "kind": "group",
+        "description": "",
+        "menu_path": "",
+        "icon": "ApartmentOutlined",
+        "sort_order": 50,
+        "configurable": 0,
+        "admin_only": 0,
+        "visible_scope": "all",
+        "permission_key": "",
+        "default_roles": [],
+        "status": "enabled",
+    },
+    {
+        "module_key": "supplychain",
+        "parent_key": "supplychain-management",
+        "label": "供应链总览",
+        "group_name": "供应链管理",
+        "kind": "page",
+        "description": "查看供应商、交付、质量和异常总体情况。",
+        "menu_path": "/supplychain",
+        "icon": "ApartmentOutlined",
+        "sort_order": 10,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "supplychain",
+        "default_roles": ["admin"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "supplychain_suppliers",
+        "parent_key": "supplychain-management",
+        "label": "供应商档案",
+        "group_name": "供应链管理",
+        "kind": "page",
+        "description": "维护供应商内部档案、等级和合作状态。",
+        "menu_path": "/supplychain/suppliers",
+        "icon": "TeamOutlined",
+        "sort_order": 20,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "supplychain_suppliers",
+        "default_roles": ["admin"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "supplychain_delivery",
+        "parent_key": "supplychain-management",
+        "label": "交付监控",
+        "group_name": "供应链管理",
+        "kind": "page",
+        "description": "跟踪采购订单交付进度、延期和风险。",
+        "menu_path": "/supplychain/delivery",
+        "icon": "SwapOutlined",
+        "sort_order": 30,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "supplychain_delivery",
+        "default_roles": ["admin"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "supplychain_quality",
+        "parent_key": "supplychain-management",
+        "label": "质量看板",
+        "group_name": "供应链管理",
+        "kind": "page",
+        "description": "记录和查看来料、过程、成品检验结果。",
+        "menu_path": "/supplychain/quality",
+        "icon": "FileProtectOutlined",
+        "sort_order": 40,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "supplychain_quality",
+        "default_roles": ["admin"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "supplychain_exceptions",
+        "parent_key": "supplychain-management",
+        "label": "异常待办",
+        "group_name": "供应链管理",
+        "kind": "page",
+        "description": "记录交付、质量和其他供应链异常并跟进关闭。",
+        "menu_path": "/supplychain/exceptions",
+        "icon": "AuditOutlined",
+        "sort_order": 50,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "supplychain_exceptions",
+        "default_roles": ["admin"],
+        "status": "enabled",
+    },
+    {
+        "module_key": "supplychain_performance",
+        "parent_key": "supplychain-management",
+        "label": "供应商绩效",
+        "group_name": "供应链管理",
+        "kind": "page",
+        "description": "按周期维护供应商 OTIF、合格率和响应率评分。",
+        "menu_path": "/supplychain/performance",
+        "icon": "DashboardOutlined",
+        "sort_order": 60,
+        "configurable": 1,
+        "admin_only": 0,
+        "visible_scope": "permission",
+        "permission_key": "supplychain_performance",
+        "default_roles": ["admin"],
         "status": "enabled",
     },
     {
@@ -314,7 +535,7 @@ DEFAULT_MODULES: list[dict[str, Any]] = [
         "description": "",
         "menu_path": "",
         "icon": "SettingOutlined",
-        "sort_order": 50,
+        "sort_order": 60,
         "configurable": 0,
         "admin_only": 0,
         "visible_scope": "all",
@@ -376,7 +597,11 @@ ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
         "dashboard", "contracts", "party_a", "parties", "reviews", "templates",
         "approvals_launch", "approvals_center",
         "approvals_data", "approvals_catalog", "approvals_handover",
-        "procurement",
+        "procurement", "procurement_requirements", "procurement_orders",
+        "procurement_supplier_access", "procurement_analysis",
+        "procurement_approvals",
+        "supplychain", "supplychain_suppliers", "supplychain_delivery",
+        "supplychain_quality", "supplychain_exceptions", "supplychain_performance",
     ),
     "legal": (
         "dashboard", "contracts", "party_a", "parties", "reviews", "templates",
@@ -385,7 +610,9 @@ ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
     ),
     "business": (
         "dashboard", "contracts", "approvals_launch", "approvals_center",
-        "approvals_data", "procurement",
+        "approvals_data", "procurement", "procurement_requirements",
+        "procurement_orders", "procurement_supplier_access",
+        "procurement_analysis",
     ),
 }
 
@@ -605,12 +832,25 @@ def _ensure_permission_module_table(cursor) -> None:
                 str(row.get("module_key") or ""),
             ),
         )
-    if total:
-        return
+    cursor.execute(
+        f"""
+        UPDATE {table}
+           SET `parent_key` = 'procurement-management',
+               `label` = '采购概览',
+               `group_name` = '采购管理',
+               `description` = '查看采购需求、订单、供应商准入和采购分析概览。',
+               `menu_path` = '/procurement',
+               `sort_order` = 10,
+               `configurable` = 1,
+               `visible_scope` = 'permission',
+               `permission_key` = 'procurement'
+         WHERE `module_key` = 'procurement'
+        """
+    )
     for item in DEFAULT_MODULES:
         cursor.execute(
             f"""
-            INSERT INTO {table} (
+            INSERT IGNORE INTO {table} (
                 `module_key`, `parent_key`, `label`, `group_name`, `kind`,
                 `description`, `menu_path`, `icon`, `sort_order`,
                 `configurable`, `admin_only`, `visible_scope`,
@@ -1590,6 +1830,93 @@ def _migrate_contract_approval_permissions(cursor) -> None:
         return
 
 
+def _migrate_procurement_supplychain_permissions(cursor) -> None:
+    table = _full_table()
+    try:
+        cursor.execute(
+            "SELECT value FROM oa_app_settings "
+            "WHERE setting_key = 'permission_procurement_supplychain_v2'"
+        )
+        seeded = cursor.fetchone()
+        if seeded and str(seeded.get("value")) == "1":
+            return
+
+        cursor.execute(
+            f"""
+            SELECT `union_id`, `role`, `roles_json`, `permissions_json`
+              FROM {table}
+             WHERE `union_id` IS NOT NULL AND `union_id` <> ''
+            """
+        )
+        rows = cursor.fetchall()
+        order = module_order_map()
+        procurement_keys = (
+            "procurement_requirements",
+            "procurement_orders",
+            "procurement_supplier_access",
+            "procurement_analysis",
+            "procurement_approvals",
+        )
+        supplychain_keys = (
+            "supplychain",
+            "supplychain_suppliers",
+            "supplychain_delivery",
+            "supplychain_quality",
+            "supplychain_exceptions",
+            "supplychain_performance",
+        )
+        for row in rows:
+            parsed = _parse_permission_keys(row.get("permissions_json"))
+            if parsed is None:
+                continue
+            existing = set(parsed)
+            roles = roles_from_values(row.get("role"), row.get("roles_json"))
+            is_admin = ROLE_ADMIN in roles
+            changed = False
+
+            if is_admin:
+                for key in (*procurement_keys, *supplychain_keys):
+                    if key not in existing:
+                        existing.add(key)
+                        changed = True
+            elif "procurement" in existing and ROLE_BUSINESS in roles:
+                for key in (
+                    "procurement_requirements",
+                    "procurement_orders",
+                    "procurement_supplier_access",
+                    "procurement_analysis",
+                ):
+                    if key not in existing:
+                        existing.add(key)
+                        changed = True
+
+            if not changed:
+                continue
+            normalized = tuple(
+                sorted(existing, key=lambda key: order.get(key, 9999))
+            )
+            cursor.execute(
+                f"UPDATE {table} SET `permissions_json` = %s "
+                "WHERE `union_id` = %s",
+                (
+                    json.dumps(normalized, ensure_ascii=False),
+                    row["union_id"],
+                ),
+            )
+        cursor.execute(
+            """
+            INSERT INTO oa_app_settings (setting_key, value, updated_at)
+            VALUES ('permission_procurement_supplychain_v2', '1', %s)
+            ON DUPLICATE KEY UPDATE
+                value = '1',
+                updated_at = VALUES(updated_at)
+            """,
+            (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),),
+        )
+    except pymysql.MySQLError:
+        return
+
+
 def _sync_employee_permissions(cursor, *, force: bool = False) -> int:
     global _EMPLOYEE_SYNC_READY
     if _EMPLOYEE_SYNC_READY and not force:
@@ -2090,6 +2417,7 @@ def _ensure_table(cursor) -> None:
     _backfill_department_levels(cursor)
     _migrate_module_permissions(cursor)
     _migrate_contract_approval_permissions(cursor)
+    _migrate_procurement_supplychain_permissions(cursor)
     _migrate_user_datetime_columns(cursor)
     _sync_employee_permissions(cursor)
     _compact_user_ids(cursor)

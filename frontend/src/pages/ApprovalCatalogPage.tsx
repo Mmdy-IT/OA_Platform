@@ -1172,6 +1172,11 @@ export function ApprovalCatalogPage() {
                 ]}
               />
             </label>
+            <div className="approval-settings-hint">
+              <p>
+                发起人在部门树中按层级点选，可搜索部门名称或完整路径；选择「只展示末级部门」时，上级部门仅用于展开，不能勾选。
+              </p>
+            </div>
           </>
         );
       case "contact":

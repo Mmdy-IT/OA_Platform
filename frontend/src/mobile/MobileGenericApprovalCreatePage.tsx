@@ -34,6 +34,7 @@ import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { ApprovalMemberTreePicker } from "../components/ApprovalMemberTreePicker";
 import { BankAccountField } from "../components/BankAccountField";
+import { DepartmentTreePicker } from "../components/DepartmentTreePicker";
 import { RelatedApprovalField } from "../components/RelatedApprovalField";
 import type {
   ApprovalDepartmentNode,
@@ -109,6 +110,7 @@ export function MobileGenericApprovalCreatePage() {
           initial[field.key] = defaultValueForField(
             field,
             user?.display_name || "",
+            user?.department || "",
           );
           if (draft && field.key in draft.form_values) {
             initial[field.key] = draft.form_values[
@@ -380,6 +382,17 @@ export function MobileGenericApprovalCreatePage() {
           }))}
           style={{ width: "100%" }}
           placeholder="请选择"
+          onChange={(next) => updateValue(field.key, next)}
+        />
+      );
+    }
+    if (field.type === "department") {
+      return (
+        <DepartmentTreePicker
+          value={value}
+          departments={departments}
+          multiple={field.settings?.multiple === true}
+          leafOnly={field.settings?.level !== "all"}
           onChange={(next) => updateValue(field.key, next)}
         />
       );

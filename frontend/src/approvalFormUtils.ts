@@ -37,6 +37,7 @@ export type ApprovalFormValue =
 export function defaultValueForField(
   field: ApprovalFormField,
   currentUserName: string,
+  currentDepartment = "",
 ): ApprovalFormValue {
   const settings = field.settings || {};
   if (field.type === "date" && settings.default_type === "today") {
@@ -52,6 +53,21 @@ export function defaultValueForField(
   if (settings.default_type === "initiator") return currentUserName;
   if (field.type === "contact") {
     return field.default_value || currentUserName;
+  }
+  if (field.type === "department") {
+    if (
+      settings.default_type === "initiator_department" &&
+      currentDepartment.trim()
+    ) {
+      return toDepartmentValue(
+        settings.multiple === true ? [currentDepartment] : currentDepartment,
+        settings.multiple === true,
+      );
+    }
+    return toDepartmentValue(
+      settings.default_selection ?? null,
+      settings.multiple === true,
+    );
   }
   if (field.type === "multi_select") return [];
   if (field.type === "related_approval") return null;
@@ -74,6 +90,9 @@ export function isApprovalValueMissing(
   field: ApprovalFormField,
   value: unknown,
 ): boolean {
+  if (field.type === "department") {
+    return !toDepartmentValue(value, field.settings?.multiple === true);
+  }
   if (field.type === "bank_account") {
     return !toApprovalBankAccountValue(value);
   }
@@ -229,6 +248,32 @@ export function formatRelatedApprovalValue(
     ...value.fields.map((item) => `${item.label}：${item.value}`),
   ];
   return parts.filter(Boolean).join(" ｜ ");
+}
+
+export function toDepartmentValue(
+  value: unknown,
+  multiple: boolean,
+): string | string[] | null {
+  const list = Array.isArray(value)
+    ? value.map((item) => String(item ?? "").trim()).filter(Boolean)
+    : String(value ?? "").trim()
+      ? [String(value).trim()]
+      : [];
+  const unique = Array.from(new Set(list));
+  if (!unique.length) return null;
+  return multiple ? unique : unique[0];
+}
+
+export function departmentLeafLabel(path: string): string {
+  const parts = String(path || "").split("/").filter(Boolean);
+  return parts[parts.length - 1] || String(path || "");
+}
+
+export function formatDepartmentValue(value: unknown): string {
+  const list = Array.isArray(value)
+    ? value.map((item) => String(item ?? "").trim()).filter(Boolean)
+    : [String(value ?? "").trim()].filter(Boolean);
+  return list.join("、");
 }
 
 export function optionLinkagesFor(

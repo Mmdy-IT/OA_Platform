@@ -35,6 +35,7 @@ import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { ApprovalMemberTreePicker } from "../components/ApprovalMemberTreePicker";
 import { BankAccountField } from "../components/BankAccountField";
+import { DepartmentTreePicker } from "../components/DepartmentTreePicker";
 import { PageHeader } from "../components/PageHeader";
 import { RelatedApprovalField } from "../components/RelatedApprovalField";
 import type {
@@ -111,6 +112,7 @@ export function GenericApprovalCreatePage() {
           initial[field.key] = defaultValueForField(
             field,
             user?.display_name || "",
+            user?.department || "",
           );
           if (draft && field.key in draft.form_values) {
             initial[field.key] = draft.form_values[
@@ -382,6 +384,17 @@ export function GenericApprovalCreatePage() {
             value: item,
           }))}
           style={{ width: "100%" }}
+          onChange={(next) => updateValue(field.key, next)}
+        />
+      );
+    }
+    if (field.type === "department") {
+      return (
+        <DepartmentTreePicker
+          value={value}
+          departments={departments}
+          multiple={field.settings?.multiple === true}
+          leafOnly={field.settings?.level !== "all"}
           onChange={(next) => updateValue(field.key, next)}
         />
       );

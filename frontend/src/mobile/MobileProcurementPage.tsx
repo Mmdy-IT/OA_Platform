@@ -1,56 +1,227 @@
-import { AuditOutlined, FileTextOutlined, RightOutlined, ShoppingCartOutlined } from "@ant-design/icons";
-import { useNavigate } from "react-router-dom";
+import {
+  AuditOutlined,
+  FileTextOutlined,
+  RightOutlined,
+  ShoppingCartOutlined,
+} from "@ant-design/icons";
+import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { api } from "../api";
+import type {
+  ProcurementAnalysis,
+  ProcurementOverview,
+  PurchaseOrder,
+  PurchaseRequirement,
+  SupplierAdmission,
+} from "../types";
 
-const REQUESTS = [
-  { no: "PR-20261201-018", title: "包装材料年度采购", department: "产品中心", amount: "¥186,000", status: "待审批", tone: "pending" },
-  { no: "PR-20261201-017", title: "双十二赠品采购", department: "电商运营", amount: "¥92,400", status: "寻源中", tone: "running" },
-  { no: "PR-20261130-016", title: "办公耗材补充", department: "行政部", amount: "¥18,600", status: "已通过", tone: "done" },
+const TABS = [
+  { key: "overview", label: "概览", path: "/procurement" },
+  { key: "requirements", label: "需求", path: "/procurement/requirements" },
+  { key: "orders", label: "订单", path: "/procurement/orders" },
+  { key: "admissions", label: "准入", path: "/procurement/admissions" },
+  { key: "analysis", label: "分析", path: "/procurement/analysis" },
 ];
 
+function currentTab(pathname: string) {
+  return (
+    TABS.find((item) => item.key !== "overview" && pathname.endsWith(item.path))?.key ||
+    "overview"
+  );
+}
+
+function money(value: number) {
+  return `¥${Number(value || 0).toLocaleString("zh-CN")}`;
+}
+
 export function MobileProcurementPage() {
+  const location = useLocation();
   const navigate = useNavigate();
+  const tab = currentTab(location.pathname);
+  const [overview, setOverview] = useState<ProcurementOverview | null>(null);
+  const [requirements, setRequirements] = useState<PurchaseRequirement[]>([]);
+  const [orders, setOrders] = useState<PurchaseOrder[]>([]);
+  const [admissions, setAdmissions] = useState<SupplierAdmission[]>([]);
+  const [analysis, setAnalysis] = useState<ProcurementAnalysis | null>(null);
+
+  useEffect(() => {
+    void Promise.allSettled([
+      api.procurementOverview().then(setOverview),
+      api.purchaseRequirements().then((result) => setRequirements(result.items)),
+      api.purchaseOrders().then((result) => setOrders(result.items)),
+      api.supplierAdmissions().then((result) => setAdmissions(result.items)),
+      api.procurementAnalysis().then(setAnalysis),
+    ]);
+  }, []);
+
   return (
     <div className="mobile-page-body">
       <section className="mobile-procurement-hero">
         <span>PROCUREMENT</span>
-        <h2>采购工作台</h2>
-        <p>申请、审批和订单执行统一管理</p>
+        <h2>采购管理</h2>
+        <p>需求、订单、供应商准入和采购分析</p>
         <div>
-          <div><strong>8</strong><span>待审批</span></div>
-          <div><strong>26</strong><span>执行中</span></div>
-          <div><strong>¥1.28M</strong><span>本月采购</span></div>
+          <div><strong>{overview?.requirement_pending ?? 0}</strong><span>待审批需求</span></div>
+          <div><strong>{overview?.order_executing ?? 0}</strong><span>执行中订单</span></div>
+          <div><strong>{money(overview?.order_amount ?? 0)}</strong><span>订单总额</span></div>
         </div>
       </section>
 
-      <section className="mobile-quick-grid mobile-procurement-quick">
-        <button type="button"><span className="mobile-quick-icon sage"><FileTextOutlined /></span><strong>新建申请</strong><small>提交采购需求</small></button>
-        <button type="button"><span className="mobile-quick-icon sand"><AuditOutlined /></span><strong>待我审批</strong><small>预算与合同</small></button>
-        <button type="button" onClick={() => navigate("/contracts")}><span className="mobile-quick-icon mint"><FileTextOutlined /></span><strong>采购合同</strong><small>关联合同</small></button>
-        <button type="button"><span className="mobile-quick-icon clay"><ShoppingCartOutlined /></span><strong>采购订单</strong><small>执行跟踪</small></button>
-      </section>
+      <div className="mobile-filter-row ops-mobile-tabs">
+        {TABS.map((item) => (
+          <button
+            type="button"
+            key={item.key}
+            className={tab === item.key ? "active" : ""}
+            onClick={() => navigate(item.path)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
 
-      <section className="mobile-section">
-        <div className="mobile-section-head">
-          <div><span>REQUESTS</span><h3>采购申请</h3></div>
-          <button type="button">全部 <RightOutlined /></button>
-        </div>
-        <div className="mobile-request-list">
-          {REQUESTS.map((item) => (
-            <div className="mobile-request-card" key={item.no}>
-              <div className="mobile-request-top">
-                <span>{item.no}</span>
-                <span className={`mobile-status mobile-status-${item.tone}`}>{item.status}</span>
-              </div>
-              <strong>{item.title}</strong>
-              <div className="mobile-request-foot">
-                <span>{item.department}</span>
-                <strong>{item.amount}</strong>
-              </div>
+      {tab === "overview" && (
+        <>
+          <section className="mobile-quick-grid mobile-procurement-quick">
+            <button type="button" onClick={() => navigate("/procurement/requirements")}>
+              <span className="mobile-quick-icon sage"><FileTextOutlined /></span>
+              <strong>采购需求</strong><small>新建与提交</small>
+            </button>
+            <button type="button" onClick={() => navigate("/procurement/orders")}>
+              <span className="mobile-quick-icon sand"><ShoppingCartOutlined /></span>
+              <strong>采购订单</strong><small>审批与执行</small>
+            </button>
+            <button type="button" onClick={() => navigate("/procurement/admissions")}>
+              <span className="mobile-quick-icon mint"><AuditOutlined /></span>
+              <strong>供应商准入</strong><small>提交与审批</small>
+            </button>
+            <button type="button" onClick={() => navigate("/procurement/analysis")}>
+              <span className="mobile-quick-icon clay"><RightOutlined /></span>
+              <strong>采购分析</strong><small>供应商与月度</small>
+            </button>
+          </section>
+          <section className="mobile-section">
+            <div className="mobile-section-head">
+              <div><span>PENDING</span><h3>待审批需求</h3></div>
+              <button type="button" onClick={() => navigate("/procurement/requirements")}>
+                全部 <RightOutlined />
+              </button>
             </div>
-          ))}
-        </div>
-        <div className="mobile-empty-note">采购管理当前为移动端演示数据，后续接入真实接口。</div>
-      </section>
+            <div className="mobile-request-list">
+              {requirements
+                .filter((item) => item.status === "pending")
+                .slice(0, 5)
+                .map((item) => (
+                  <div className="mobile-request-card" key={item.id}>
+                    <div className="mobile-request-top">
+                      <span>{item.req_no}</span>
+                      <span className="mobile-status mobile-status-pending">待审批</span>
+                    </div>
+                    <strong>{item.title}</strong>
+                    <div className="mobile-request-foot">
+                      <span>{item.applicant_name}</span>
+                      <strong>{money(item.budget_amount)}</strong>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </section>
+        </>
+      )}
+
+      {tab === "requirements" && (
+        <section className="mobile-section">
+          <div className="mobile-section-head">
+            <div><span>REQUIREMENTS</span><h3>采购需求</h3></div>
+          </div>
+          <div className="mobile-request-list">
+            {requirements.map((item) => (
+              <div className="mobile-request-card" key={item.id}>
+                <div className="mobile-request-top">
+                  <span>{item.req_no}</span>
+                  <span className="mobile-status mobile-status-pending">{item.status}</span>
+                </div>
+                <strong>{item.title}</strong>
+                <div className="mobile-request-foot">
+                  <span>{item.department || item.applicant_name}</span>
+                  <strong>{money(item.budget_amount)}</strong>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {tab === "orders" && (
+        <section className="mobile-section">
+          <div className="mobile-section-head">
+            <div><span>ORDERS</span><h3>采购订单</h3></div>
+          </div>
+          <div className="mobile-request-list">
+            {orders.map((item) => (
+              <div className="mobile-request-card" key={item.id}>
+                <div className="mobile-request-top">
+                  <span>{item.po_no}</span>
+                  <span className="mobile-status mobile-status-running">{item.status}</span>
+                </div>
+                <strong>{item.supplier_name}</strong>
+                <div className="mobile-request-foot">
+                  <span>{item.kingdee_bill_no || "未同步金蝶"}</span>
+                  <strong>{money(item.total_amount)}</strong>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {tab === "admissions" && (
+        <section className="mobile-section">
+          <div className="mobile-section-head">
+            <div><span>ADMISSIONS</span><h3>供应商准入</h3></div>
+          </div>
+          <div className="mobile-request-list">
+            {admissions.map((item) => (
+              <div className="mobile-request-card" key={item.id}>
+                <div className="mobile-request-top">
+                  <span>{item.admission_no}</span>
+                  <span className="mobile-status mobile-status-pending">{item.status}</span>
+                </div>
+                <strong>{item.supplier_name}</strong>
+                <div className="mobile-request-foot">
+                  <span>{item.category || "未分类"}</span>
+                  <strong>{item.contact_name || "-"}</strong>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {tab === "analysis" && (
+        <section className="mobile-section">
+          <div className="mobile-section-head">
+            <div><span>ANALYSIS</span><h3>采购分析</h3></div>
+          </div>
+          <div className="ops-mobile-kpis">
+            <div><ShoppingCartOutlined /><strong>{overview?.order_total ?? 0}</strong><span>订单数</span></div>
+            <div><AuditOutlined /><strong>{money(overview?.order_amount ?? 0)}</strong><span>订单金额</span></div>
+            <div><FileTextOutlined /><strong>{overview?.requirement_total ?? 0}</strong><span>需求数</span></div>
+            <div><RightOutlined /><strong>{analysis?.by_supplier.length ?? 0}</strong><span>合作供应商</span></div>
+          </div>
+          <div className="mobile-request-list">
+            {(analysis?.by_supplier || []).map((item) => (
+              <div className="mobile-request-card" key={item.supplier_name}>
+                <div className="mobile-request-top">
+                  <span>{item.supplier_name}</span>
+                  <span className="mobile-status mobile-status-done">{item.total} 单</span>
+                </div>
+                <strong>{money(item.amount)}</strong>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }
