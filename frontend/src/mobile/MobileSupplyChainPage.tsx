@@ -1,4 +1,3 @@
-import { ApartmentOutlined, AuditOutlined, SwapOutlined, TeamOutlined } from "@ant-design/icons";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api";
@@ -7,12 +6,10 @@ import type {
   QualityRecord,
   SupplierProfile,
   SupplierScorecard,
-  SupplyChainOverview,
   SupplyException,
 } from "../types";
 
 const TABS = [
-  { key: "overview", label: "总览", path: "/supplychain" },
   { key: "suppliers", label: "供应商", path: "/supplychain/suppliers" },
   { key: "delivery", label: "交付", path: "/supplychain/delivery" },
   { key: "quality", label: "质量", path: "/supplychain/quality" },
@@ -21,14 +18,21 @@ const TABS = [
 ];
 
 function currentTab(pathname: string) {
-  return TABS.find((item) => item.key !== "overview" && pathname.endsWith(item.path))?.key || "overview";
+  return TABS.find((item) => pathname.endsWith(item.path))?.key || "";
 }
+
+const SECTION_TITLES: Record<string, { title: string; description: string }> = {
+  suppliers: { title: "供应商档案", description: "维护供应商档案、等级与合作状态" },
+  delivery: { title: "交付监控", description: "跟踪订单交付进度与延期风险" },
+  quality: { title: "质量看板", description: "查看来料、过程与成品检验结果" },
+  exceptions: { title: "异常待办", description: "跟进交付、质量及其他供应链异常" },
+  performance: { title: "供应商绩效", description: "查看供应商 OTIF、合格率与响应表现" },
+};
 
 export function MobileSupplyChainPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const tab = currentTab(location.pathname);
-  const [overview, setOverview] = useState<SupplyChainOverview | null>(null);
+  const tab = currentTab(location.pathname) || "suppliers";
   const [suppliers, setSuppliers] = useState<SupplierProfile[]>([]);
   const [deliveries, setDeliveries] = useState<DeliveryMonitor[]>([]);
   const [quality, setQuality] = useState<QualityRecord[]>([]);
@@ -36,8 +40,13 @@ export function MobileSupplyChainPage() {
   const [scorecards, setScorecards] = useState<SupplierScorecard[]>([]);
 
   useEffect(() => {
+    if (!currentTab(location.pathname)) {
+      navigate("/supplychain/suppliers", { replace: true });
+    }
+  }, [location.pathname, navigate]);
+
+  useEffect(() => {
     void Promise.allSettled([
-      api.supplyChainOverview().then(setOverview),
       api.supplierProfiles().then((result) => setSuppliers(result.items)),
       api.deliveryMonitors().then((result) => setDeliveries(result.items)),
       api.qualityRecords().then((result) => setQuality(result.items)),
@@ -50,56 +59,9 @@ export function MobileSupplyChainPage() {
     <div className="mobile-page-body">
       <section className="mobile-procurement-hero">
         <span>SUPPLY CHAIN</span>
-        <h2>供应链管理</h2>
-        <p>供应商、交付、质量与异常的内部管理视图</p>
-        <div>
-          <div><strong>{overview?.supplier_active ?? 0}</strong><span>合作供应商</span></div>
-          <div><strong>{overview?.delivery_delayed ?? 0}</strong><span>延期交付</span></div>
-          <div><strong>{overview?.exception_open ?? 0}</strong><span>待处理异常</span></div>
-        </div>
+        <h2>{SECTION_TITLES[tab].title}</h2>
+        <p>{SECTION_TITLES[tab].description}</p>
       </section>
-
-      <div className="mobile-filter-row ops-mobile-tabs">
-        {TABS.map((item) => (
-          <button
-            type="button"
-            key={item.key}
-            className={tab === item.key ? "active" : ""}
-            onClick={() => navigate(item.path)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-
-      {tab === "overview" && (
-        <section className="mobile-section">
-          <div className="mobile-section-head">
-            <div><span>SUMMARY</span><h3>供应链概览</h3></div>
-          </div>
-          <div className="ops-mobile-kpis">
-            <div><TeamOutlined /><strong>{overview?.supplier_total ?? 0}</strong><span>供应商档案</span></div>
-            <div><SwapOutlined /><strong>{overview?.delivery_total ?? 0}</strong><span>交付记录</span></div>
-            <div><AuditOutlined /><strong>{overview?.quality_pass_rate ?? 0}%</strong><span>质量合格率</span></div>
-            <div><ApartmentOutlined /><strong>{overview?.score_a ?? 0}</strong><span>A 级供应商</span></div>
-          </div>
-          <div className="mobile-request-list">
-            {exceptions.slice(0, 5).map((item) => (
-              <div className="mobile-request-card" key={item.id}>
-                <div className="mobile-request-top">
-                  <span>{item.exception_no}</span>
-                  <span className="mobile-status mobile-status-pending">{item.status}</span>
-                </div>
-                <strong>{item.title}</strong>
-                <div className="mobile-request-foot">
-                  <span>{item.supplier_name}</span>
-                  <strong>{item.due_date || "待定"}</strong>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
 
       {tab === "suppliers" && (
         <section className="mobile-section">

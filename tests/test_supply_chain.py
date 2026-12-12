@@ -96,12 +96,6 @@ def test_supply_chain_crud_and_overview(client, login_as):
     assert payload["score"] == round(92 * 0.4 + 96 * 0.4 + 88 * 0.2, 2)
     assert payload["level"] == "A"
 
-    overview = client.get("/api/supplychain/overview")
-    assert overview.status_code == 200, overview.text
-    data = overview.json()
-    assert data["supplier_total"] >= 1
-    assert data["exception_open"] >= 1
-
     deleted = client.delete(f"/api/supplychain/suppliers/{supplier_id}")
     assert deleted.status_code == 200, deleted.text
 

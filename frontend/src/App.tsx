@@ -333,7 +333,6 @@ export default function App() {
                   element={
                     <RequirePermission
                       permissions={[
-                        "procurement",
                         "procurement_requirements",
                         "procurement_orders",
                         "procurement_supplier_access",
@@ -349,7 +348,6 @@ export default function App() {
                   element={
                     <RequirePermission
                       permissions={[
-                        "supplychain",
                         "supplychain_suppliers",
                         "supplychain_delivery",
                         "supplychain_quality",
@@ -495,7 +493,6 @@ export default function App() {
                     element={
                       <RequirePermission
                         permissions={[
-                          "procurement",
                           "procurement_requirements",
                           "procurement_orders",
                           "procurement_supplier_access",
@@ -511,7 +508,6 @@ export default function App() {
                     element={
                       <RequirePermission
                         permissions={[
-                          "supplychain",
                           "supplychain_suppliers",
                           "supplychain_delivery",
                           "supplychain_quality",

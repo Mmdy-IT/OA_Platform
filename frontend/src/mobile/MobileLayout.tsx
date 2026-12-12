@@ -200,9 +200,6 @@ export function MobileLayout() {
       {
         name: "采购管理",
         items: [
-          ...(allowed("procurement")
-            ? [{ label: "采购概览", path: "/procurement", icon: "采", badge: "进入" }]
-            : []),
           ...(allowed("procurement_requirements")
             ? [{ label: "采购需求", path: "/procurement/requirements", icon: "需", badge: "进入" }]
             : []),
@@ -220,9 +217,6 @@ export function MobileLayout() {
       {
         name: "供应链管理",
         items: [
-          ...(allowed("supplychain")
-            ? [{ label: "供应链总览", path: "/supplychain", icon: "链", badge: "进入" }]
-            : []),
           ...(allowed("supplychain_suppliers")
             ? [{ label: "供应商档案", path: "/supplychain/suppliers", icon: "供", badge: "进入" }]
             : []),

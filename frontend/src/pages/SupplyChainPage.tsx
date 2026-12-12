@@ -1,23 +1,17 @@
 import {
-  ApartmentOutlined,
-  AuditOutlined,
   DeleteOutlined,
   EditOutlined,
   PlusOutlined,
   ReloadOutlined,
-  SwapOutlined,
-  TeamOutlined,
 } from "@ant-design/icons";
 import {
   Button,
-  Empty,
   Input,
   Popconfirm,
   Progress,
   Select,
   Space,
   Table,
-  Tabs,
   Tag,
   message,
 } from "antd";
@@ -34,7 +28,6 @@ import type {
   QualityRecord,
   SupplierProfile,
   SupplierScorecard,
-  SupplyChainOverview,
   SupplyException,
 } from "../types";
 
@@ -89,8 +82,7 @@ function ToneTag({ label, value }: { label: string; value: string }) {
   );
 }
 
-const TAB_PATHS: Record<string, string> = {
-  overview: "/supplychain",
+const SECTION_PATHS: Record<string, string> = {
   suppliers: "/supplychain/suppliers",
   delivery: "/supplychain/delivery",
   quality: "/supplychain/quality",
@@ -98,13 +90,36 @@ const TAB_PATHS: Record<string, string> = {
   performance: "/supplychain/performance",
 };
 
-function tabForPath(pathname: string) {
+const SECTION_META: Record<string, { label: string; description: string }> = {
+  suppliers: {
+    label: "供应商档案",
+    description: "维护供应商内部档案、等级和合作状态。",
+  },
+  delivery: {
+    label: "交付监控",
+    description: "跟踪采购订单交付进度、延期和风险。",
+  },
+  quality: {
+    label: "质量看板",
+    description: "记录和查看来料、过程、成品检验结果。",
+  },
+  exceptions: {
+    label: "异常待办",
+    description: "记录交付、质量和其他供应链异常并跟进关闭。",
+  },
+  performance: {
+    label: "供应商绩效",
+    description: "按周期维护供应商 OTIF、合格率和响应率评分。",
+  },
+};
+
+function sectionForPath(pathname: string) {
   if (pathname.endsWith("/suppliers")) return "suppliers";
   if (pathname.endsWith("/delivery")) return "delivery";
   if (pathname.endsWith("/quality")) return "quality";
   if (pathname.endsWith("/exceptions")) return "exceptions";
   if (pathname.endsWith("/performance")) return "performance";
-  return "overview";
+  return "";
 }
 
 type EditorKind = "supplier" | "delivery" | "quality" | "exception" | "scorecard";
@@ -208,9 +223,8 @@ export function SupplyChainPage() {
   const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const activeTab = tabForPath(location.pathname);
+  const section = sectionForPath(location.pathname);
 
-  const [overview, setOverview] = useState<SupplyChainOverview | null>(null);
   const [suppliers, setSuppliers] = useState<SupplierProfile[]>([]);
   const [deliveries, setDeliveries] = useState<DeliveryMonitor[]>([]);
   const [quality, setQuality] = useState<QualityRecord[]>([]);
@@ -223,25 +237,29 @@ export function SupplyChainPage() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const canSuppliers =
-    hasPermission(user, "supplychain_suppliers") || hasPermission(user, "supplychain");
-  const canDelivery =
-    hasPermission(user, "supplychain_delivery") || hasPermission(user, "supplychain");
-  const canQuality =
-    hasPermission(user, "supplychain_quality") || hasPermission(user, "supplychain");
-  const canExceptions =
-    hasPermission(user, "supplychain_exceptions") || hasPermission(user, "supplychain");
-  const canPerformance =
-    hasPermission(user, "supplychain_performance") || hasPermission(user, "supplychain");
+  const canSuppliers = hasPermission(user, "supplychain_suppliers");
+  const canDelivery = hasPermission(user, "supplychain_delivery");
+  const canQuality = hasPermission(user, "supplychain_quality");
+  const canExceptions = hasPermission(user, "supplychain_exceptions");
+  const canPerformance = hasPermission(user, "supplychain_performance");
+  const allowedSections = [
+    canSuppliers ? "suppliers" : "",
+    canDelivery ? "delivery" : "",
+    canQuality ? "quality" : "",
+    canExceptions ? "exceptions" : "",
+    canPerformance ? "performance" : "",
+  ].filter(Boolean);
+  const fallbackSection = allowedSections[0] || "suppliers";
+  const activeTab = section || fallbackSection;
+
+  useEffect(() => {
+    if (section) return;
+    navigate(SECTION_PATHS[fallbackSection], { replace: true });
+  }, [fallbackSection, navigate, section]);
 
   const load = async () => {
     setLoading(true);
     const tasks: Promise<void>[] = [];
-    if (hasPermission(user, "supplychain")) {
-      tasks.push(
-        api.supplyChainOverview().then(setOverview).catch(() => setOverview(null)),
-      );
-    }
     if (canSuppliers) {
       tasks.push(
         api
@@ -704,100 +722,6 @@ export function SupplyChainPage() {
     },
   ];
 
-  const overviewPanel = (
-    <div className="ops-overview">
-      <div className="proc-kpi-grid">
-        <div className="proc-kpi-card">
-          <span className="proc-kpi-icon">
-            <TeamOutlined />
-          </span>
-          <div>
-            <span>供应商档案</span>
-            <strong>{overview?.supplier_total ?? 0}</strong>
-            <small>{overview?.supplier_active ?? 0} 家在合作</small>
-          </div>
-        </div>
-        <div className="proc-kpi-card">
-          <span className="proc-kpi-icon">
-            <SwapOutlined />
-          </span>
-          <div>
-            <span>交付监控</span>
-            <strong>{overview?.delivery_total ?? 0}</strong>
-            <small>{overview?.delivery_delayed ?? 0} 单延期</small>
-          </div>
-        </div>
-        <div className="proc-kpi-card">
-          <span className="proc-kpi-icon">
-            <AuditOutlined />
-          </span>
-          <div>
-            <span>质量合格率</span>
-            <strong>{overview?.quality_pass_rate ?? 0}%</strong>
-            <small>共 {overview?.quality_total ?? 0} 条检验记录</small>
-          </div>
-        </div>
-        <div className="proc-kpi-card">
-          <span className="proc-kpi-icon">
-            <ApartmentOutlined />
-          </span>
-          <div>
-            <span>异常待办</span>
-            <strong>{overview?.exception_open ?? 0}</strong>
-            <small>{overview?.exception_processing ?? 0} 条处理中</small>
-          </div>
-        </div>
-      </div>
-      <div className="ops-overview-grid">
-        <div className="panel">
-          <div className="panel-head">
-            <div>
-              <span className="panel-eyebrow">EXCEPTIONS</span>
-              <h3>近期供应链异常</h3>
-            </div>
-            <Button type="link" onClick={() => navigate(TAB_PATHS.exceptions)}>
-              查看全部
-            </Button>
-          </div>
-          {exceptions.length ? (
-            <div className="ops-pending-list">
-              {exceptions.slice(0, 5).map((item) => (
-                <div key={item.id}>
-                  <span className="proc-code">{item.exception_no}</span>
-                  <strong>{item.title}</strong>
-                  <small>
-                    {item.supplier_name} · {SEVERITY[item.severity]} · {EXCEPTION_STATUS[item.status]}
-                  </small>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无异常" />
-          )}
-        </div>
-        <div className="panel">
-          <div className="panel-head">
-            <div>
-              <span className="panel-eyebrow">DELIVERY</span>
-              <h3>交付进度</h3>
-            </div>
-            <Button type="link" onClick={() => navigate(TAB_PATHS.delivery)}>
-              查看全部
-            </Button>
-          </div>
-          <Table
-            rowKey="id"
-            size="small"
-            pagination={false}
-            columns={deliveryColumns.slice(0, 5)}
-            dataSource={deliveries.slice(0, 5)}
-            scroll={{ x: 720 }}
-          />
-        </div>
-      </div>
-    </div>
-  );
-
   const statusOptions =
     activeTab === "suppliers"
       ? Object.entries(SUPPLIER_STATUS).map(([value, label]) => ({ value, label }))
@@ -888,111 +812,66 @@ export function SupplyChainPage() {
     <div className="page-stack procurement-page supplychain-page">
       <PageHeader
         eyebrow="SUPPLY CHAIN MANAGEMENT"
-        title="供应链管理"
-        description="面向内部供应链团队的管理视图：维护供应商档案、跟踪交付与质量、跟进异常和绩效；供应商协同执行仍由供应链 2.0 承担。"
+        title={SECTION_META[activeTab].label}
+        description={SECTION_META[activeTab].description}
         actions={
           <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
             刷新数据
           </Button>
         }
       />
-      <div className="panel proc-tabs-panel">
-        <Tabs
-          activeKey={activeTab}
-          onChange={(key) => {
-            setKeyword("");
-            setStatusFilter("");
-            navigate(TAB_PATHS[key] || TAB_PATHS.overview);
-          }}
-          items={[
-            { key: "overview", label: "供应链总览", children: overviewPanel },
-            {
-              key: "suppliers",
-              label: "供应商档案",
-              children: (
-                <>
-                  {toolbar}
-                  <Table
-                    rowKey="id"
-                    loading={loading}
-                    columns={supplierColumns}
-                    dataSource={filteredSuppliers}
-                    scroll={{ x: 1180 }}
-                    pagination={{ pageSize: 10, showSizeChanger: false }}
-                  />
-                </>
-              ),
-            },
-            {
-              key: "delivery",
-              label: "交付监控",
-              children: (
-                <>
-                  {toolbar}
-                  <Table
-                    rowKey="id"
-                    loading={loading}
-                    columns={deliveryColumns}
-                    dataSource={filteredDeliveries}
-                    scroll={{ x: 1100 }}
-                    pagination={{ pageSize: 10, showSizeChanger: false }}
-                  />
-                </>
-              ),
-            },
-            {
-              key: "quality",
-              label: "质量看板",
-              children: (
-                <>
-                  {toolbar}
-                  <Table
-                    rowKey="id"
-                    loading={loading}
-                    columns={qualityColumns}
-                    dataSource={filteredQuality}
-                    scroll={{ x: 1100 }}
-                    pagination={{ pageSize: 10, showSizeChanger: false }}
-                  />
-                </>
-              ),
-            },
-            {
-              key: "exceptions",
-              label: "异常待办",
-              children: (
-                <>
-                  {toolbar}
-                  <Table
-                    rowKey="id"
-                    loading={loading}
-                    columns={exceptionColumns}
-                    dataSource={filteredExceptions}
-                    scroll={{ x: 1150 }}
-                    pagination={{ pageSize: 10, showSizeChanger: false }}
-                  />
-                </>
-              ),
-            },
-            {
-              key: "performance",
-              label: "供应商绩效",
-              children: (
-                <>
-                  {toolbar}
-                  <Table
-                    rowKey="id"
-                    loading={loading}
-                    columns={scorecardColumns}
-                    dataSource={filteredScorecards}
-                    scroll={{ x: 1150 }}
-                    pagination={{ pageSize: 10, showSizeChanger: false }}
-                  />
-                </>
-              ),
-            },
-          ]}
-        />
+      <div className="panel proc-section-panel">
+        {toolbar}
+        {activeTab === "suppliers" && (
+          <Table
+            rowKey="id"
+            loading={loading}
+            columns={supplierColumns}
+            dataSource={filteredSuppliers}
+            scroll={{ x: 1180 }}
+            pagination={{ pageSize: 10, showSizeChanger: false }}
+          />
+        )}
+        {activeTab === "delivery" && (
+          <Table
+            rowKey="id"
+            loading={loading}
+            columns={deliveryColumns}
+            dataSource={filteredDeliveries}
+            scroll={{ x: 1100 }}
+            pagination={{ pageSize: 10, showSizeChanger: false }}
+          />
+        )}
+        {activeTab === "quality" && (
+          <Table
+            rowKey="id"
+            loading={loading}
+            columns={qualityColumns}
+            dataSource={filteredQuality}
+            scroll={{ x: 1100 }}
+            pagination={{ pageSize: 10, showSizeChanger: false }}
+          />
+        )}
+        {activeTab === "exceptions" && (
+          <Table
+            rowKey="id"
+            loading={loading}
+            columns={exceptionColumns}
+            dataSource={filteredExceptions}
+            scroll={{ x: 1150 }}
+            pagination={{ pageSize: 10, showSizeChanger: false }}
+          />
+        )}
+        {activeTab === "performance" && (
+          <Table
+            rowKey="id"
+            loading={loading}
+            columns={scorecardColumns}
+            dataSource={filteredScorecards}
+            scroll={{ x: 1150 }}
+            pagination={{ pageSize: 10, showSizeChanger: false }}
+          />
+        )}
       </div>
 
       <RecordFormModal

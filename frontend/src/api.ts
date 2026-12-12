@@ -36,7 +36,6 @@ import type {
   PermissionModuleRecord,
   PermissionRequestRecord,
   ProcurementAnalysis,
-  ProcurementOverview,
   PurchaseOrder,
   PurchaseRequirement,
   SupplierAdmission,
@@ -45,7 +44,6 @@ import type {
   QualityRecord,
   SupplyException,
   SupplierScorecard,
-  SupplyChainOverview,
   Template,
   TemplateImportDraft,
   TemplatePayload,
@@ -696,8 +694,6 @@ export const api = {
     anchor.remove();
     URL.revokeObjectURL(url);
   },
-  procurementOverview: () =>
-    request<ProcurementOverview>("/procurement/overview"),
   purchaseRequirements: (q = "", status = "") => {
     const search = new URLSearchParams();
     if (q) search.set("q", q);
@@ -863,8 +859,6 @@ export const api = {
     }),
   procurementAnalysis: () =>
     request<ProcurementAnalysis>("/procurement/analysis"),
-  supplyChainOverview: () =>
-    request<SupplyChainOverview>("/supplychain/overview"),
   supplierProfiles: (q = "", status = "") => {
     const search = new URLSearchParams();
     if (q) search.set("q", q);

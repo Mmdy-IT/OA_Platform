@@ -13,13 +13,11 @@ export type PermissionKey =
   | "approvals_data"
   | "approvals_catalog"
   | "approvals_handover"
-  | "procurement"
   | "procurement_requirements"
   | "procurement_orders"
   | "procurement_supplier_access"
   | "procurement_analysis"
   | "procurement_approvals"
-  | "supplychain"
   | "supplychain_suppliers"
   | "supplychain_delivery"
   | "supplychain_quality"
@@ -880,18 +878,6 @@ export interface SupplierAdmission {
   updated_at: string;
 }
 
-export interface ProcurementOverview {
-  requirement_total: number;
-  requirement_pending: number;
-  requirement_budget: number;
-  order_total: number;
-  order_pending: number;
-  order_executing: number;
-  order_amount: number;
-  admission_total: number;
-  admission_pending: number;
-}
-
 export interface ProcurementAnalysis {
   by_supplier: { supplier_name: string; total: number; amount: number }[];
   by_month: { month: string; total: number; amount: number }[];
@@ -969,14 +955,3 @@ export interface SupplierScorecard {
   updated_at: string;
 }
 
-export interface SupplyChainOverview {
-  supplier_total: number;
-  supplier_active: number;
-  delivery_total: number;
-  delivery_delayed: number;
-  quality_total: number;
-  quality_pass_rate: number;
-  exception_open: number;
-  exception_processing: number;
-  score_a: number;
-}

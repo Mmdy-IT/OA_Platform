@@ -132,7 +132,7 @@ def test_supplier_admission_flow(client, login_as):
     assert approved.json()["status"] == "approved"
 
 
-def test_procurement_overview_and_analysis(client, login_as):
+def test_procurement_analysis(client, login_as):
     login_as(client, "business", "Business@123")
     client.post("/api/procurement/requirements", json=_requirement_payload())
     client.post("/api/procurement/orders", json=_order_payload())
@@ -144,18 +144,11 @@ def test_procurement_overview_and_analysis(client, login_as):
             "credit_code": "91330200TEST000002",
         },
     )
-    business_overview = client.get("/api/procurement/overview")
-    assert business_overview.status_code == 200, business_overview.text
-    business_payload = business_overview.json()
-    assert business_payload["requirement_total"] == 1
-    assert business_payload["order_total"] == 1
-    assert business_payload["admission_total"] == 1
+    business_analysis = client.get("/api/procurement/analysis")
+    assert business_analysis.status_code == 200, business_analysis.text
+    assert business_analysis.json()["by_supplier"]
 
     login_as(client, "admin", "Admin@123")
-    overview = client.get("/api/procurement/overview")
-    assert overview.status_code == 200, overview.text
-    assert "order_amount" in overview.json()
-
     analysis = client.get("/api/procurement/analysis")
     assert analysis.status_code == 200, analysis.text
     assert "by_supplier" in analysis.json()
@@ -164,7 +157,7 @@ def test_procurement_overview_and_analysis(client, login_as):
 
 def test_procurement_requires_module_permission(client, login_as):
     login_as(client, "legal", "Legal@123")
-    assert client.get("/api/procurement/overview").status_code == 200
+    assert client.get("/api/procurement/overview").status_code == 404
     assert client.get("/api/procurement/requirements").status_code == 403
     assert client.get("/api/procurement/orders").status_code == 403
     assert client.get("/api/procurement/admissions").status_code == 403

@@ -1,17 +1,13 @@
 import {
   AuditOutlined,
-  ClockCircleOutlined,
   DeleteOutlined,
   EditOutlined,
   PlusOutlined,
   ReloadOutlined,
-  ShoppingCartOutlined,
   SyncOutlined,
-  TeamOutlined,
 } from "@ant-design/icons";
 import {
   Button,
-  Empty,
   Form,
   Input,
   InputNumber,
@@ -21,7 +17,6 @@ import {
   Select,
   Space,
   Table,
-  Tabs,
   Tag,
   message,
 } from "antd";
@@ -36,7 +31,6 @@ import { RecordFormModal } from "../components/RecordFormModal";
 import type { RecordField } from "../components/RecordFormModal";
 import type {
   ProcurementAnalysis,
-  ProcurementOverview,
   PurchaseOrder,
   PurchaseOrderLine,
   PurchaseRequirement,
@@ -87,20 +81,38 @@ function money(value: number) {
   })}`;
 }
 
-const TAB_PATHS: Record<string, string> = {
-  overview: "/procurement",
+const SECTION_PATHS: Record<string, string> = {
   requirements: "/procurement/requirements",
   orders: "/procurement/orders",
   admissions: "/procurement/admissions",
   analysis: "/procurement/analysis",
 };
 
-function tabForPath(pathname: string) {
+const SECTION_META: Record<string, { label: string; description: string }> = {
+  requirements: {
+    label: "采购需求",
+    description: "新建、编辑、提交采购需求并跟进审批进度。",
+  },
+  orders: {
+    label: "采购订单",
+    description: "维护采购订单、提交审批并跟进金蝶同步状态。",
+  },
+  admissions: {
+    label: "供应商准入",
+    description: "提交和审批新供应商准入申请。",
+  },
+  analysis: {
+    label: "采购分析",
+    description: "按供应商和月份查看采购金额与订单结构。",
+  },
+};
+
+function sectionForPath(pathname: string) {
   if (pathname.endsWith("/requirements")) return "requirements";
   if (pathname.endsWith("/orders")) return "orders";
   if (pathname.endsWith("/admissions")) return "admissions";
   if (pathname.endsWith("/analysis")) return "analysis";
-  return "overview";
+  return "";
 }
 
 interface ReviewState {
@@ -337,8 +349,7 @@ export function ProcurementPage() {
   const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const activeTab = tabForPath(location.pathname);
-  const [overview, setOverview] = useState<ProcurementOverview | null>(null);
+  const section = sectionForPath(location.pathname);
   const [requirements, setRequirements] = useState<PurchaseRequirement[]>([]);
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
   const [admissions, setAdmissions] = useState<SupplierAdmission[]>([]);
@@ -355,25 +366,29 @@ export function ProcurementPage() {
   const [review, setReview] = useState<ReviewState | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const canRequirements =
-    hasPermission(user, "procurement_requirements") || hasPermission(user, "procurement");
-  const canOrders =
-    hasPermission(user, "procurement_orders") || hasPermission(user, "procurement");
+  const canRequirements = hasPermission(user, "procurement_requirements");
+  const canOrders = hasPermission(user, "procurement_orders");
   const canAdmissions =
-    hasPermission(user, "procurement_supplier_access") ||
-    hasPermission(user, "procurement");
-  const canAnalysis =
-    hasPermission(user, "procurement_analysis") || hasPermission(user, "procurement");
+    hasPermission(user, "procurement_supplier_access");
+  const canAnalysis = hasPermission(user, "procurement_analysis");
   const canApprove = hasPermission(user, "procurement_approvals");
+  const allowedSections = [
+    canRequirements ? "requirements" : "",
+    canOrders ? "orders" : "",
+    canAdmissions ? "admissions" : "",
+    canAnalysis ? "analysis" : "",
+  ].filter(Boolean);
+  const fallbackSection = allowedSections[0] || "requirements";
+  const activeTab = section || fallbackSection;
+
+  useEffect(() => {
+    if (section) return;
+    navigate(SECTION_PATHS[fallbackSection], { replace: true });
+  }, [fallbackSection, navigate, section]);
 
   const load = async () => {
     setLoading(true);
     const tasks: Promise<void>[] = [];
-    if (hasPermission(user, "procurement")) {
-      tasks.push(
-        api.procurementOverview().then(setOverview).catch(() => setOverview(null)),
-      );
-    }
     if (canRequirements) {
       tasks.push(
         api
@@ -836,103 +851,6 @@ export function ProcurementPage() {
     },
   ];
 
-  const overviewPanel = (
-    <div className="ops-overview">
-      <div className="proc-kpi-grid">
-        <div className="proc-kpi-card">
-          <span className="proc-kpi-icon">
-            <ShoppingCartOutlined />
-          </span>
-          <div>
-            <span>采购需求</span>
-            <strong>{overview?.requirement_total ?? 0}</strong>
-            <small>{overview?.requirement_pending ?? 0} 条待审批</small>
-          </div>
-        </div>
-        <div className="proc-kpi-card">
-          <span className="proc-kpi-icon">
-            <ClockCircleOutlined />
-          </span>
-          <div>
-            <span>待审批订单</span>
-            <strong>{overview?.order_pending ?? 0}</strong>
-            <small>{overview?.order_executing ?? 0} 单执行中</small>
-          </div>
-        </div>
-        <div className="proc-kpi-card">
-          <span className="proc-kpi-icon">
-            <AuditOutlined />
-          </span>
-          <div>
-            <span>订单总额</span>
-            <strong>{money(overview?.order_amount ?? 0)}</strong>
-            <small>共 {overview?.order_total ?? 0} 张订单</small>
-          </div>
-        </div>
-        <div className="proc-kpi-card">
-          <span className="proc-kpi-icon">
-            <TeamOutlined />
-          </span>
-          <div>
-            <span>供应商准入</span>
-            <strong>{overview?.admission_total ?? 0}</strong>
-            <small>{overview?.admission_pending ?? 0} 条待审批</small>
-          </div>
-        </div>
-      </div>
-      <div className="ops-overview-grid">
-        <div className="panel">
-          <div className="panel-head">
-            <div>
-              <span className="panel-eyebrow">PENDING</span>
-              <h3>待审批采购需求</h3>
-            </div>
-            <Button type="link" onClick={() => navigate(TAB_PATHS.requirements)}>
-              查看全部
-            </Button>
-          </div>
-          {requirements.filter((item) => item.status === "pending").length ? (
-            <div className="ops-pending-list">
-              {requirements
-                .filter((item) => item.status === "pending")
-                .slice(0, 5)
-                .map((item) => (
-                  <div key={item.id}>
-                    <span className="proc-code">{item.req_no}</span>
-                    <strong>{item.title}</strong>
-                    <small>
-                      {item.applicant_name} · {money(item.budget_amount)}
-                    </small>
-                  </div>
-                ))}
-            </div>
-          ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无待审批需求" />
-          )}
-        </div>
-        <div className="panel">
-          <div className="panel-head">
-            <div>
-              <span className="panel-eyebrow">RECENT ORDERS</span>
-              <h3>最近采购订单</h3>
-            </div>
-            <Button type="link" onClick={() => navigate(TAB_PATHS.orders)}>
-              查看全部
-            </Button>
-          </div>
-          <Table
-            rowKey="id"
-            size="small"
-            columns={orderColumns.slice(0, 6)}
-            dataSource={orders.slice(0, 5)}
-            pagination={false}
-            scroll={{ x: 720 }}
-          />
-        </div>
-      </div>
-    </div>
-  );
-
   const analysisPanel = (
     <div className="ops-analysis">
       <div className="ops-overview-grid">
@@ -1099,78 +1017,52 @@ export function ProcurementPage() {
     <div className="page-stack procurement-page">
       <PageHeader
         eyebrow="PROCUREMENT MANAGEMENT"
-        title="采购管理"
-        description="从采购需求、订单审批到供应商准入的内部采购闭环；金蝶接口当前为模拟同步，后续接入真实 WebAPI。"
+        title={SECTION_META[activeTab].label}
+        description={SECTION_META[activeTab].description}
         actions={
           <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
             刷新数据
           </Button>
         }
       />
-      <div className="panel proc-tabs-panel">
-        <Tabs
-          activeKey={activeTab}
-          onChange={(key) => {
-            setKeyword("");
-            setStatusFilter("");
-            navigate(TAB_PATHS[key] || TAB_PATHS.overview);
-          }}
-          items={[
-            { key: "overview", label: "采购概览", children: overviewPanel },
-            {
-              key: "requirements",
-              label: "采购需求",
-              children: (
-                <>
-                  {toolbar}
-                  <Table
-                    rowKey="id"
-                    loading={loading}
-                    columns={requirementColumns}
-                    dataSource={filteredRequirements}
-                    scroll={{ x: 1280 }}
-                    pagination={{ pageSize: 10, showSizeChanger: false }}
-                  />
-                </>
-              ),
-            },
-            {
-              key: "orders",
-              label: "采购订单",
-              children: (
-                <>
-                  {toolbar}
-                  <Table
-                    rowKey="id"
-                    loading={loading}
-                    columns={orderColumns}
-                    dataSource={filteredOrders}
-                    scroll={{ x: 1290 }}
-                    pagination={{ pageSize: 10, showSizeChanger: false }}
-                  />
-                </>
-              ),
-            },
-            {
-              key: "admissions",
-              label: "供应商准入",
-              children: (
-                <>
-                  {toolbar}
-                  <Table
-                    rowKey="id"
-                    loading={loading}
-                    columns={admissionColumns}
-                    dataSource={filteredAdmissions}
-                    scroll={{ x: 1240 }}
-                    pagination={{ pageSize: 10, showSizeChanger: false }}
-                  />
-                </>
-              ),
-            },
-            { key: "analysis", label: "采购分析", children: analysisPanel },
-          ]}
-        />
+      <div className="panel proc-section-panel">
+        {activeTab === "analysis" ? (
+          analysisPanel
+        ) : (
+          <>
+            {toolbar}
+            {activeTab === "requirements" && (
+              <Table
+                rowKey="id"
+                loading={loading}
+                columns={requirementColumns}
+                dataSource={filteredRequirements}
+                scroll={{ x: 1280 }}
+                pagination={{ pageSize: 10, showSizeChanger: false }}
+              />
+            )}
+            {activeTab === "orders" && (
+              <Table
+                rowKey="id"
+                loading={loading}
+                columns={orderColumns}
+                dataSource={filteredOrders}
+                scroll={{ x: 1290 }}
+                pagination={{ pageSize: 10, showSizeChanger: false }}
+              />
+            )}
+            {activeTab === "admissions" && (
+              <Table
+                rowKey="id"
+                loading={loading}
+                columns={admissionColumns}
+                dataSource={filteredAdmissions}
+                scroll={{ x: 1240 }}
+                pagination={{ pageSize: 10, showSizeChanger: false }}
+              />
+            )}
+          </>
+        )}
       </div>
 
       <RecordFormModal

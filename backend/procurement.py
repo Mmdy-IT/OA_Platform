@@ -746,56 +746,6 @@ def set_admission_status(
     return get_admission(admission_id)
 
 
-def overview(user_id: int | None = None, all_scope: bool = False) -> dict[str, Any]:
-    user_clause = ""
-    params: list[Any] = []
-    if user_id is not None and not all_scope:
-        user_clause = " WHERE applicant_id = ?"
-        params.append(user_id)
-    with db_cursor() as conn:
-        requirement_rows = conn.execute(
-            f"SELECT status, COUNT(*) AS total, COALESCE(SUM(budget_amount), 0) AS amount "
-            f"FROM oa_purchase_requirement{user_clause} GROUP BY status",
-            params,
-        ).fetchall()
-        order_clause = ""
-        order_params: list[Any] = []
-        if user_id is not None and not all_scope:
-            order_clause = " WHERE creator_id = ?"
-            order_params.append(user_id)
-        order_rows = conn.execute(
-            f"SELECT status, COUNT(*) AS total, COALESCE(SUM(total_amount), 0) AS amount "
-            f"FROM oa_purchase_order{order_clause} GROUP BY status",
-            order_params,
-        ).fetchall()
-        admission_clause = ""
-        admission_params: list[Any] = []
-        if user_id is not None and not all_scope:
-            admission_clause = " WHERE creator_id = ?"
-            admission_params.append(user_id)
-        admission_rows = conn.execute(
-            f"SELECT status, COUNT(*) AS total FROM oa_supplier_admission"
-            f"{admission_clause} GROUP BY status",
-            admission_params,
-        ).fetchall()
-    requirements = {row["status"]: dict(row) for row in requirement_rows}
-    orders = {row["status"]: dict(row) for row in order_rows}
-    admissions = {row["status"]: dict(row) for row in admission_rows}
-    return {
-        "requirement_total": sum(int(row["total"] or 0) for row in requirement_rows),
-        "requirement_pending": int((requirements.get("pending") or {}).get("total") or 0),
-        "requirement_budget": round(
-            sum(_to_float(row["amount"]) for row in requirement_rows), 2
-        ),
-        "order_total": sum(int(row["total"] or 0) for row in order_rows),
-        "order_pending": int((orders.get("pending") or {}).get("total") or 0),
-        "order_executing": int((orders.get("executing") or {}).get("total") or 0),
-        "order_amount": round(sum(_to_float(row["amount"]) for row in order_rows), 2),
-        "admission_total": sum(int(row["total"] or 0) for row in admission_rows),
-        "admission_pending": int((admissions.get("pending") or {}).get("total") or 0),
-    }
-
-
 def analysis(user_id: int | None = None, all_scope: bool = False) -> dict[str, Any]:
     order_clause = ""
     params: list[Any] = []

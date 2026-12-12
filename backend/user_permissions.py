@@ -306,23 +306,6 @@ DEFAULT_MODULES: list[dict[str, Any]] = [
         "status": "enabled",
     },
     {
-        "module_key": "procurement",
-        "parent_key": "procurement-management",
-        "label": "采购概览",
-        "group_name": "采购管理",
-        "kind": "page",
-        "description": "查看采购需求、订单、供应商准入和采购分析概览。",
-        "menu_path": "/procurement",
-        "icon": "ShoppingCartOutlined",
-        "sort_order": 10,
-        "configurable": 1,
-        "admin_only": 0,
-        "visible_scope": "permission",
-        "permission_key": "procurement",
-        "default_roles": ["admin", "legal", "business"],
-        "status": "enabled",
-    },
-    {
         "module_key": "procurement_requirements",
         "parent_key": "procurement-management",
         "label": "采购需求",
@@ -422,23 +405,6 @@ DEFAULT_MODULES: list[dict[str, Any]] = [
         "visible_scope": "all",
         "permission_key": "",
         "default_roles": [],
-        "status": "enabled",
-    },
-    {
-        "module_key": "supplychain",
-        "parent_key": "supplychain-management",
-        "label": "供应链总览",
-        "group_name": "供应链管理",
-        "kind": "page",
-        "description": "查看供应商、交付、质量和异常总体情况。",
-        "menu_path": "/supplychain",
-        "icon": "ApartmentOutlined",
-        "sort_order": 10,
-        "configurable": 1,
-        "admin_only": 0,
-        "visible_scope": "permission",
-        "permission_key": "supplychain",
-        "default_roles": ["admin"],
         "status": "enabled",
     },
     {
@@ -586,7 +552,6 @@ V2_MODULE_KEYS = frozenset(
         "approvals_launch",
         "approvals_center",
         "approvals_data",
-        "procurement",
     }
 )
 
@@ -597,20 +562,20 @@ ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
         "dashboard", "contracts", "party_a", "parties", "reviews", "templates",
         "approvals_launch", "approvals_center",
         "approvals_data", "approvals_catalog", "approvals_handover",
-        "procurement", "procurement_requirements", "procurement_orders",
+        "procurement_requirements", "procurement_orders",
         "procurement_supplier_access", "procurement_analysis",
         "procurement_approvals",
-        "supplychain", "supplychain_suppliers", "supplychain_delivery",
+        "supplychain_suppliers", "supplychain_delivery",
         "supplychain_quality", "supplychain_exceptions", "supplychain_performance",
     ),
     "legal": (
         "dashboard", "contracts", "party_a", "parties", "reviews", "templates",
         "approvals_launch", "approvals_center",
-        "approvals_data", "procurement",
+        "approvals_data",
     ),
     "business": (
         "dashboard", "contracts", "approvals_launch", "approvals_center",
-        "approvals_data", "procurement", "procurement_requirements",
+        "approvals_data", "procurement_requirements",
         "procurement_orders", "procurement_supplier_access",
         "procurement_analysis",
     ),
@@ -834,17 +799,8 @@ def _ensure_permission_module_table(cursor) -> None:
         )
     cursor.execute(
         f"""
-        UPDATE {table}
-           SET `parent_key` = 'procurement-management',
-               `label` = '采购概览',
-               `group_name` = '采购管理',
-               `description` = '查看采购需求、订单、供应商准入和采购分析概览。',
-               `menu_path` = '/procurement',
-               `sort_order` = 10,
-               `configurable` = 1,
-               `visible_scope` = 'permission',
-               `permission_key` = 'procurement'
-         WHERE `module_key` = 'procurement'
+        DELETE FROM {table}
+         WHERE `module_key` IN ('procurement', 'supplychain')
         """
     )
     for item in DEFAULT_MODULES:
@@ -1917,6 +1873,58 @@ def _migrate_procurement_supplychain_permissions(cursor) -> None:
         return
 
 
+def _migrate_remove_overview_permissions(cursor) -> None:
+    table = _full_table()
+    try:
+        cursor.execute(
+            "SELECT value FROM oa_app_settings "
+            "WHERE setting_key = 'permission_remove_overview_v1'"
+        )
+        seeded = cursor.fetchone()
+        if seeded and str(seeded.get("value")) == "1":
+            return
+
+        cursor.execute(
+            f"""
+            SELECT `union_id`, `permissions_json`
+              FROM {table}
+             WHERE `union_id` IS NOT NULL AND `union_id` <> ''
+            """
+        )
+        for row in cursor.fetchall():
+            raw = row.get("permissions_json")
+            if raw is None or str(raw).strip() == "":
+                continue
+            parsed = tuple(_parse_json_list(raw))
+            filtered = tuple(
+                key
+                for key in parsed
+                if key not in {"procurement", "supplychain"}
+            )
+            if len(filtered) == len(parsed):
+                continue
+            cursor.execute(
+                f"UPDATE {table} SET `permissions_json` = %s "
+                "WHERE `union_id` = %s",
+                (
+                    json.dumps(filtered, ensure_ascii=False),
+                    row["union_id"],
+                ),
+            )
+        cursor.execute(
+            """
+            INSERT INTO oa_app_settings (setting_key, value, updated_at)
+            VALUES ('permission_remove_overview_v1', '1', %s)
+            ON DUPLICATE KEY UPDATE
+                value = '1',
+                updated_at = VALUES(updated_at)
+            """,
+            (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),),
+        )
+    except pymysql.MySQLError:
+        return
+
+
 def _sync_employee_permissions(cursor, *, force: bool = False) -> int:
     global _EMPLOYEE_SYNC_READY
     if _EMPLOYEE_SYNC_READY and not force:
@@ -2418,6 +2426,7 @@ def _ensure_table(cursor) -> None:
     _migrate_module_permissions(cursor)
     _migrate_contract_approval_permissions(cursor)
     _migrate_procurement_supplychain_permissions(cursor)
+    _migrate_remove_overview_permissions(cursor)
     _migrate_user_datetime_columns(cursor)
     _sync_employee_permissions(cursor)
     _compact_user_ids(cursor)

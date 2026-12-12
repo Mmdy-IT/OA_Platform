@@ -167,14 +167,6 @@ procurement_router = APIRouter(prefix="/api/procurement", tags=["procurement"])
 supply_router = APIRouter(prefix="/api/supplychain", tags=["supply-chain"])
 
 
-@procurement_router.get("/overview")
-def procurement_overview(
-    user: dict = Depends(require_operations_access("procurement")),
-):
-    all_scope = _is_manager(user, "procurement_orders")
-    return procurement.overview(user["id"], all_scope=all_scope)
-
-
 @procurement_router.get("/requirements")
 def list_requirements(
     q: str = "",
@@ -460,13 +452,6 @@ def procurement_analysis(
 ):
     all_scope = _is_manager(user, "procurement_orders")
     return procurement.analysis(user["id"], all_scope=all_scope)
-
-
-@supply_router.get("/overview")
-def supply_overview(
-    user: dict = Depends(require_operations_access("supplychain")),
-):
-    return supply_chain.overview()
 
 
 @supply_router.get("/suppliers")
