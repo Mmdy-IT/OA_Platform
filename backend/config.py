@@ -117,6 +117,35 @@ def feishu_bot_notify_enabled() -> bool:
     )
 
 
+def get_scm_settings() -> dict[str, object]:
+    try:
+        timeout_seconds = max(
+            float(
+                get_setting(
+                    "scm",
+                    "timeout_seconds",
+                    "OA_SCM_TIMEOUT_SECONDS",
+                    "15",
+                )
+            ),
+            1.0,
+        )
+    except ValueError:
+        timeout_seconds = 15.0
+    return {
+        "enabled": _as_bool(
+            get_setting("scm", "enabled", "OA_SCM_ENABLED", "false")
+        ),
+        "base_url": get_setting(
+            "scm", "base_url", "OA_SCM_BASE_URL", ""
+        ).rstrip("/"),
+        "integration_key": get_setting(
+            "scm", "integration_key", "OA_SCM_INTEGRATION_KEY", ""
+        ),
+        "timeout_seconds": timeout_seconds,
+    }
+
+
 def get_feishu_settings() -> dict[str, object]:
     redirect_uri = get_setting("feishu", "redirect_uri", "OA_FEISHU_REDIRECT_URI", "")
     public_base_url = get_setting(

@@ -114,6 +114,7 @@ class TemplatePayload(BaseModel):
     content: str = Field(min_length=1, max_length=100_000)
     fields: list[TemplateField] = Field(default_factory=list)
     approval_flow_id: int | None = None
+    sync_scm: bool = False
 
     @model_validator(mode="after")
     def validate_template(self):

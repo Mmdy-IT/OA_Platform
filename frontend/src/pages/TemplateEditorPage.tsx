@@ -160,6 +160,7 @@ export function TemplateEditorPage() {
   const [activeFields, setActiveFields] = useState<string[]>([]);
   const [templateStatus, setTemplateStatus] = useState<"active" | "archived">("active");
   const [isPublished, setIsPublished] = useState(false);
+  const [syncScm, setSyncScm] = useState(false);
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
   const [storedCategories, setStoredCategories] = useState<string[]>([]);
@@ -206,6 +207,7 @@ export function TemplateEditorPage() {
     setInstructions(importDraft.instructions || "");
     setContent(importDraft.content);
     setFields(ensureTemplateSystemFields(importDraft.fields));
+    setSyncScm(false);
     setImportSource(importDraft.source);
   }, [isEdit, importDraft]);
 
@@ -225,6 +227,7 @@ export function TemplateEditorPage() {
         setFields(ensureTemplateSystemFields(template.fields));
         setTemplateStatus(template.status);
         setIsPublished(template.is_published);
+        setSyncScm(Boolean(template.sync_scm));
         setFlowCatalogId(template.approval_catalog_id);
         setApprovalFlowId(template.approval_flow_id ?? null);
         if (
@@ -280,6 +283,8 @@ export function TemplateEditorPage() {
   const duplicateKeys = fieldKeys.filter((key, index) => key && fieldKeys.indexOf(key) !== index);
   const invalidKeys = fields.filter((field) => !FIELD_KEY_RE.test(field.key)).map((field) => field.label || field.key);
   const reservedFields = fields.filter((field) => isSystemPlaceholderKey(field.key));
+  const isGeneralCategory = category.trim() === "通用类";
+  const effectiveSyncScm = isGeneralCategory ? false : syncScm;
 
   useLayoutEffect(() => {
     const container = fieldListRef.current?.querySelector<HTMLElement>(".field-collapse");
@@ -413,6 +418,7 @@ export function TemplateEditorPage() {
         auto_fill: normalizeAutoFill(field),
       })),
       approval_flow_id: approvalFlowId,
+      sync_scm: effectiveSyncScm,
     };
   };
 
@@ -437,6 +443,7 @@ export function TemplateEditorPage() {
       }
       setTemplateStatus(result.status);
       setIsPublished(result.is_published);
+      setSyncScm(Boolean(result.sync_scm));
       setFlowCatalogId(result.approval_catalog_id);
       setApprovalFlowId(result.approval_flow_id ?? null);
       setVersion(result.version);
@@ -628,6 +635,26 @@ export function TemplateEditorPage() {
                 {isPublished
                   ? "已显示在「发起审批 / 合同与用章」"
                   : "发布后才会显示在「发起审批 / 合同与用章」"}
+              </span>
+            </div>
+          </div>
+          <div className="composer-field">
+            <label htmlFor="template-sync-scm">同步SCM</label>
+            <div className="auto-version-field template-sync-scm-field">
+              <Switch
+                id="template-sync-scm"
+                checked={effectiveSyncScm}
+                disabled={isGeneralCategory}
+                onChange={setSyncScm}
+                checkedChildren="是"
+                unCheckedChildren="否"
+              />
+              <span>
+                {isGeneralCategory
+                  ? "通用类不单独同步"
+                  : effectiveSyncScm
+                    ? "审批通过后同步"
+                    : "默认不同步"}
               </span>
             </div>
           </div>

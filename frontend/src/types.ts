@@ -211,6 +211,7 @@ export interface Template {
   version: string;
   status: "active" | "archived";
   is_published: boolean;
+  sync_scm: boolean;
   created_by: number;
   created_at: string;
   updated_at: string;
@@ -494,6 +495,7 @@ export interface TemplatePayload {
   content: string;
   fields: TemplateField[];
   approval_flow_id: number | null;
+  sync_scm: boolean;
 }
 
 export type ApprovalConditionOperator =

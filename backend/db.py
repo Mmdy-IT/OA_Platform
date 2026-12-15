@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS templates (
     version TEXT NOT NULL DEFAULT 'V1.0',
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
     is_published INTEGER NOT NULL DEFAULT 0,
+    sync_scm INTEGER NOT NULL DEFAULT 0,
     created_by INTEGER REFERENCES users(id),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -664,6 +665,11 @@ def _init_sqlite() -> None:
                 "ALTER TABLE templates "
                 "ADD COLUMN is_published INTEGER NOT NULL DEFAULT 1"
             )
+        if "sync_scm" not in template_columns:
+            conn.execute(
+                "ALTER TABLE templates "
+                "ADD COLUMN sync_scm INTEGER NOT NULL DEFAULT 0"
+            )
         flow_columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(approval_flows)").fetchall()
         }
@@ -841,6 +847,20 @@ def _init_mysql() -> None:
             conn.execute(
                 "ALTER TABLE oa_templates "
                 "ADD COLUMN is_published TINYINT NOT NULL DEFAULT 1"
+            )
+        template_sync_scm_column = conn.execute(
+            """
+            SELECT COUNT(*) AS total
+              FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE()
+               AND TABLE_NAME = 'oa_templates'
+               AND COLUMN_NAME = 'sync_scm'
+            """
+        ).fetchone()
+        if not int(template_sync_scm_column["total"] or 0):
+            conn.execute(
+                "ALTER TABLE oa_templates "
+                "ADD COLUMN sync_scm TINYINT NOT NULL DEFAULT 0"
             )
 
 

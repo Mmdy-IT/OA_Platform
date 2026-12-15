@@ -18,6 +18,7 @@ from backend.app import app
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("OA_PASSWORD_LOGIN_ENABLED", "true")
     monkeypatch.setenv("OA_DB_BACKEND", "sqlite")
+    monkeypatch.setenv("OA_SCM_ENABLED", "false")
     monkeypatch.setattr(db, "BACKEND", "sqlite")
     monkeypatch.setattr(db, "DATA_DIR", tmp_path)
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "oa.db")

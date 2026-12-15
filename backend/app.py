@@ -34,6 +34,7 @@ from . import (
     generic_approvals,
     procurement,
     party_db,
+    scm_sync,
     supply_chain,
     user_permissions,
     warehouse_db,
@@ -422,6 +423,7 @@ def _template_dict(row) -> dict:
     data = dict(row)
     data["fields"] = _filter_system_fields(_load_json(data.pop("fields_json", "[]"), []))
     data["is_published"] = bool(data.get("is_published"))
+    data["sync_scm"] = bool(data.get("sync_scm"))
     if data.get("approval_catalog_id") is not None:
         data["approval_catalog_id"] = int(data["approval_catalog_id"])
     return data
@@ -1147,6 +1149,100 @@ def _queue_feishu_notify(
     if not feishu_notify.bot_notify_enabled():
         return
     background_tasks.add_task(notifier, *args, **kwargs)
+
+
+def _scm_sync_target_id(conn, contract_id: int) -> int | None:
+    row = conn.execute(
+        "SELECT id, status, template_category, bundle_id FROM contracts WHERE id = ?",
+        (contract_id,),
+    ).fetchone()
+    if not row or row["status"] != "approved":
+        return None
+    if not row["bundle_id"]:
+        if row["template_category"] == "通用类":
+            return None
+        return int(row["id"])
+    members = conn.execute(
+        """
+        SELECT id, status, template_category
+          FROM contracts
+         WHERE bundle_id = ?
+         ORDER BY id ASC
+        """,
+        (row["bundle_id"],),
+    ).fetchall()
+    if not members or any(member["status"] != "approved" for member in members):
+        return None
+    primary = next(
+        (
+            member
+            for member in members
+            if member["template_category"] != "通用类"
+        ),
+        None,
+    )
+    return int(primary["id"]) if primary else None
+
+
+def _publish_contract_to_scm(
+    contract_id: int,
+    *,
+    raise_errors: bool = False,
+) -> dict | None:
+    if not scm_sync.is_enabled():
+        return None
+    with db_cursor() as conn:
+        target_id = _scm_sync_target_id(conn, contract_id)
+        if target_id is None:
+            return None
+        row = conn.execute(
+            "SELECT * FROM contracts WHERE id = ?", (target_id,)
+        ).fetchone()
+        if not row:
+            return None
+        contract = _contract_detail(conn, row)
+        template_row = (
+            conn.execute(
+                "SELECT sync_scm FROM templates WHERE id = ?",
+                (row["template_id"],),
+            ).fetchone()
+            if row["template_id"] is not None
+            else None
+        )
+        contract["template_sync_scm"] = bool(
+            template_row and template_row["sync_scm"]
+        )
+    if not scm_sync.contract_eligible(contract):
+        return None
+    try:
+        return scm_sync.publish_contract(contract)
+    except scm_sync.ScmSyncError as exc:
+        logger.warning(
+            "Failed to sync OA contract %s to SCM: %s", target_id, exc
+        )
+        if raise_errors:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=str(exc),
+            ) from exc
+        return None
+    except Exception as exc:
+        logger.exception("Unexpected SCM sync failure for OA contract %s", target_id)
+        if raise_errors:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="供应链平台同步失败，请稍后重试",
+            ) from exc
+        return None
+
+
+def _queue_scm_contract_sync(
+    background_tasks: BackgroundTasks,
+    contract_id: int,
+) -> None:
+    if not scm_sync.is_enabled():
+        return
+    background_tasks.add_task(_publish_contract_to_scm, contract_id)
 
 
 @app.get("/api/health")
@@ -3352,9 +3448,9 @@ def create_template(
             """
             INSERT INTO templates(
                 name, contract_code, category, description, instructions, content, fields_json,
-                approval_flow_id, version, status, is_published,
+                approval_flow_id, sync_scm, version, status, is_published,
                 created_by, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 0, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 0, ?, ?, ?)
             """,
             (
                 data["name"],
@@ -3365,6 +3461,7 @@ def create_template(
                 content,
                 json.dumps(data["fields"], ensure_ascii=False),
                 data.get("approval_flow_id"),
+                1 if data.get("sync_scm") else 0,
                 "V1.0",
                 user["id"],
                 now,
@@ -3398,7 +3495,8 @@ def update_template(
             """
             UPDATE templates
                SET name = ?, contract_code = ?, category = ?, description = ?, instructions = ?,
-                   content = ?, fields_json = ?, approval_flow_id = ?, version = ?, updated_at = ?
+                   content = ?, fields_json = ?, approval_flow_id = ?, sync_scm = ?,
+                   version = ?, updated_at = ?
              WHERE id = ?
             """,
             (
@@ -3410,6 +3508,7 @@ def update_template(
                 content,
                 fields_json,
                 data.get("approval_flow_id"),
+                1 if data.get("sync_scm") else 0,
                 version,
                 utcnow(),
                 template_id,
@@ -4486,6 +4585,10 @@ def _perform_contract_review(
             review_comment=payload.comment,
             approved_at=now if new_status == "approved" else None,
         )
+        if new_status == "approved":
+            sync_target_id = _scm_sync_target_id(conn, contract_id)
+            if sync_target_id is not None:
+                _queue_scm_contract_sync(background_tasks, sync_target_id)
         _queue_feishu_notify(
             background_tasks,
             feishu_notify.notify_contract_review_result,
@@ -4562,6 +4665,53 @@ def contract_pdf(
         "Cache-Control": "private, no-store",
     }
     return Response(content=pdf_bytes, media_type="application/pdf", headers=headers)
+
+
+@app.post("/api/contracts/{contract_id}/sync-scm")
+def sync_contract_to_scm(
+    contract_id: int,
+    user: dict = Depends(require_permission("contracts", "reviews")),
+):
+    with db_cursor() as conn:
+        row = conn.execute(
+            "SELECT * FROM contracts WHERE id = ?", (contract_id,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="合同不存在")
+        permissions = set(user.get("permissions") or [])
+        if (
+            row["creator_id"] != user["id"]
+            and "reviews" not in permissions
+            and not has_any_role(user, "admin", "legal")
+        ):
+            raise HTTPException(status_code=403, detail="无权同步该合同")
+        target_id = _scm_sync_target_id(conn, contract_id)
+        contract = _contract_detail(conn, row)
+    if contract["status"] != "approved":
+        raise HTTPException(
+            status_code=409,
+            detail="仅审核通过的合同可以同步至供应链平台",
+        )
+    if contract.get("bundle_id") and target_id is None:
+        raise HTTPException(
+            status_code=409,
+            detail="合同包内全部合同审核通过后方可同步至供应链平台",
+        )
+    if not scm_sync.is_enabled():
+        raise HTTPException(
+            status_code=503,
+            detail="供应链同步未启用，请检查 config.ini 的 [scm] 配置",
+        )
+    result = _publish_contract_to_scm(
+        target_id or contract_id,
+        raise_errors=True,
+    )
+    if result is None:
+        raise HTTPException(
+            status_code=409,
+            detail="当前合同模板未开启「同步SCM」，无法同步至供应链平台",
+        )
+    return {"ok": True, "scm_contract": result}
 
 
 @app.get("/api/permission-modules")
