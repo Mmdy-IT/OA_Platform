@@ -53,22 +53,18 @@ export function ApprovalCenterPage() {
   useEffect(() => {
     let active = true;
     const requests = [
-      api.contracts({ status: "pending" }),
+      api.contracts({ scope: "todo" }),
       api.contracts(),
       api.contracts({ scope: "cc" }),
-      canReview ? api.contracts({ scope: "all", status: "pending" }) : Promise.resolve({ items: [], total: 0 }),
       canReview ? api.contracts({ scope: "all", status: "approved" }) : Promise.resolve({ items: [], total: 0 }),
       canReview ? api.contracts({ scope: "all", status: "rejected" }) : Promise.resolve({ items: [], total: 0 }),
       canReview ? api.contracts({ scope: "all" }) : Promise.resolve({ items: [], total: 0 }),
       api.genericApprovalCenter(),
     ] as const;
     Promise.all(requests)
-      .then(([pendingMine, myAll, ccItems, pendingAll, approvedAll, rejectedAll, all, generic]) => {
+      .then(([todoItems, myAll, ccItems, approvedAll, rejectedAll, all, generic]) => {
         if (!active) return;
-        setTodo([
-          ...(canReview ? pendingAll.items : pendingMine.items),
-          ...generic.todo,
-        ]);
+        setTodo([...todoItems.items, ...generic.todo]);
         setMine([...myAll.items, ...generic.mine]);
         setCc([...ccItems.items, ...generic.cc]);
         setDone(

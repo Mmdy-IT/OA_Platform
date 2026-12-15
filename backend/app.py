@@ -1063,14 +1063,38 @@ def _fetch_template(conn, template_id: int, user: dict | None = None) -> dict:
     return _template_dict(row)
 
 
+def _is_contract_participant(conn, contract_id: int, user_id: int) -> bool:
+    row = conn.execute(
+        """
+        SELECT 1 FROM contract_approval_tasks
+         WHERE contract_id = ? AND approver_id = ?
+        UNION ALL
+        SELECT 1 FROM contract_approval_cc
+         WHERE contract_id = ? AND user_id = ?
+        LIMIT 1
+        """,
+        (contract_id, user_id, contract_id, user_id),
+    ).fetchone()
+    return bool(row)
+
+
+def _can_view_contract(
+    conn, contract_id: int, creator_id: int, user: dict
+) -> bool:
+    if creator_id == int(user["id"]):
+        return True
+    if "reviews" in set(user.get("permissions") or []) or has_any_role(
+        user, "admin", "legal"
+    ):
+        return True
+    return _is_contract_participant(conn, contract_id, int(user["id"]))
+
+
 def _fetch_contract(conn, contract_id: int, user: dict) -> dict:
     row = conn.execute("SELECT * FROM contracts WHERE id = ?", (contract_id,)).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="合同不存在")
-    if (
-        "reviews" not in set(user.get("permissions") or [])
-        and row["creator_id"] != user["id"]
-    ):
+    if not _can_view_contract(conn, int(row["id"]), int(row["creator_id"]), user):
         raise HTTPException(status_code=403, detail="无权查看该合同")
     return _contract_detail(conn, row)
 
@@ -1460,9 +1484,40 @@ def dashboard(user: dict = Depends(require_permission("dashboard"))):
     }
 
 
-def _contract_todo_entries(conn, user_id: int) -> list[dict]:
-    rows = conn.execute(
+def _contract_todo_entries(
+    conn, user_id: int, *, include_legacy_pool: bool = False
+) -> list[dict]:
+    assigned_condition = """
+        EXISTS (
+          SELECT 1
+            FROM contract_approvals ca
+            JOIN contract_approval_tasks t ON t.approval_id = ca.id
+           WHERE ca.contract_id = c.id
+             AND ca.status = 'pending'
+             AND t.approver_id = ?
+             AND t.status = 'pending'
+             AND t.is_active = 1
+        )
+    """
+    if include_legacy_pool:
+        todo_condition = f"""
+            (
+              {assigned_condition}
+              OR (
+                c.creator_id <> ?
+                AND NOT EXISTS (
+                  SELECT 1 FROM contract_approvals ca
+                   WHERE ca.contract_id = c.id AND ca.status = 'pending'
+                )
+              )
+            )
         """
+        filter_params = (user_id, user_id)
+    else:
+        todo_condition = assigned_condition
+        filter_params = (user_id,)
+    rows = conn.execute(
+        f"""
         SELECT c.id, c.title, c.contract_no, c.creator_name,
                COALESCE(
                    (
@@ -1480,27 +1535,11 @@ def _contract_todo_entries(conn, user_id: int) -> list[dict]:
                ) AS todo_at
           FROM contracts c
          WHERE c.status = 'pending'
-           AND c.creator_id <> ?
-           AND (
-                 NOT EXISTS (
-                   SELECT 1 FROM contract_approvals ca
-                    WHERE ca.contract_id = c.id AND ca.status = 'pending'
-                 )
-                 OR EXISTS (
-                   SELECT 1
-                     FROM contract_approvals ca
-                     JOIN contract_approval_tasks t ON t.approval_id = ca.id
-                    WHERE ca.contract_id = c.id
-                      AND ca.status = 'pending'
-                      AND t.approver_id = ?
-                      AND t.status = 'pending'
-                      AND t.is_active = 1
-                 )
-               )
+           AND {todo_condition}
          ORDER BY todo_at DESC
          LIMIT 50
         """,
-        (user_id, user_id, user_id),
+        (user_id, *filter_params),
     ).fetchall()
     return [
         {
@@ -1681,6 +1720,10 @@ def _notification_messages(conn, user: dict) -> list[dict]:
 
     todo: list[dict] = []
     if can_review:
+        todo.extend(
+            _contract_todo_entries(conn, user_id, include_legacy_pool=True)
+        )
+    else:
         todo.extend(_contract_todo_entries(conn, user_id))
     todo.extend(_approval_todo_entries(conn, user_id))
     todo.sort(key=lambda entry: entry["at"], reverse=True)
@@ -3604,7 +3647,41 @@ def list_contracts(
 ):
     clauses = []
     params: list = []
-    if scope == "cc":
+    if scope == "todo":
+        assigned_condition = """
+            EXISTS (
+              SELECT 1
+                FROM contract_approvals ca
+                JOIN contract_approval_tasks t ON t.approval_id = ca.id
+               WHERE ca.contract_id = contracts.id
+                 AND ca.status = 'pending'
+                 AND t.approver_id = ?
+                 AND t.status = 'pending'
+                 AND t.is_active = 1
+            )
+        """
+        clauses.append("contracts.status = 'pending'")
+        if "reviews" in set(user.get("permissions") or []):
+            clauses.append(
+                f"""
+                (
+                  {assigned_condition}
+                  OR (
+                    contracts.creator_id <> ?
+                    AND NOT EXISTS (
+                      SELECT 1 FROM contract_approvals ca
+                       WHERE ca.contract_id = contracts.id
+                         AND ca.status = 'pending'
+                    )
+                  )
+                )
+                """
+            )
+            params.extend([user["id"], user["id"]])
+        else:
+            clauses.append(assigned_condition)
+            params.append(user["id"])
+    elif scope == "cc":
         clauses.append(
             """
             EXISTS (
@@ -3857,7 +3934,7 @@ def delete_bundle_rule(
 @app.get("/api/contracts/{contract_id}")
 def get_contract(
     contract_id: int,
-    user: dict = Depends(require_permission("contracts", "reviews")),
+    user: dict = Depends(get_current_user),
 ):
     with db_cursor() as conn:
         return _fetch_contract(conn, contract_id, user)
@@ -3874,10 +3951,8 @@ def list_contract_attachments(
         ).fetchone()
         if not contract:
             raise HTTPException(status_code=404, detail="合同不存在")
-        if (
-            contract["creator_id"] != user["id"]
-            and not has_any_role(user, "admin", "legal")
-            and "reviews" not in set(user.get("permissions") or [])
+        if not _can_view_contract(
+            conn, contract_id, int(contract["creator_id"]), user
         ):
             raise HTTPException(status_code=403, detail="无权查看该合同附件")
         return {"items": _contract_attachments(conn, contract_id)}
@@ -3988,10 +4063,11 @@ def download_attachment(
         ).fetchone()
         if not attachment:
             raise HTTPException(status_code=404, detail="附件不存在")
-        if (
-            attachment["creator_id"] != user["id"]
-            and not has_any_role(user, "admin", "legal")
-            and "reviews" not in set(user.get("permissions") or [])
+        if not _can_view_contract(
+            conn,
+            int(attachment["contract_id"]),
+            int(attachment["creator_id"]),
+            user,
         ):
             raise HTTPException(status_code=403, detail="无权下载该附件")
         path = (
@@ -4446,7 +4522,7 @@ def review_contract(
     contract_id: int,
     payload: ReviewRequest,
     background_tasks: BackgroundTasks,
-    user: dict = Depends(require_permission("reviews")),
+    user: dict = Depends(get_current_user),
 ):
     return _perform_contract_review(
         contract_id, payload, background_tasks, user
@@ -4457,7 +4533,7 @@ def review_contract(
 def batch_review_contracts(
     payload: BatchReviewRequest,
     background_tasks: BackgroundTasks,
-    user: dict = Depends(require_permission("reviews")),
+    user: dict = Depends(get_current_user),
 ):
     results: list[dict] = []
     for contract_id in dict.fromkeys(payload.contract_ids):
@@ -4489,6 +4565,39 @@ def batch_review_contracts(
     }
 
 
+def _contract_review_mode(conn, contract_id: int, user: dict) -> str:
+    active_approval = conn.execute(
+        """
+        SELECT 1 FROM contract_approvals
+         WHERE contract_id = ? AND status = 'pending'
+         LIMIT 1
+        """,
+        (contract_id,),
+    ).fetchone()
+    if active_approval:
+        task = conn.execute(
+            """
+            SELECT 1
+              FROM contract_approvals ca
+              JOIN contract_approval_tasks t ON t.approval_id = ca.id
+             WHERE ca.contract_id = ?
+               AND ca.status = 'pending'
+               AND t.node_key = ca.current_node_key
+               AND t.approver_id = ?
+               AND t.status = 'pending'
+               AND t.is_active = 1
+             LIMIT 1
+            """,
+            (contract_id, user["id"]),
+        ).fetchone()
+        if not task:
+            raise HTTPException(status_code=403, detail="当前没有你的审批任务")
+        return "flow"
+    if "reviews" not in set(user.get("permissions") or []):
+        raise HTTPException(status_code=403, detail="没有权限访问该子模块")
+    return "legacy"
+
+
 def _perform_contract_review(
     contract_id: int,
     payload: ReviewRequest,
@@ -4498,28 +4607,14 @@ def _perform_contract_review(
     with db_cursor(commit=True) as conn:
         row = conn.execute("SELECT * FROM contracts WHERE id = ?", (contract_id,)).fetchone()
         if not row:
+            if "reviews" not in set(user.get("permissions") or []):
+                raise HTTPException(status_code=403, detail="没有权限访问该子模块")
             raise HTTPException(status_code=404, detail="合同不存在")
+        review_mode = _contract_review_mode(conn, contract_id, user)
         if row["status"] != "pending":
             raise HTTPException(status_code=409, detail="仅待审核合同可以执行审核")
-        if row["creator_id"] == user["id"]:
-            own_task = conn.execute(
-                """
-                SELECT 1
-                  FROM contract_approvals ca
-                  JOIN contract_approval_tasks t
-                    ON t.approval_id = ca.id
-                   AND t.node_key = ca.current_node_key
-                 WHERE ca.contract_id = ?
-                   AND ca.status = 'pending'
-                   AND t.approver_id = ?
-                   AND t.status = 'pending'
-                   AND t.is_active = 1
-                 LIMIT 1
-                """,
-                (contract_id, user["id"]),
-            ).fetchone()
-            if not own_task:
-                raise HTTPException(status_code=409, detail="不能审核本人发起的合同")
+        if review_mode == "legacy" and row["creator_id"] == user["id"]:
+            raise HTTPException(status_code=409, detail="不能审核本人发起的合同")
         now = utcnow()
         try:
             flow_result = approval_flows.act_on_approval(
@@ -4533,6 +4628,10 @@ def _perform_contract_review(
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except approval_flows.ApprovalFlowError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if review_mode == "flow" and flow_result is None:
+            raise HTTPException(
+                status_code=409, detail="审批流程状态已变化，请刷新后重试"
+            )
         if flow_result is not None:
             if flow_result.get("status") == "pending":
                 conn.execute(
@@ -4644,7 +4743,7 @@ def delete_contract(
 @app.get("/api/contracts/{contract_id}/pdf")
 def contract_pdf(
     contract_id: int,
-    user: dict = Depends(require_permission("contracts", "reviews")),
+    user: dict = Depends(get_current_user),
 ):
     with db_cursor() as conn:
         contract = _fetch_contract(conn, contract_id, user)

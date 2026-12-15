@@ -53,11 +53,20 @@ export function MobileContractDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
+  const isReviewer = hasPermission(user, "reviews");
+  const myPendingApprovalTask = contract?.approval?.tasks.find(
+    (task) =>
+      task.approver_id === user?.id &&
+      task.status === "pending" &&
+      task.is_active &&
+      task.node_key === contract.approval?.current_node_key,
+  );
   const canReviewThis =
     !!contract &&
-    hasPermission(user, "reviews") &&
     contract.status === "pending" &&
-    contract.creator_id !== user?.id;
+    (contract.approval
+      ? !!myPendingApprovalTask
+      : isReviewer && contract.creator_id !== user?.id);
   const canSubmit =
     !!contract &&
     hasPermission(user, "contracts") &&

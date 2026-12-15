@@ -260,11 +260,7 @@ export default function App() {
                 />
                 <Route
                   path="/contracts/:id"
-                  element={
-                    <RequirePermission permissions={["contracts", "reviews"]}>
-                      <ContractDetailPage />
-                    </RequirePermission>
-                  }
+                  element={<ContractDetailPage />}
                 />
                 <Route
                   path="/contracts/:id/edit"
@@ -476,11 +472,7 @@ export default function App() {
                   />
                   <Route
                     path="/contracts/:id"
-                    element={
-                      <RequirePermission permissions={["contracts", "reviews"]}>
-                        <MobileContractDetailPage />
-                      </RequirePermission>
-                    }
+                    element={<MobileContractDetailPage />}
                   />
                   <Route
                     path="/reviews"

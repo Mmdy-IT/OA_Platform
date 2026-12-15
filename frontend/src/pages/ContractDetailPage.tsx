@@ -94,19 +94,21 @@ export function ContractDetailPage() {
     (task) =>
       task.approver_id === user?.id &&
       task.status === "pending" &&
+      task.is_active &&
       task.node_key === contract.approval?.current_node_key,
   );
   const canReview =
     !!contract &&
-    isReviewer &&
     contract.status === "pending" &&
-    contract.creator_id !== user?.id &&
-    (!contract.approval || !!myPendingApprovalTask);
+    (contract.approval
+      ? !!myPendingApprovalTask
+      : isReviewer && contract.creator_id !== user?.id);
   const isOwnPendingReview =
     !!contract &&
     isReviewer &&
     contract.status === "pending" &&
-    contract.creator_id === user?.id;
+    contract.creator_id === user?.id &&
+    !myPendingApprovalTask;
 
   const events = useMemo(() => [...(contract?.events || [])].reverse(), [contract?.events]);
 
@@ -450,10 +452,10 @@ export function ContractDetailPage() {
                 <div className="review-action-icon"><AuditOutlined /></div>
                 <div>
                   <span className="panel-eyebrow">REVIEW TASK</span>
-                  <h3>等待法务审核</h3>
+                  <h3>等待审批处理</h3>
                 </div>
               </div>
-              <p>请核对合同主体、金额、交付/服务范围及违约条款。审核通过后系统将开放正式 PDF 下载。</p>
+              <p>请核对合同主体、金额、交付/服务范围及违约条款。审批通过后将进入下一审批节点，或开放正式 PDF 下载。</p>
               <div className="review-action-buttons">
                 <Button danger block onClick={() => openReview("reject")}>驳回修改</Button>
                 <Button type="primary" block icon={<CheckCircleOutlined />} onClick={() => openReview("approve")}>审核通过</Button>

@@ -385,6 +385,101 @@ def test_flow_creates_tasks_and_advances_by_node(client, login_as):
     assert final.json()["status"] == "approved"
 
 
+def test_flow_approver_without_review_permission_can_view_and_approve(
+    client, login_as
+):
+    with db.db_cursor(commit=True) as conn:
+        business = conn.execute(
+            "SELECT id, password_hash FROM users WHERE username = 'business'"
+        ).fetchone()
+        business_id = int(business["id"])
+        conn.execute(
+            """
+            INSERT INTO users(
+                username, password_hash, display_name, role, roles_json, created_at
+            ) VALUES (?, ?, ?, '业务人员', ?, '2026-12-15 00:00:00')
+            """,
+            (
+                "outsider_approver_test",
+                business["password_hash"],
+                "旁观员工",
+                '["业务人员"]',
+            ),
+        )
+
+    login_as(client, "legal", "Legal@123")
+    template = create_plain_template(client, "任务审批人合同模板")
+    response = client.post(
+        "/api/approval-flows",
+        json={
+            "name": "任务审批人流程",
+            "code": "TASK_APPROVER_FLOW",
+            "description": "",
+            "applicable_template_ids": [template["id"]],
+            "definition": {
+                "nodes": [
+                    {
+                        "key": "business_review",
+                        "name": "业务审批人",
+                        "type": "approval",
+                        "approver_type": "user",
+                        "user_ids": [business_id],
+                        "mode": "any",
+                    }
+                ]
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    flow = response.json()
+    assert client.post(f"/api/approval-flows/{flow['id']}/publish").status_code == 200
+
+    contract = create_contract(client, template["id"], "任务审批人可查看合同")
+    uploaded = client.post(
+        f"/api/contracts/{contract['id']}/attachments",
+        files=[("files", ("审批附件.pdf", b"approval-attachment", "application/pdf"))],
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    attachment_id = uploaded.json()["items"][0]["id"]
+    assert client.post(f"/api/contracts/{contract['id']}/submit").status_code == 200
+
+    login_as(client, "business", "Business@123")
+    me = client.get("/api/auth/me").json()["user"]
+    assert "reviews" not in me["permissions"]
+
+    detail = client.get(f"/api/contracts/{contract['id']}")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["approval"]["current_node_key"] == "business_review"
+
+    todo = client.get("/api/contracts", params={"scope": "todo"}).json()["items"]
+    assert any(item["id"] == contract["id"] for item in todo)
+
+    attachments = client.get(f"/api/contracts/{contract['id']}/attachments")
+    assert attachments.status_code == 200, attachments.text
+    downloaded = client.get(f"/api/attachments/{attachment_id}/download")
+    assert downloaded.status_code == 200, downloaded.text
+    assert downloaded.content == b"approval-attachment"
+
+    notifications = client.get("/api/notifications").json()["items"]
+    assert any(
+        item["link"] == f"/contracts/{contract['id']}"
+        for item in notifications
+        if item["kind"] == "todo"
+    )
+
+    login_as(client, "outsider_approver_test", "Business@123")
+    denied = client.get(f"/api/contracts/{contract['id']}")
+    assert denied.status_code == 403
+
+    login_as(client, "business", "Business@123")
+    approved = client.post(
+        f"/api/contracts/{contract['id']}/review",
+        json={"decision": "approve", "comment": "任务审批通过"},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved"
+
+
 def test_resolve_supervisor_and_department_head_approvers(client):
     with db.db_cursor(commit=True) as conn:
         creator = conn.execute(

@@ -38,12 +38,9 @@ export function MobileApprovalCenterPage() {
   useEffect(() => {
     let active = true;
     Promise.all([
-      api.contracts({ status: "pending" }),
+      api.contracts({ scope: "todo" }),
       api.contracts(),
       api.contracts({ scope: "cc" }),
-      canReview
-        ? api.contracts({ scope: "all", status: "pending" })
-        : Promise.resolve({ items: [], total: 0 }),
       canReview
         ? api.contracts({ scope: "all", status: "approved" })
         : Promise.resolve({ items: [], total: 0 }),
@@ -56,20 +53,16 @@ export function MobileApprovalCenterPage() {
       api.genericApprovalCenter(),
     ])
       .then(([
-        pendingMine,
+        todoItems,
         myAll,
         ccItems,
-        pendingAll,
         approvedAll,
         rejectedAll,
         all,
         generic,
       ]) => {
         if (!active) return;
-        setTodo([
-          ...(canReview ? pendingAll.items : pendingMine.items),
-          ...generic.todo,
-        ]);
+        setTodo([...todoItems.items, ...generic.todo]);
         setMine([...myAll.items, ...generic.mine]);
         setCc([...ccItems.items, ...generic.cc]);
         setDone(

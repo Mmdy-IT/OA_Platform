@@ -592,7 +592,12 @@ export const api = {
       method: "DELETE",
     }),
 
-  contracts: (params?: { q?: string; status?: string; template_id?: number; scope?: "mine" | "all" | "cc" }) => {
+  contracts: (params?: {
+    q?: string;
+    status?: string;
+    template_id?: number;
+    scope?: "mine" | "all" | "cc" | "todo";
+  }) => {
     const search = new URLSearchParams();
     if (params?.q) search.set("q", params.q);
     if (params?.status) search.set("status", params.status);
