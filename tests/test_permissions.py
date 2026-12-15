@@ -205,10 +205,6 @@ def test_login_returns_module_permissions(client, login_as):
         "approvals_launch",
         "approvals_center",
         "approvals_data",
-        "procurement_requirements",
-        "procurement_orders",
-        "procurement_supplier_access",
-        "procurement_analysis",
     ]
 
     login_as(client, "legal", "Legal@123")
@@ -245,10 +241,6 @@ def test_new_user_without_permission_record_gets_ordinary_permissions(monkeypatc
         "approvals_launch",
         "approvals_center",
         "approvals_data",
-        "procurement_requirements",
-        "procurement_orders",
-        "procurement_supplier_access",
-        "procurement_analysis",
     )
     assert user_permissions.new_user_permissions() == (
         "dashboard",
@@ -256,10 +248,6 @@ def test_new_user_without_permission_record_gets_ordinary_permissions(monkeypatc
         "approvals_launch",
         "approvals_center",
         "approvals_data",
-        "procurement_requirements",
-        "procurement_orders",
-        "procurement_supplier_access",
-        "procurement_analysis",
     )
 
 

@@ -319,7 +319,7 @@ DEFAULT_MODULES: list[dict[str, Any]] = [
         "admin_only": 0,
         "visible_scope": "permission",
         "permission_key": "procurement_requirements",
-        "default_roles": ["admin", "business"],
+        "default_roles": ["admin"],
         "status": "enabled",
     },
     {
@@ -336,7 +336,7 @@ DEFAULT_MODULES: list[dict[str, Any]] = [
         "admin_only": 0,
         "visible_scope": "permission",
         "permission_key": "procurement_orders",
-        "default_roles": ["admin", "business"],
+        "default_roles": ["admin"],
         "status": "enabled",
     },
     {
@@ -353,7 +353,7 @@ DEFAULT_MODULES: list[dict[str, Any]] = [
         "admin_only": 0,
         "visible_scope": "permission",
         "permission_key": "procurement_supplier_access",
-        "default_roles": ["admin", "business"],
+        "default_roles": ["admin"],
         "status": "enabled",
     },
     {
@@ -370,7 +370,7 @@ DEFAULT_MODULES: list[dict[str, Any]] = [
         "admin_only": 0,
         "visible_scope": "permission",
         "permission_key": "procurement_analysis",
-        "default_roles": ["admin", "business"],
+        "default_roles": ["admin"],
         "status": "enabled",
     },
     {
@@ -575,9 +575,7 @@ ROLE_DEFAULT_PERMISSIONS: dict[str, tuple[str, ...]] = {
     ),
     "business": (
         "dashboard", "contracts", "approvals_launch", "approvals_center",
-        "approvals_data", "procurement_requirements",
-        "procurement_orders", "procurement_supplier_access",
-        "procurement_analysis",
+        "approvals_data",
     ),
 }
 
@@ -764,6 +762,24 @@ def _ensure_permission_module_table(cursor) -> None:
                `admin_only` = 0,
                `visible_scope` = 'permission'
          WHERE `module_key` IN ('approvals_catalog', 'approvals_handover')
+        """
+    )
+    cursor.execute(
+        f"""
+        UPDATE {table}
+           SET `default_roles_json` = '["admin"]'
+         WHERE `module_key` IN (
+            'procurement_requirements',
+            'procurement_orders',
+            'procurement_supplier_access',
+            'procurement_analysis',
+            'procurement_approvals',
+            'supplychain_suppliers',
+            'supplychain_delivery',
+            'supplychain_quality',
+            'supplychain_exceptions',
+            'supplychain_performance'
+         )
         """
     )
     cursor.execute(
@@ -1835,16 +1851,6 @@ def _migrate_procurement_supplychain_permissions(cursor) -> None:
                     if key not in existing:
                         existing.add(key)
                         changed = True
-            elif "procurement" in existing and ROLE_BUSINESS in roles:
-                for key in (
-                    "procurement_requirements",
-                    "procurement_orders",
-                    "procurement_supplier_access",
-                    "procurement_analysis",
-                ):
-                    if key not in existing:
-                        existing.add(key)
-                        changed = True
 
             if not changed:
                 continue
@@ -1921,6 +1927,93 @@ def _migrate_remove_overview_permissions(cursor) -> None:
             """,
             (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),),
         )
+    except pymysql.MySQLError:
+        return
+
+
+def _migrate_restrict_operations_permissions(cursor) -> None:
+    table = _full_table()
+    try:
+        cursor.execute(
+            "SELECT value FROM oa_app_settings "
+            "WHERE setting_key = 'permission_restrict_operations_v1'"
+        )
+        seeded = cursor.fetchone()
+        if seeded and str(seeded.get("value")) == "1":
+            return
+
+        operations_keys = {
+            "procurement",
+            "procurement_requirements",
+            "procurement_orders",
+            "procurement_supplier_access",
+            "procurement_analysis",
+            "procurement_approvals",
+            "supplychain",
+            "supplychain_suppliers",
+            "supplychain_delivery",
+            "supplychain_quality",
+            "supplychain_exceptions",
+            "supplychain_performance",
+        }
+        order = module_order_map()
+        cursor.execute(
+            f"""
+            SELECT `union_id`, `role`, `roles_json`, `permissions_json`
+              FROM {table}
+             WHERE `union_id` IS NOT NULL AND `union_id` <> ''
+            """
+        )
+        for row in cursor.fetchall():
+            if has_any_role(row, ROLE_ADMIN):
+                continue
+            raw_keys = _parse_json_list(row.get("permissions_json"))
+            if not raw_keys:
+                continue
+            filtered = [
+                key for key in dict.fromkeys(raw_keys) if key not in operations_keys
+            ]
+            if len(filtered) == len(raw_keys):
+                continue
+            filtered.sort(key=lambda key: order.get(key, 9999))
+            cursor.execute(
+                f"UPDATE {table} SET `permissions_json` = %s "
+                "WHERE `union_id` = %s",
+                (
+                    json.dumps(filtered, ensure_ascii=False),
+                    row["union_id"],
+                ),
+            )
+        cursor.execute(
+            f"""
+            UPDATE {_permission_module_table()}
+               SET `default_roles_json` = '["admin"]'
+             WHERE `module_key` IN (
+                'procurement_requirements',
+                'procurement_orders',
+                'procurement_supplier_access',
+                'procurement_analysis',
+                'procurement_approvals',
+                'supplychain_suppliers',
+                'supplychain_delivery',
+                'supplychain_quality',
+                'supplychain_exceptions',
+                'supplychain_performance'
+             )
+            """
+        )
+        cursor.execute(
+            """
+            INSERT INTO oa_app_settings (setting_key, value, updated_at)
+            VALUES ('permission_restrict_operations_v1', '1', %s)
+            ON DUPLICATE KEY UPDATE
+                value = '1',
+                updated_at = VALUES(updated_at)
+            """,
+            (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),),
+        )
+        clear_module_cache()
+        clear_permission_cache()
     except pymysql.MySQLError:
         return
 
@@ -2427,6 +2520,7 @@ def _ensure_table(cursor) -> None:
     _migrate_contract_approval_permissions(cursor)
     _migrate_procurement_supplychain_permissions(cursor)
     _migrate_remove_overview_permissions(cursor)
+    _migrate_restrict_operations_permissions(cursor)
     _migrate_user_datetime_columns(cursor)
     _sync_employee_permissions(cursor)
     _compact_user_ids(cursor)

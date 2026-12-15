@@ -40,7 +40,7 @@ def _order_payload() -> dict:
 
 
 def test_procurement_requirement_flow(client, login_as):
-    login_as(client, "business", "Business@123")
+    login_as(client, "admin", "Admin@123")
     created = client.post("/api/procurement/requirements", json=_requirement_payload())
     assert created.status_code == 201, created.text
     requirement = created.json()
@@ -53,6 +53,7 @@ def test_procurement_requirement_flow(client, login_as):
     assert submitted.status_code == 200, submitted.text
     assert submitted.json()["status"] == "pending"
 
+    login_as(client, "legal", "Legal@123")
     forbidden = client.post(
         f"/api/procurement/requirements/{requirement['id']}/review",
         json={"approved": True, "comment": "同意"},
@@ -70,7 +71,7 @@ def test_procurement_requirement_flow(client, login_as):
 
 
 def test_purchase_order_flow_and_mock_kingdee_sync(client, login_as):
-    login_as(client, "business", "Business@123")
+    login_as(client, "admin", "Admin@123")
     created = client.post("/api/procurement/orders", json=_order_payload())
     assert created.status_code == 201, created.text
     order = created.json()
@@ -101,7 +102,7 @@ def test_purchase_order_flow_and_mock_kingdee_sync(client, login_as):
 
 
 def test_supplier_admission_flow(client, login_as):
-    login_as(client, "business", "Business@123")
+    login_as(client, "admin", "Admin@123")
     created = client.post(
         "/api/procurement/admissions",
         json={
@@ -133,7 +134,7 @@ def test_supplier_admission_flow(client, login_as):
 
 
 def test_procurement_analysis(client, login_as):
-    login_as(client, "business", "Business@123")
+    login_as(client, "admin", "Admin@123")
     client.post("/api/procurement/requirements", json=_requirement_payload())
     client.post("/api/procurement/orders", json=_order_payload())
     client.post(
@@ -156,7 +157,7 @@ def test_procurement_analysis(client, login_as):
 
 
 def test_procurement_requires_module_permission(client, login_as):
-    login_as(client, "legal", "Legal@123")
+    login_as(client, "business", "Business@123")
     assert client.get("/api/procurement/overview").status_code == 404
     assert client.get("/api/procurement/requirements").status_code == 403
     assert client.get("/api/procurement/orders").status_code == 403
@@ -244,7 +245,7 @@ def _kingdee_order_payload() -> dict:
 
 
 def test_purchase_order_keeps_kingdee_header_lines_and_delivery_plan(client, login_as):
-    login_as(client, "business", "Business@123")
+    login_as(client, "admin", "Admin@123")
     created = client.post("/api/procurement/orders", json=_kingdee_order_payload())
     assert created.status_code == 201, created.text
     order = created.json()
@@ -314,7 +315,7 @@ def test_purchase_order_keeps_kingdee_header_lines_and_delivery_plan(client, log
 
 
 def test_purchase_order_close_status_follows_approval(client, login_as):
-    login_as(client, "business", "Business@123")
+    login_as(client, "admin", "Admin@123")
     order = client.post("/api/procurement/orders", json=_order_payload()).json()
     blocked = client.post(
         f"/api/procurement/orders/{order['id']}/close", json={"closed": True}
@@ -342,7 +343,7 @@ def test_purchase_order_close_status_follows_approval(client, login_as):
 
 
 def test_material_catalog_crud(client, login_as):
-    login_as(client, "business", "Business@123")
+    login_as(client, "admin", "Admin@123")
     created = client.post(
         "/api/procurement/materials",
         json={
@@ -393,7 +394,7 @@ def test_material_catalog_crud(client, login_as):
 def test_purchase_order_columns_are_added_to_legacy_tables(client, login_as):
     from backend import db, procurement
 
-    login_as(client, "business", "Business@123")
+    login_as(client, "admin", "Admin@123")
     with db.db_cursor(commit=True) as conn:
         conn.execute("ALTER TABLE oa_purchase_order DROP COLUMN org_name")
         conn.execute("ALTER TABLE oa_purchase_order DROP COLUMN trade_json")
@@ -420,7 +421,7 @@ def test_purchase_order_columns_are_added_to_legacy_tables(client, login_as):
 
 
 def test_purchase_order_payment_plan_follows_ratio(client, login_as):
-    login_as(client, "business", "Business@123")
+    login_as(client, "admin", "Admin@123")
     payload = _kingdee_order_payload()
     payload["pay_plan_scheme"] = "3:7"
     payload["pay_by_rate"] = True
