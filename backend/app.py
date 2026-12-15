@@ -223,6 +223,7 @@ def _sync_template_approval(
                 existing["id"],
             ),
         )
+        approval_flows.sync_template_flow_binding(conn, template_id)
         return
     sort_row = conn.execute(
         "SELECT COALESCE(MAX(sort_order), 0) + 1 AS next_order FROM oa_approval_catalog"
@@ -248,6 +249,7 @@ def _sync_template_approval(
             now,
         ),
     )
+    approval_flows.sync_template_flow_binding(conn, template_id)
 
 
 def _sync_existing_template_approvals() -> None:
@@ -3495,7 +3497,7 @@ def update_template(
             """
             UPDATE templates
                SET name = ?, contract_code = ?, category = ?, description = ?, instructions = ?,
-                   content = ?, fields_json = ?, approval_flow_id = ?, sync_scm = ?,
+                   content = ?, fields_json = ?, sync_scm = ?,
                    version = ?, updated_at = ?
              WHERE id = ?
             """,
@@ -3507,7 +3509,6 @@ def update_template(
                 data["instructions"].strip(),
                 content,
                 fields_json,
-                data.get("approval_flow_id"),
                 1 if data.get("sync_scm") else 0,
                 version,
                 utcnow(),

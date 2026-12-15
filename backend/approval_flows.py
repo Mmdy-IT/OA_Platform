@@ -114,6 +114,109 @@ def _get_published_version(conn, flow_id: int):
     ).fetchone()
 
 
+def _catalog_template_id(conn, catalog_id: int | None) -> int | None:
+    if not catalog_id:
+        return None
+    row = conn.execute(
+        "SELECT template_id FROM oa_approval_catalog WHERE id = ?",
+        (int(catalog_id),),
+    ).fetchone()
+    if not row or row["template_id"] is None:
+        return None
+    return int(row["template_id"])
+
+
+def _effective_template_ids(conn, flow) -> list[int]:
+    ids = {
+        int(template_id)
+        for template_id in _json(flow["applicable_template_ids_json"], [])
+        if int(template_id) > 0
+    }
+    catalog_template_id = _catalog_template_id(conn, flow["catalog_id"])
+    if catalog_template_id:
+        ids.add(catalog_template_id)
+    return sorted(ids)
+
+
+def _sync_flow_template_bindings(conn, flow_id: int) -> None:
+    flow = _get_flow_row(conn, flow_id)
+    if not flow:
+        return
+    template_ids = _effective_template_ids(conn, flow)
+    existing_ids = sorted(
+        {
+            int(template_id)
+            for template_id in _json(flow["applicable_template_ids_json"], [])
+            if int(template_id) > 0
+        }
+    )
+    if existing_ids != template_ids:
+        conn.execute(
+            "UPDATE approval_flows SET applicable_template_ids_json = ? WHERE id = ?",
+            (json.dumps(template_ids, ensure_ascii=False), flow_id),
+        )
+    if not template_ids:
+        return
+    placeholders = ", ".join(["?"] * len(template_ids))
+    conn.execute(
+        f"UPDATE templates SET approval_flow_id = ? WHERE id IN ({placeholders})",
+        [flow_id, *template_ids],
+    )
+    conn.execute(
+        f"""
+        UPDATE templates
+           SET approval_flow_id = NULL
+         WHERE approval_flow_id = ? AND id NOT IN ({placeholders})
+        """,
+        [flow_id, *template_ids],
+    )
+
+
+def sync_template_flow_binding(conn, template_id: int) -> int | None:
+    row = conn.execute(
+        """
+        SELECT f.id
+          FROM oa_approval_catalog c
+          JOIN approval_flows f ON f.catalog_id = c.id
+         WHERE c.template_id = ?
+         ORDER BY CASE WHEN f.status = 'active' THEN 0 ELSE 1 END, f.id DESC
+         LIMIT 1
+        """,
+        (template_id,),
+    ).fetchone()
+    if not row:
+        return None
+    flow_id = int(row["id"])
+    conn.execute(
+        "UPDATE templates SET approval_flow_id = ? WHERE id = ?",
+        (flow_id, template_id),
+    )
+    return flow_id
+
+
+def _resolve_template_flow_id(conn, template_id: int) -> int | None:
+    template = conn.execute(
+        "SELECT approval_flow_id FROM templates WHERE id = ?",
+        (template_id,),
+    ).fetchone()
+    if not template:
+        return None
+    if template["approval_flow_id"]:
+        return int(template["approval_flow_id"])
+    row = conn.execute(
+        """
+        SELECT f.id
+          FROM oa_approval_catalog c
+          JOIN approval_flows f ON f.catalog_id = c.id
+         WHERE c.template_id = ?
+         ORDER BY CASE WHEN f.status = 'active' THEN 0 ELSE 1 END, f.id DESC
+         LIMIT 1
+        """,
+        (template_id,),
+    ).fetchone()
+    return int(row["id"]) if row else None
+
+
 def list_flows() -> list[dict]:
     with db_cursor() as conn:
         rows = conn.execute(
@@ -284,6 +387,7 @@ def save_flow(payload: dict, user: dict, flow_id: int | None = None) -> dict:
                     """,
                     (flow_id, _next_version(conn, flow_id), definition_json, now, now),
                 )
+        _sync_flow_template_bindings(conn, flow_id)
     return get_flow(flow_id)
 
 
@@ -320,21 +424,7 @@ def publish_flow(flow_id: int, user: dict) -> dict:
             """,
             (draft["version"], now, flow_id),
         )
-        applicable_ids = _json(flow["applicable_template_ids_json"], [])
-        if applicable_ids:
-            placeholders = ", ".join(["?"] * len(applicable_ids))
-            conn.execute(
-                f"UPDATE templates SET approval_flow_id = ? WHERE id IN ({placeholders})",
-                [flow_id, *applicable_ids],
-            )
-            conn.execute(
-                f"""
-                UPDATE templates
-                   SET approval_flow_id = NULL
-                 WHERE approval_flow_id = ? AND id NOT IN ({placeholders})
-                """,
-                [flow_id, *applicable_ids],
-            )
+        _sync_flow_template_bindings(conn, flow_id)
     return get_flow(flow_id)
 
 
@@ -1029,13 +1119,10 @@ def submitter_approver_requirements(conn, contract) -> list[dict]:
         template_id = None
     if not template_id:
         return []
-    template = conn.execute(
-        "SELECT approval_flow_id FROM templates WHERE id = ?",
-        (template_id,),
-    ).fetchone()
-    if not template or not template["approval_flow_id"]:
+    flow_id = _resolve_template_flow_id(conn, int(template_id))
+    if not flow_id:
         return []
-    flow = _get_flow_row(conn, int(template["approval_flow_id"]))
+    flow = _get_flow_row(conn, flow_id)
     if not flow or flow["status"] != "active":
         return []
     version = _get_published_version(conn, int(flow["id"]))
@@ -1118,19 +1205,16 @@ def start_contract_approval(
 ) -> dict | None:
     if not contract["template_id"]:
         return None
-    template = conn.execute(
-        "SELECT approval_flow_id FROM templates WHERE id = ?",
-        (contract["template_id"],),
-    ).fetchone()
-    if not template or not template["approval_flow_id"]:
+    flow_id = _resolve_template_flow_id(conn, int(contract["template_id"]))
+    if not flow_id:
         return None
     existing = _active_approval(conn, contract["id"])
     if existing:
         return _approval_dict(conn, existing)
 
-    flow = _get_flow_row(conn, int(template["approval_flow_id"]))
+    flow = _get_flow_row(conn, flow_id)
     if not flow or flow["status"] != "active":
-        raise ApprovalFlowError("合同模板绑定的审批流程不可用")
+        raise ApprovalFlowError("合同模板绑定的审批流程尚未发布或已停用")
     version = _get_published_version(conn, int(flow["id"]))
     if not version:
         raise ApprovalFlowError("审批流程尚未发布")

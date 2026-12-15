@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from backend import approval_flows, db
+from backend import approval_flows, db, feishu_notify
 from backend.approval_flows import _resolve_approvers
 
 
@@ -213,6 +213,142 @@ def test_flow_applicable_templates_bind_on_publish(client, login_as):
     flow = flow_response.json()
     assert client.post(f"/api/approval-flows/{flow['id']}/publish").status_code == 200
     assert client.get(f"/api/templates/{template['id']}").json()["approval_flow_id"] == flow["id"]
+
+
+def _create_catalog_flow(client, catalog_id: int, *, publish: bool) -> dict:
+    response = client.post(
+        "/api/approval-flows",
+        json={
+            "name": "合同模板专属审批流程",
+            "code": "CATALOG_TEMPLATE_FLOW",
+            "description": "",
+            "catalog_id": catalog_id,
+            "applicable_template_ids": [],
+            "definition": {
+                "nodes": [
+                    {
+                        "key": "admin_review",
+                        "name": "管理员审批",
+                        "type": "approval",
+                        "approver_type": "role",
+                        "roles": ["系统管理员"],
+                        "mode": "any",
+                        "condition": None,
+                    }
+                ]
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    flow = response.json()
+    if publish:
+        published = client.post(f"/api/approval-flows/{flow['id']}/publish")
+        assert published.status_code == 200, published.text
+        flow = published.json()
+    return flow
+
+
+def test_catalog_flow_binds_template_and_controls_contract_submit(
+    client, login_as, monkeypatch
+):
+    login_as(client, "legal", "Legal@123")
+    template = create_plain_template(client, "模板专属流程合同")
+    catalog_id = template["approval_catalog_id"]
+    assert catalog_id
+
+    flow = _create_catalog_flow(client, catalog_id, publish=True)
+    assert client.get(f"/api/templates/{template['id']}").json()["approval_flow_id"] == flow["id"]
+
+    with db.db_cursor(commit=True) as conn:
+        conn.execute(
+            "UPDATE templates SET approval_flow_id = NULL WHERE id = ?",
+            (template["id"],),
+        )
+
+    legal_notifications: list[int] = []
+    monkeypatch.setattr(feishu_notify, "bot_notify_enabled", lambda: True)
+    monkeypatch.setattr(
+        feishu_notify,
+        "notify_legal_contract_pending",
+        lambda contract_id: legal_notifications.append(contract_id),
+    )
+
+    login_as(client, "business", "Business@123")
+    contract = create_contract(client, template["id"], "按流程审批合同")
+    submitted = client.post(f"/api/contracts/{contract['id']}/submit")
+    assert submitted.status_code == 200, submitted.text
+    approval = submitted.json()["approval"]
+    assert approval["status"] == "pending"
+    assert approval["current_node_key"] == "admin_review"
+    assert [task["approver_name"] for task in approval["tasks"]] == ["系统管理员"]
+    assert legal_notifications == []
+
+    login_as(client, "legal", "Legal@123")
+    legal_review = client.post(
+        f"/api/contracts/{contract['id']}/review",
+        json={"decision": "approve", "comment": "越权审批"},
+    )
+    assert legal_review.status_code == 403
+
+
+def test_unpublished_catalog_flow_blocks_submit_instead_of_legal_fallback(
+    client, login_as, monkeypatch
+):
+    login_as(client, "legal", "Legal@123")
+    template = create_plain_template(client, "未发布流程合同")
+    flow = _create_catalog_flow(
+        client, template["approval_catalog_id"], publish=False
+    )
+    assert flow["status"] == "draft"
+    assert client.get(f"/api/templates/{template['id']}").json()["approval_flow_id"] == flow["id"]
+
+    legal_notifications: list[int] = []
+    monkeypatch.setattr(feishu_notify, "bot_notify_enabled", lambda: True)
+    monkeypatch.setattr(
+        feishu_notify,
+        "notify_legal_contract_pending",
+        lambda contract_id: legal_notifications.append(contract_id),
+    )
+
+    login_as(client, "business", "Business@123")
+    contract = create_contract(client, template["id"], "未发布流程测试合同")
+    submitted = client.post(f"/api/contracts/{contract['id']}/submit")
+    assert submitted.status_code == 422
+    assert "尚未发布" in submitted.json()["detail"]
+    assert legal_notifications == []
+    assert client.get(f"/api/contracts/{contract['id']}").json()["status"] == "draft"
+
+
+def test_updating_template_keeps_catalog_flow_binding(client, login_as):
+    login_as(client, "legal", "Legal@123")
+    template = create_plain_template(client, "保留流程绑定模板")
+    flow = _create_catalog_flow(
+        client, template["approval_catalog_id"], publish=True
+    )
+
+    updated = client.put(
+        f"/api/templates/{template['id']}",
+        json={
+            "name": "保留流程绑定模板",
+            "contract_code": "HT",
+            "category": "测试类",
+            "description": "",
+            "instructions": "",
+            "content": "<p>合同金额：{{金额}}</p>",
+            "fields": [
+                {
+                    "key": "金额",
+                    "label": "合同金额",
+                    "type": "currency",
+                    "required": True,
+                }
+            ],
+            "approval_flow_id": None,
+            "sync_scm": False,
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["approval_flow_id"] == flow["id"]
 
 
 def test_flow_creates_tasks_and_advances_by_node(client, login_as):

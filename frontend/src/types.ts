@@ -494,7 +494,6 @@ export interface TemplatePayload {
   instructions: string;
   content: string;
   fields: TemplateField[];
-  approval_flow_id: number | null;
   sync_scm: boolean;
 }
 

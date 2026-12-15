@@ -165,7 +165,6 @@ export function TemplateEditorPage() {
   const [category, setCategory] = useState("");
   const [storedCategories, setStoredCategories] = useState<string[]>([]);
   const [version, setVersion] = useState("V1.0");
-  const [approvalFlowId, setApprovalFlowId] = useState<number | null>(null);
   const [flowCatalogId, setFlowCatalogId] = useState<number | null>(null);
   const [flowOpen, setFlowOpen] = useState(false);
   const [description, setDescription] = useState("");
@@ -229,7 +228,6 @@ export function TemplateEditorPage() {
         setIsPublished(template.is_published);
         setSyncScm(Boolean(template.sync_scm));
         setFlowCatalogId(template.approval_catalog_id);
-        setApprovalFlowId(template.approval_flow_id ?? null);
         if (
           searchParams.get("flow") === "1" &&
           template.approval_catalog_id
@@ -417,7 +415,6 @@ export function TemplateEditorPage() {
             : [],
         auto_fill: normalizeAutoFill(field),
       })),
-      approval_flow_id: approvalFlowId,
       sync_scm: effectiveSyncScm,
     };
   };
@@ -445,7 +442,6 @@ export function TemplateEditorPage() {
       setIsPublished(result.is_published);
       setSyncScm(Boolean(result.sync_scm));
       setFlowCatalogId(result.approval_catalog_id);
-      setApprovalFlowId(result.approval_flow_id ?? null);
       setVersion(result.version);
       if (options.publish) {
         message.success("模板已发布，已同步到「发起审批 / 合同与用章」");
