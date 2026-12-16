@@ -3,6 +3,7 @@ import {
   CloseCircleOutlined,
   DownloadOutlined,
   SendOutlined,
+  SyncOutlined,
 } from "@ant-design/icons";
 import { Input, Modal, message } from "antd";
 import { useEffect, useMemo, useState } from "react";
@@ -12,6 +13,17 @@ import { hasPermission, useAuth } from "../auth";
 import { htmlToPlainText, renderPlaceholderHtml } from "../richtext";
 import type { Contract } from "../types";
 import { compactDate, STATUS_LABEL, statusTone } from "./contractUtils";
+
+const SCM_SYNC_LABEL: Record<string, string> = {
+  not_queued: "尚未同步",
+  pending: "等待同步",
+  processing: "同步中",
+  retry_wait: "等待重试",
+  succeeded: "已同步",
+  failed: "同步失败",
+  blocked: "同步阻塞",
+  canceled: "已取消",
+};
 
 export function MobileContractDetailPage() {
   const { id } = useParams();
@@ -52,6 +64,24 @@ export function MobileContractDetailPage() {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  useEffect(() => {
+    const syncStatus = contract?.scm_sync?.status;
+    if (
+      !id ||
+      !syncStatus ||
+      !["pending", "processing", "retry_wait"].includes(syncStatus)
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void api
+        .contract(id)
+        .then((result) => setContract(result))
+        .catch(() => undefined);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [id, contract?.scm_sync?.status]);
 
   const isReviewer = hasPermission(user, "reviews");
   const myPendingApprovalTask = contract?.approval?.tasks.find(
@@ -144,6 +174,23 @@ export function MobileContractDetailPage() {
     }
   };
 
+  const retryScmSync = async () => {
+    if (!contract) return;
+    setBusy(true);
+    try {
+      await api.syncContractToScm(contract.id);
+      const refreshed = await api.contract(contract.id);
+      setContract(refreshed);
+      message.success("合同已同步至供应链平台");
+    } catch (caught) {
+      const refreshed = await api.contract(contract.id).catch(() => null);
+      if (refreshed) setContract(refreshed);
+      message.error(caught instanceof ApiError ? caught.message : "合同同步失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (loading) {
     return <div className="mobile-empty-note">正在载入合同…</div>;
   }
@@ -188,6 +235,50 @@ export function MobileContractDetailPage() {
           <div><span>审核时间</span><strong>{compactDate(contract.reviewed_at)}</strong></div>
         </div>
       </section>
+
+      {contract.status === "approved" &&
+        contract.scm_sync &&
+        contract.scm_sync.status !== "not_required" && (
+          <section
+            className={`mobile-detail-card mobile-scm-sync sync-${contract.scm_sync.status}`}
+          >
+            <div className="mobile-scm-sync-head">
+              <div className="mobile-card-title">
+                <span>SCM SYNC</span>
+                <h3>供应链同步</h3>
+              </div>
+              <span className="mobile-scm-sync-status">
+                {SCM_SYNC_LABEL[contract.scm_sync.status] || contract.scm_sync.status}
+              </span>
+            </div>
+            <div className="mobile-scm-sync-meta">
+              <span>
+                尝试 {contract.scm_sync.attempt_count}/{contract.scm_sync.max_attempts}
+              </span>
+              {contract.scm_sync.scm_contract_id && (
+                <span>SCM 合同 ID {contract.scm_sync.scm_contract_id}</span>
+              )}
+              {contract.scm_sync.next_retry_at && (
+                <span>重试 {compactDate(contract.scm_sync.next_retry_at)}</span>
+              )}
+            </div>
+            {contract.scm_sync.last_error_message && (
+              <p className="mobile-scm-sync-error">
+                {contract.scm_sync.last_error_message}
+              </p>
+            )}
+            {contract.scm_sync.can_retry && (
+              <button
+                type="button"
+                className="mobile-scm-sync-retry"
+                onClick={retryScmSync}
+                disabled={busy}
+              >
+                <SyncOutlined /> 重新同步
+              </button>
+            )}
+          </section>
+        )}
 
       <section className="mobile-detail-card">
         <div className="mobile-card-title"><span>DOCUMENT</span><h3>合同正文</h3></div>

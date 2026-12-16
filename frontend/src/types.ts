@@ -392,6 +392,32 @@ export interface ContractApproval {
   finished_at: string | null;
 }
 
+export interface ContractScmSync {
+  id: number | null;
+  status:
+    | "not_required"
+    | "not_queued"
+    | "pending"
+    | "processing"
+    | "retry_wait"
+    | "succeeded"
+    | "failed"
+    | "blocked"
+    | "canceled";
+  attempt_count: number;
+  max_attempts: number;
+  next_retry_at: string | null;
+  last_error_code: string;
+  last_error_message: string;
+  last_http_status: number | null;
+  scm_contract_id: number | null;
+  created_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  updated_at: string | null;
+  can_retry: boolean;
+}
+
 export interface Contract extends ContractSummary {
   template_id: number;
   template_content: string;
@@ -404,6 +430,7 @@ export interface Contract extends ContractSummary {
   bundle: ContractBundle | null;
   attachments: ContractAttachment[];
   approval: ContractApproval | null;
+  scm_sync: ContractScmSync;
 }
 
 export interface ContractBundleMember {

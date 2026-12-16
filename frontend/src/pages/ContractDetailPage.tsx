@@ -11,6 +11,7 @@ import {
   FileDoneOutlined,
   FileTextOutlined,
   SendOutlined,
+  SyncOutlined,
   UndoOutlined,
   UserOutlined,
 } from "@ant-design/icons";
@@ -24,7 +25,7 @@ import { ContractPaper } from "../components/ContractPaper";
 import { ContractAttachments } from "../components/ContractAttachments";
 import { PageHeader } from "../components/PageHeader";
 import { StatusTag } from "../components/StatusTag";
-import type { ApprovalNode, Contract } from "../types";
+import type { ApprovalNode, Contract, ContractScmSync } from "../types";
 import {
   EVENT_META,
   formatDateTime,
@@ -37,6 +38,57 @@ const REVIEW_SHORTCUTS = [
   "服务范围/交付物描述不够具体，请补充量化标准。",
   "请调整保密期限，原则上不少于三年。",
 ];
+
+const SCM_SYNC_META: Record<
+  ContractScmSync["status"],
+  { label: string; color: string; description: string }
+> = {
+  not_required: {
+    label: "无需同步",
+    color: "default",
+    description: "当前合同模板未开启同步SCM。",
+  },
+  not_queued: {
+    label: "尚未同步",
+    color: "default",
+    description: "该已通过合同尚未生成同步任务，可手工发起同步。",
+  },
+  pending: {
+    label: "等待同步",
+    color: "processing",
+    description: "同步任务已保存，等待后台 Worker 处理。",
+  },
+  processing: {
+    label: "同步中",
+    color: "processing",
+    description: "正在向供应链平台发送审批通过的合同。",
+  },
+  retry_wait: {
+    label: "等待重试",
+    color: "warning",
+    description: "上次同步未成功，系统将按照退避策略自动重试。",
+  },
+  succeeded: {
+    label: "已同步",
+    color: "success",
+    description: "合同已成功发布到供应链平台。",
+  },
+  failed: {
+    label: "同步失败",
+    color: "error",
+    description: "同步未成功，请根据下方原因处理或手工重新同步。",
+  },
+  blocked: {
+    label: "同步阻塞",
+    color: "warning",
+    description: "同步配置尚未完成，任务已保留，可修复后重新同步。",
+  },
+  canceled: {
+    label: "已取消",
+    color: "default",
+    description: "同步任务已取消。",
+  },
+};
 
 function flattenApprovalProgress(
   nodes: ApprovalNode[],
@@ -86,6 +138,24 @@ export function ContractDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
+  useEffect(() => {
+    const syncStatus = contract?.scm_sync?.status;
+    if (
+      !id ||
+      !syncStatus ||
+      !["pending", "processing", "retry_wait"].includes(syncStatus)
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void api
+        .contract(id)
+        .then((result) => setContract(result))
+        .catch(() => undefined);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [id, contract?.scm_sync?.status]);
+
   const isOwner = !!contract && contract.creator_id === user?.id;
   const isReviewer = hasPermission(user, "reviews");
   const canEdit = hasPermission(user, "contracts");
@@ -133,6 +203,10 @@ export function ContractDetailPage() {
   }
 
   const statusMeta = STATUS_META[contract.status];
+  const scmSync = contract.scm_sync;
+  const scmSyncMeta = scmSync
+    ? SCM_SYNC_META[scmSync.status] || SCM_SYNC_META.not_required
+    : null;
 
   const runAction = async (
     name: string,
@@ -158,6 +232,24 @@ export function ContractDetailPage() {
       message.success("PDF 合同已开始下载");
     } catch (caught) {
       message.error(caught instanceof ApiError ? caught.message : "PDF 下载失败");
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const retryScmSync = async () => {
+    setActionBusy("scm-sync");
+    try {
+      await api.syncContractToScm(contract.id);
+      const refreshed = await api.contract(contract.id);
+      setContract(refreshed);
+      message.success("合同已同步至供应链平台");
+    } catch (caught) {
+      const refreshed = await api.contract(contract.id).catch(() => null);
+      if (refreshed) setContract(refreshed);
+      message.error(
+        caught instanceof ApiError ? caught.message : "合同同步失败，请稍后重试",
+      );
     } finally {
       setActionBusy(null);
     }
@@ -473,6 +565,59 @@ export function ContractDetailPage() {
               </Button>
             </div>
           )}
+
+          {contract.status === "approved" &&
+            scmSync &&
+            scmSyncMeta &&
+            scmSync.status !== "not_required" && (
+              <div className={`panel scm-sync-panel sync-${scmSync.status}`}>
+                <div className="scm-sync-head">
+                  <div>
+                    <span className="panel-eyebrow">SCM SYNC</span>
+                    <h3>供应链同步</h3>
+                  </div>
+                  <Tag color={scmSyncMeta.color} bordered={false}>
+                    {scmSyncMeta.label}
+                  </Tag>
+                </div>
+                <p>{scmSyncMeta.description}</p>
+                {scmSync.last_error_message && (
+                  <div className="scm-sync-error">
+                    {scmSync.last_error_message}
+                  </div>
+                )}
+                <div className="scm-sync-meta">
+                  <span>
+                    尝试次数
+                    <strong>
+                      {scmSync.attempt_count}/{scmSync.max_attempts}
+                    </strong>
+                  </span>
+                  {scmSync.scm_contract_id && (
+                    <span>
+                      SCM 合同 ID
+                      <strong>{scmSync.scm_contract_id}</strong>
+                    </span>
+                  )}
+                  {scmSync.next_retry_at && (
+                    <span>
+                      下次重试
+                      <strong>{formatDateTime(scmSync.next_retry_at)}</strong>
+                    </span>
+                  )}
+                </div>
+                {scmSync.can_retry && (
+                  <Button
+                    block
+                    icon={<SyncOutlined />}
+                    loading={actionBusy === "scm-sync"}
+                    onClick={retryScmSync}
+                  >
+                    重新同步
+                  </Button>
+                )}
+              </div>
+            )}
 
           {isOwnPendingReview && (
             <div className="panel review-action-panel review-action-panel-muted">

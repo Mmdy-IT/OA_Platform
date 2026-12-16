@@ -117,6 +117,19 @@ _EXPIRY_DATE_HINTS = (
 class ScmSyncError(RuntimeError):
     """Raised when an approved OA contract cannot be published to SCM."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "scm_sync_failed",
+        retryable: bool = False,
+        http_status: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.retryable = retryable
+        self.http_status = http_status
+
 
 def _normalize_label(value: Any) -> str:
     text = re.sub(r"[\s\u00a0]+", "", str(value or ""))
@@ -426,6 +439,27 @@ def is_enabled() -> bool:
     return bool(get_scm_settings().get("enabled"))
 
 
+def get_settings() -> dict[str, Any]:
+    return get_scm_settings()
+
+
+def configuration_error(
+    settings: dict[str, Any] | None = None,
+) -> ScmSyncError | None:
+    active = settings or get_scm_settings()
+    if not active.get("enabled"):
+        return ScmSyncError(
+            "供应链同步未启用",
+            code="disabled",
+        )
+    if not str(active.get("base_url") or "").strip():
+        return ScmSyncError(
+            "未配置供应链平台地址，请检查 config.ini 的 [scm] base_url",
+            code="missing_base_url",
+        )
+    return None
+
+
 def contract_eligible(
     contract: dict[str, Any],
 ) -> bool:
@@ -443,7 +477,10 @@ def _send_publish_request(
 ) -> dict[str, Any]:
     base_url = str(settings.get("base_url") or "").rstrip("/")
     if not base_url:
-        raise ScmSyncError("未配置供应链平台地址，请检查 config.ini 的 [scm] base_url")
+        raise ScmSyncError(
+            "未配置供应链平台地址，请检查 config.ini 的 [scm] base_url",
+            code="missing_base_url",
+        )
     data = {
         key: str(value)
         for key, value in payload.items()
@@ -471,7 +508,11 @@ def _send_publish_request(
                 headers=headers,
             )
     except httpx.HTTPError as exc:
-        raise ScmSyncError(f"无法连接供应链平台：{exc}") from exc
+        raise ScmSyncError(
+            f"无法连接供应链平台：{exc}",
+            code="connection_error",
+            retryable=True,
+        ) from exc
 
     try:
         body = response.json()
@@ -479,7 +520,10 @@ def _send_publish_request(
         if response.is_success:
             return {}
         raise ScmSyncError(
-            f"供应链平台返回异常（HTTP {response.status_code}）"
+            f"供应链平台返回异常（HTTP {response.status_code}）",
+            code="invalid_response",
+            retryable=response.status_code == 429 or response.status_code >= 500,
+            http_status=response.status_code,
         ) from exc
     if response.status_code >= 400 or body.get("success") is False:
         detail = body.get("detail") or body.get("message") or (
@@ -487,25 +531,69 @@ def _send_publish_request(
         )
         if isinstance(detail, (dict, list)):
             detail = json.dumps(detail, ensure_ascii=False)
-        raise ScmSyncError(f"供应链平台同步失败：{detail}")
+        if response.status_code in {401, 403}:
+            code = "authentication_error"
+        elif response.status_code == 404:
+            code = "endpoint_not_found"
+        elif response.status_code == 409:
+            code = "data_conflict"
+        elif response.status_code == 429:
+            code = "rate_limited"
+        elif response.status_code >= 500:
+            code = "scm_server_error"
+        elif response.status_code >= 400:
+            code = "request_rejected"
+        else:
+            code = "scm_rejected"
+        raise ScmSyncError(
+            f"供应链平台同步失败：{detail}",
+            code=code,
+            retryable=response.status_code == 429 or response.status_code >= 500,
+            http_status=response.status_code,
+        )
     result = body.get("data")
     return result if isinstance(result, dict) else {}
 
 
-def publish_contract(contract: dict[str, Any]) -> dict[str, Any]:
-    settings = get_scm_settings()
-    if not settings.get("enabled"):
-        raise ScmSyncError("供应链同步未启用")
+def prepare_contract_publication(
+    contract: dict[str, Any],
+) -> tuple[dict[str, Any], bytes]:
     if not contract_eligible(contract):
-        raise ScmSyncError("当前合同模板未开启「同步SCM」")
+        raise ScmSyncError(
+            "当前合同模板未开启「同步SCM」",
+            code="not_eligible",
+        )
     payload = extract_publish_payload(contract)
     if not payload["contract_no"]:
-        raise ScmSyncError("合同编号为空，无法同步至供应链平台")
+        raise ScmSyncError(
+            "合同编号为空，无法同步至供应链平台",
+            code="missing_contract_no",
+        )
     try:
         pdf_bytes = build_contract_pdf(contract)
     except Exception as exc:
         logger.exception("Failed to build OA contract PDF for contract %s", contract.get("id"))
-        raise ScmSyncError("合同 PDF 生成失败") from exc
+        raise ScmSyncError(
+            "合同 PDF 生成失败",
+            code="pdf_failed",
+        ) from exc
+    return payload, pdf_bytes
+
+
+def publish_prepared_contract(
+    contract: dict[str, Any],
+    payload: dict[str, Any],
+    pdf_bytes: bytes,
+) -> dict[str, Any]:
+    settings = get_scm_settings()
+    config_error = configuration_error(settings)
+    if config_error is not None:
+        raise config_error
+    if not contract_eligible(contract):
+        raise ScmSyncError(
+            "当前合同模板未开启「同步SCM」",
+            code="not_eligible",
+        )
     result = _send_publish_request(settings, payload, pdf_bytes)
     logger.info(
         "Published OA contract %s (%s) to SCM",
@@ -513,3 +601,8 @@ def publish_contract(contract: dict[str, Any]) -> dict[str, Any]:
         payload["contract_no"],
     )
     return result
+
+
+def publish_contract(contract: dict[str, Any]) -> dict[str, Any]:
+    payload, pdf_bytes = prepare_contract_publication(contract)
+    return publish_prepared_contract(contract, payload, pdf_bytes)

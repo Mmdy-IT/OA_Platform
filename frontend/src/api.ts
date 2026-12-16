@@ -17,6 +17,7 @@ import type {
   ApprovalRelatedValue,
   RelatedApprovalOptionPayload,
   Contract,
+  ContractScmSync,
   ContractAttachment,
   ContractApproverRequirement,
   GenericApprovalDefinition,
@@ -671,6 +672,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  syncContractToScm: (id: number | string) =>
+    request<{
+      ok: boolean;
+      scm_contract: Record<string, unknown>;
+      scm_sync: ContractScmSync;
+    }>(`/contracts/${id}/sync-scm`, { method: "POST" }),
   batchReviewContracts: (
     contractIds: number[],
     payload: { decision: "approve" | "reject"; comment: string },

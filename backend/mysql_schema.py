@@ -240,6 +240,49 @@ MYSQL_SCHEMA_STATEMENTS: tuple[str, ...] = (
     ) {TABLE_OPTIONS}
     """,
     f"""
+    CREATE TABLE IF NOT EXISTS oa_contract_scm_sync_jobs (
+        id BIGINT NOT NULL AUTO_INCREMENT,
+        contract_id BIGINT NOT NULL,
+        target_contract_id BIGINT NOT NULL,
+        sync_key VARCHAR(128) NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending',
+        attempt_count INT NOT NULL DEFAULT 0,
+        max_attempts INT NOT NULL DEFAULT 8,
+        next_retry_at VARCHAR(40) NULL,
+        locked_until VARCHAR(40) NULL,
+        worker_id VARCHAR(100) NOT NULL DEFAULT '',
+        last_error_code VARCHAR(80) NOT NULL DEFAULT '',
+        last_error_message TEXT NOT NULL,
+        last_http_status INT NULL,
+        scm_contract_id BIGINT NULL,
+        result_json LONGTEXT NOT NULL,
+        snapshot_json LONGTEXT NOT NULL,
+        payload_json LONGTEXT NOT NULL,
+        pdf_path VARCHAR(512) NOT NULL DEFAULT '',
+        pdf_sha256 CHAR(64) NOT NULL DEFAULT '',
+        created_at VARCHAR(40) NOT NULL,
+        started_at VARCHAR(40) NULL,
+        finished_at VARCHAR(40) NULL,
+        updated_at VARCHAR(40) NOT NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uk_oa_contract_scm_sync_key (sync_key),
+        KEY idx_oa_contract_scm_sync_contract (contract_id, id),
+        KEY idx_oa_contract_scm_sync_target (target_contract_id, id),
+        KEY idx_oa_contract_scm_sync_due (status, next_retry_at),
+        CONSTRAINT fk_oa_contract_scm_sync_contract
+            FOREIGN KEY (contract_id) REFERENCES oa_contracts(id)
+            ON DELETE CASCADE,
+        CONSTRAINT fk_oa_contract_scm_sync_target
+            FOREIGN KEY (target_contract_id) REFERENCES oa_contracts(id)
+            ON DELETE CASCADE,
+        CONSTRAINT chk_oa_contract_scm_sync_status
+            CHECK (status IN (
+                'pending', 'processing', 'retry_wait', 'succeeded',
+                'failed', 'blocked', 'canceled'
+            ))
+    ) {TABLE_OPTIONS}
+    """,
+    f"""
     CREATE TABLE IF NOT EXISTS oa_contract_approvals (
         id BIGINT NOT NULL AUTO_INCREMENT,
         contract_id BIGINT NOT NULL,

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import mimetypes
 import os
 import re
 import secrets
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -35,6 +36,7 @@ from . import (
     procurement,
     party_db,
     scm_sync,
+    scm_sync_jobs,
     supply_chain,
     user_permissions,
     warehouse_db,
@@ -259,13 +261,55 @@ def _sync_existing_template_approvals() -> None:
             _sync_template_approval(conn, int(row["id"]))
 
 
+def _scm_worker_enabled() -> bool:
+    return os.getenv("OA_SCM_WORKER_ENABLED", "true").strip().lower() not in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }
+
+
+async def _scm_sync_worker_loop() -> None:
+    while True:
+        try:
+            processed = await asyncio.to_thread(scm_sync_jobs.run_due_jobs)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("SCM 同步 Worker 执行失败")
+            processed = 0
+        if processed:
+            await asyncio.sleep(0.2)
+            continue
+        try:
+            interval = max(
+                float(os.getenv("OA_SCM_WORKER_INTERVAL_SECONDS", "10")),
+                0.5,
+            )
+        except ValueError:
+            interval = 10.0
+        await asyncio.sleep(interval)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
     procurement.ensure_tables()
     supply_chain.ensure_tables()
     _sync_existing_template_approvals()
-    yield
+    worker_task = (
+        asyncio.create_task(_scm_sync_worker_loop())
+        if _scm_worker_enabled()
+        else None
+    )
+    try:
+        yield
+    finally:
+        if worker_task is not None:
+            worker_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await worker_task
 
 
 app = FastAPI(
@@ -1035,6 +1079,7 @@ def _contract_detail(conn, row) -> dict:
     data["bundle"] = _bundle_dict(conn, row["bundle_id"]) if row["bundle_id"] else None
     data["attachments"] = _contract_attachments(conn, int(row["id"]))
     data["approval"] = approval_flows.contract_approval_detail(conn, int(row["id"]))
+    data["scm_sync"] = scm_sync_jobs.contract_sync_info(conn, int(row["id"]))
     return data
 
 
@@ -1210,65 +1255,47 @@ def _scm_sync_target_id(conn, contract_id: int) -> int | None:
     return int(primary["id"]) if primary else None
 
 
-def _publish_contract_to_scm(
-    contract_id: int,
+def _create_scm_sync_job(
+    conn,
     *,
-    raise_errors: bool = False,
-) -> dict | None:
-    if not scm_sync.is_enabled():
+    reviewed_contract_id: int,
+    target_contract_id: int,
+) -> int | None:
+    row = conn.execute(
+        "SELECT * FROM contracts WHERE id = ?",
+        (target_contract_id,),
+    ).fetchone()
+    if not row:
         return None
-    with db_cursor() as conn:
-        target_id = _scm_sync_target_id(conn, contract_id)
-        if target_id is None:
-            return None
-        row = conn.execute(
-            "SELECT * FROM contracts WHERE id = ?", (target_id,)
+    template_row = (
+        conn.execute(
+            "SELECT sync_scm FROM templates WHERE id = ?",
+            (row["template_id"],),
         ).fetchone()
-        if not row:
-            return None
-        contract = _contract_detail(conn, row)
-        template_row = (
-            conn.execute(
-                "SELECT sync_scm FROM templates WHERE id = ?",
-                (row["template_id"],),
-            ).fetchone()
-            if row["template_id"] is not None
-            else None
-        )
-        contract["template_sync_scm"] = bool(
-            template_row and template_row["sync_scm"]
-        )
+        if row["template_id"] is not None
+        else None
+    )
+    contract = _contract_detail(conn, row)
+    contract["template_sync_scm"] = bool(
+        template_row and template_row["sync_scm"]
+    )
     if not scm_sync.contract_eligible(contract):
         return None
-    try:
-        return scm_sync.publish_contract(contract)
-    except scm_sync.ScmSyncError as exc:
-        logger.warning(
-            "Failed to sync OA contract %s to SCM: %s", target_id, exc
-        )
-        if raise_errors:
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=str(exc),
-            ) from exc
-        return None
-    except Exception as exc:
-        logger.exception("Unexpected SCM sync failure for OA contract %s", target_id)
-        if raise_errors:
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="供应链平台同步失败，请稍后重试",
-            ) from exc
-        return None
+    job_id, _created = scm_sync_jobs.create_job(
+        conn,
+        contract_id=reviewed_contract_id,
+        target_contract_id=target_contract_id,
+        contract=contract,
+    )
+    return job_id
 
 
 def _queue_scm_contract_sync(
     background_tasks: BackgroundTasks,
-    contract_id: int,
+    job_id: int,
 ) -> None:
-    if not scm_sync.is_enabled():
-        return
-    background_tasks.add_task(_publish_contract_to_scm, contract_id)
+    # This only wakes the persistent worker early; the database row is the source of truth.
+    background_tasks.add_task(scm_sync_jobs.process_job, job_id)
 
 
 @app.get("/api/health")
@@ -4688,7 +4715,13 @@ def _perform_contract_review(
         if new_status == "approved":
             sync_target_id = _scm_sync_target_id(conn, contract_id)
             if sync_target_id is not None:
-                _queue_scm_contract_sync(background_tasks, sync_target_id)
+                sync_job_id = _create_scm_sync_job(
+                    conn,
+                    reviewed_contract_id=contract_id,
+                    target_contract_id=sync_target_id,
+                )
+                if sync_job_id is not None:
+                    _queue_scm_contract_sync(background_tasks, sync_job_id)
         _queue_feishu_notify(
             background_tasks,
             feishu_notify.notify_contract_review_result,
@@ -4705,6 +4738,7 @@ def delete_contract(
     contract_id: int,
     user: dict = Depends(require_permission("contracts")),
 ):
+    snapshot_paths: list[str] = []
     with db_cursor(commit=True) as conn:
         row = conn.execute("SELECT * FROM contracts WHERE id = ?", (contract_id,)).fetchone()
         if not row:
@@ -4725,6 +4759,7 @@ def delete_contract(
             raise HTTPException(status_code=409, detail="仅草稿或已驳回的合同可以删除")
         member_ids = [int(member["id"]) for member in members]
         _remove_attachment_files(conn, member_ids)
+        snapshot_paths = scm_sync_jobs.snapshot_paths_for_contracts(conn, member_ids)
         placeholders = ", ".join(["?"] * len(member_ids))
         conn.execute(
             f"DELETE FROM contracts WHERE id IN ({placeholders})",
@@ -4737,6 +4772,7 @@ def delete_contract(
                 contract_archive.delete_contract_record(oa_contract_id=member_id)
         except contract_archive.ContractArchiveError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
+    scm_sync_jobs.remove_snapshot_files(snapshot_paths)
     return {"ok": True, "deleted_count": len(member_ids)}
 
 
@@ -4772,7 +4808,10 @@ def sync_contract_to_scm(
     contract_id: int,
     user: dict = Depends(require_permission("contracts", "reviews")),
 ):
-    with db_cursor() as conn:
+    job_id = 0
+    conflict_detail = ""
+    config_error: scm_sync.ScmSyncError | None = None
+    with db_cursor(commit=True) as conn:
         row = conn.execute(
             "SELECT * FROM contracts WHERE id = ?", (contract_id,)
         ).fetchone()
@@ -4787,31 +4826,68 @@ def sync_contract_to_scm(
             raise HTTPException(status_code=403, detail="无权同步该合同")
         target_id = _scm_sync_target_id(conn, contract_id)
         contract = _contract_detail(conn, row)
-    if contract["status"] != "approved":
-        raise HTTPException(
-            status_code=409,
-            detail="仅审核通过的合同可以同步至供应链平台",
+        if contract["status"] != "approved":
+            raise HTTPException(
+                status_code=409,
+                detail="仅审核通过的合同可以同步至供应链平台",
+            )
+        if contract.get("bundle_id") and target_id is None:
+            raise HTTPException(
+                status_code=409,
+                detail="合同包内全部合同审核通过后方可同步至供应链平台",
+            )
+        template_row = (
+            conn.execute(
+                "SELECT sync_scm FROM templates WHERE id = ?",
+                (row["template_id"],),
+            ).fetchone()
+            if row["template_id"] is not None
+            else None
         )
-    if contract.get("bundle_id") and target_id is None:
-        raise HTTPException(
-            status_code=409,
-            detail="合同包内全部合同审核通过后方可同步至供应链平台",
+        contract["template_sync_scm"] = bool(
+            template_row and template_row["sync_scm"]
         )
-    if not scm_sync.is_enabled():
-        raise HTTPException(
-            status_code=503,
-            detail="供应链同步未启用，请检查 config.ini 的 [scm] 配置",
+        if not scm_sync.contract_eligible(contract):
+            raise HTTPException(
+                status_code=409,
+                detail="当前合同模板未开启「同步SCM」，无法同步至供应链平台",
+            )
+        job_id, _created = scm_sync_jobs.create_job(
+            conn,
+            contract_id=contract_id,
+            target_contract_id=target_id or contract_id,
+            contract=contract,
         )
-    result = _publish_contract_to_scm(
-        target_id or contract_id,
-        raise_errors=True,
-    )
-    if result is None:
+        job = scm_sync_jobs.get_job(conn, job_id)
+        existing_status = str(job["status"])
+        if existing_status == "processing":
+            conflict_detail = "合同正在同步，请稍后再试"
+        elif existing_status != "succeeded":
+            config_error = scm_sync.configuration_error()
+            if config_error is None:
+                try:
+                    scm_sync_jobs.reset_for_manual_retry(conn, job_id)
+                except scm_sync_jobs.SyncJobStateError as exc:
+                    conflict_detail = str(exc)
+
+    if conflict_detail:
+        raise HTTPException(status_code=409, detail=conflict_detail)
+    if config_error is not None:
+        raise HTTPException(status_code=503, detail=str(config_error))
+
+    job = scm_sync_jobs.process_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="同步任务不存在")
+    if job["status"] != "succeeded":
         raise HTTPException(
-            status_code=409,
-            detail="当前合同模板未开启「同步SCM」，无法同步至供应链平台",
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=job.get("last_error_message") or "供应链平台同步失败，请稍后重试",
         )
-    return {"ok": True, "scm_contract": result}
+    return {
+        "ok": True,
+        "scm_contract": job.get("scm_contract", {}),
+        "scm_sync": job,
+    }
 
 
 @app.get("/api/permission-modules")

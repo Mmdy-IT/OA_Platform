@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from backend import scm_sync
+from backend import db, scm_sync, scm_sync_jobs
 
 
 def _template_payload(*, sync_scm: bool | None = None):
@@ -195,13 +195,17 @@ def test_template_sync_scm_defaults_false_and_can_be_updated(client, login_as):
 def test_approved_contract_triggers_scm_sync(client, login_as, monkeypatch):
     calls: list[dict] = []
 
-    def fake_publish(contract: dict) -> dict:
+    def fake_publish(
+        contract: dict, payload: dict, pdf_bytes: bytes
+    ) -> dict:
         calls.append(contract)
+        assert payload["contract_no"] == contract["contract_no"]
+        assert pdf_bytes.startswith(b"%PDF")
         return {"id": 99, "contract_no": contract["contract_no"]}
 
     monkeypatch.setenv("OA_SCM_ENABLED", "true")
     monkeypatch.setenv("OA_SCM_BASE_URL", "http://scm.test")
-    monkeypatch.setattr(scm_sync, "publish_contract", fake_publish)
+    monkeypatch.setattr(scm_sync, "publish_prepared_contract", fake_publish)
 
     approved = _create_approved_contract(client, login_as)
 
@@ -209,6 +213,34 @@ def test_approved_contract_triggers_scm_sync(client, login_as, monkeypatch):
     assert calls[0]["id"] == approved["id"]
     assert calls[0]["status"] == "approved"
     assert calls[0]["title"] == "供应链同步测试合同"
+    detail = client.get(f"/api/contracts/{approved['id']}").json()
+    assert detail["scm_sync"]["status"] == "succeeded"
+    assert detail["scm_sync"]["scm_contract_id"] == 99
+
+
+def test_existing_sync_job_remains_visible_after_template_disables_scm(
+    client, login_as, monkeypatch
+):
+    monkeypatch.setenv("OA_SCM_ENABLED", "true")
+    monkeypatch.setenv("OA_SCM_BASE_URL", "http://scm.test")
+    monkeypatch.setattr(
+        scm_sync,
+        "publish_prepared_contract",
+        lambda contract, payload, pdf_bytes: {"id": 101},
+    )
+    approved = _create_approved_contract(client, login_as)
+    detail = client.get(f"/api/contracts/{approved['id']}").json()
+    assert detail["scm_sync"]["status"] == "succeeded"
+
+    with db.db_cursor(commit=True) as conn:
+        conn.execute(
+            "UPDATE templates SET sync_scm = 0 WHERE id = ?",
+            (detail["template_id"],),
+        )
+
+    detail = client.get(f"/api/contracts/{approved['id']}").json()
+    assert detail["scm_sync"]["status"] == "succeeded"
+    assert detail["scm_sync"]["scm_contract_id"] == 101
 
 
 def test_approved_contract_without_sync_scm_does_not_sync(
@@ -219,8 +251,8 @@ def test_approved_contract_without_sync_scm_does_not_sync(
     monkeypatch.setenv("OA_SCM_BASE_URL", "http://scm.test")
     monkeypatch.setattr(
         scm_sync,
-        "publish_contract",
-        lambda contract: calls.append(contract) or {},
+        "publish_prepared_contract",
+        lambda contract, payload, pdf_bytes: calls.append(contract) or {},
     )
 
     login_as(client, "legal", "Legal@123")
@@ -256,8 +288,8 @@ def test_rejected_contract_does_not_trigger_scm_sync(client, login_as, monkeypat
     monkeypatch.setenv("OA_SCM_BASE_URL", "http://scm.test")
     monkeypatch.setattr(
         scm_sync,
-        "publish_contract",
-        lambda contract: calls.append(contract) or {},
+        "publish_prepared_contract",
+        lambda contract, payload, pdf_bytes: calls.append(contract) or {},
     )
 
     login_as(client, "legal", "Legal@123")
@@ -292,18 +324,21 @@ def test_manual_sync_endpoint_publishes_approved_contract(
     approved = _create_approved_contract(client, login_as)
     calls: list[dict] = []
 
-    def fake_publish(contract: dict) -> dict:
+    def fake_publish(
+        contract: dict, payload: dict, pdf_bytes: bytes
+    ) -> dict:
         calls.append(contract)
         return {"id": 7, "contract_no": contract["contract_no"]}
 
     monkeypatch.setenv("OA_SCM_ENABLED", "true")
     monkeypatch.setenv("OA_SCM_BASE_URL", "http://scm.test")
-    monkeypatch.setattr(scm_sync, "publish_contract", fake_publish)
+    monkeypatch.setattr(scm_sync, "publish_prepared_contract", fake_publish)
 
     response = client.post(f"/api/contracts/{approved['id']}/sync-scm")
 
     assert response.status_code == 200, response.text
     assert response.json()["scm_contract"]["id"] == 7
+    assert response.json()["scm_sync"]["status"] == "succeeded"
     assert len(calls) == 1
     assert calls[0]["id"] == approved["id"]
 
@@ -347,3 +382,159 @@ def test_manual_sync_rejects_template_without_sync_scm(
     response = client.post(f"/api/contracts/{contract['id']}/sync-scm")
     assert response.status_code == 409
     assert "同步SCM" in response.json()["detail"]
+
+
+def test_transient_failure_is_persisted_and_retried_by_worker(
+    client, login_as, monkeypatch
+):
+    monkeypatch.setenv("OA_SCM_ENABLED", "true")
+    monkeypatch.setenv("OA_SCM_BASE_URL", "http://scm.test")
+
+    def fail_publish(contract, payload, pdf_bytes):
+        raise scm_sync.ScmSyncError(
+            "无法连接供应链平台",
+            code="connection_error",
+            retryable=True,
+        )
+
+    monkeypatch.setattr(scm_sync, "publish_prepared_contract", fail_publish)
+    approved = _create_approved_contract(client, login_as)
+
+    detail = client.get(f"/api/contracts/{approved['id']}").json()
+    state = detail["scm_sync"]
+    assert state["status"] == "retry_wait"
+    assert state["attempt_count"] == 1
+    assert state["next_retry_at"]
+    assert state["last_error_code"] == "connection_error"
+
+    with db.db_cursor(commit=True) as conn:
+        conn.execute(
+            """
+            UPDATE contract_scm_sync_jobs
+               SET next_retry_at = '2000-01-01T00:00:00+00:00'
+             WHERE id = ?
+            """,
+            (state["id"],),
+        )
+
+    monkeypatch.setattr(
+        scm_sync,
+        "publish_prepared_contract",
+        lambda contract, payload, pdf_bytes: {
+            "id": 88,
+            "contract_no": contract["contract_no"],
+        },
+    )
+    assert scm_sync_jobs.run_due_jobs() == 1
+
+    detail = client.get(f"/api/contracts/{approved['id']}").json()
+    state = detail["scm_sync"]
+    assert state["status"] == "succeeded"
+    assert state["attempt_count"] == 2
+    assert state["scm_contract_id"] == 88
+    assert state["last_error_message"] == ""
+
+
+def test_non_retryable_failure_can_be_retried_without_creating_duplicate_job(
+    client, login_as, monkeypatch
+):
+    monkeypatch.setenv("OA_SCM_ENABLED", "true")
+    monkeypatch.setenv("OA_SCM_BASE_URL", "http://scm.test")
+
+    def fail_publish(contract, payload, pdf_bytes):
+        raise scm_sync.ScmSyncError(
+            "供应链平台鉴权失败",
+            code="authentication_error",
+            http_status=401,
+        )
+
+    monkeypatch.setattr(scm_sync, "publish_prepared_contract", fail_publish)
+    approved = _create_approved_contract(client, login_as)
+    state = client.get(f"/api/contracts/{approved['id']}").json()["scm_sync"]
+    assert state["status"] == "failed"
+    assert state["can_retry"] is True
+    assert state["last_http_status"] == 401
+
+    monkeypatch.setattr(
+        scm_sync,
+        "publish_prepared_contract",
+        lambda contract, payload, pdf_bytes: {
+            "id": 77,
+            "contract_no": contract["contract_no"],
+        },
+    )
+    response = client.post(f"/api/contracts/{approved['id']}/sync-scm")
+    assert response.status_code == 200, response.text
+    assert response.json()["scm_sync"]["id"] == state["id"]
+    assert response.json()["scm_sync"]["status"] == "succeeded"
+
+    with db.db_cursor() as conn:
+        count = conn.execute(
+            "SELECT COUNT(*) AS total FROM contract_scm_sync_jobs"
+        ).fetchone()["total"]
+    assert count == 1
+
+
+def test_pending_job_survives_without_immediate_background_execution(
+    client, login_as, monkeypatch
+):
+    monkeypatch.setenv("OA_SCM_ENABLED", "true")
+    monkeypatch.setenv("OA_SCM_BASE_URL", "http://scm.test")
+    original_process = scm_sync_jobs.process_job
+    monkeypatch.setattr(scm_sync_jobs, "process_job", lambda job_id: None)
+    approved = _create_approved_contract(client, login_as)
+
+    with db.db_cursor() as conn:
+        row = conn.execute(
+            "SELECT * FROM contract_scm_sync_jobs WHERE target_contract_id = ?",
+            (approved["id"],),
+        ).fetchone()
+    assert row["status"] == "pending"
+
+    monkeypatch.setattr(scm_sync_jobs, "process_job", original_process)
+    monkeypatch.setattr(
+        scm_sync,
+        "publish_prepared_contract",
+        lambda contract, payload, pdf_bytes: {
+            "id": 66,
+            "contract_no": contract["contract_no"],
+        },
+    )
+    assert scm_sync_jobs.run_due_jobs() == 1
+    state = client.get(f"/api/contracts/{approved['id']}").json()["scm_sync"]
+    assert state["status"] == "succeeded"
+    assert state["scm_contract_id"] == 66
+
+
+def test_expired_processing_lease_is_recovered(client, login_as, monkeypatch):
+    monkeypatch.setenv("OA_SCM_ENABLED", "true")
+    monkeypatch.setenv("OA_SCM_BASE_URL", "http://scm.test")
+    original_process = scm_sync_jobs.process_job
+    monkeypatch.setattr(scm_sync_jobs, "process_job", lambda job_id: None)
+    approved = _create_approved_contract(client, login_as)
+
+    with db.db_cursor(commit=True) as conn:
+        conn.execute(
+            """
+            UPDATE contract_scm_sync_jobs
+               SET status = 'processing',
+                   worker_id = 'crashed-worker',
+                   locked_until = '2000-01-01T00:00:00+00:00'
+             WHERE target_contract_id = ?
+            """,
+            (approved["id"],),
+        )
+
+    monkeypatch.setattr(scm_sync_jobs, "process_job", original_process)
+    monkeypatch.setattr(
+        scm_sync,
+        "publish_prepared_contract",
+        lambda contract, payload, pdf_bytes: {
+            "id": 55,
+            "contract_no": contract["contract_no"],
+        },
+    )
+    assert scm_sync_jobs.run_due_jobs() == 1
+    state = client.get(f"/api/contracts/{approved['id']}").json()["scm_sync"]
+    assert state["status"] == "succeeded"
+    assert state["scm_contract_id"] == 55

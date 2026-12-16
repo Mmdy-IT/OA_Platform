@@ -16,8 +16,8 @@ DEFAULT_DB_BACKEND = "mysql"
 
 @lru_cache(maxsize=1)
 def _read_config() -> ConfigParser:
-    parser = ConfigParser(interpolation=None)
     path = Path(os.getenv("OA_CONFIG_FILE", str(DEFAULT_CONFIG_PATH)))
+    parser = ConfigParser(interpolation=None)
     if path.exists():
         parser.read(path, encoding="utf-8-sig")
     return parser
@@ -86,7 +86,7 @@ def get_database_name() -> str:
 
 def get_session_ttl_hours() -> int:
     value = os.getenv("OA_SESSION_HOURS") or get_setting(
-        "session", "ttl_hours", "OA_SESSION_HOURS", "8"
+        "session", "ttl_hours", "OA_SESSION_HOURS", "720"
     )
     return max(int(value), 1)
 

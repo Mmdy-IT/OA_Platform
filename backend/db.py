@@ -31,6 +31,7 @@ TABLE_MAP = {
     "contracts": "oa_contracts",
     "contract_events": "oa_contract_events",
     "contract_attachments": "oa_contract_attachments",
+    "contract_scm_sync_jobs": "oa_contract_scm_sync_jobs",
     "approval_flows": "oa_approval_flows",
     "approval_flow_versions": "oa_approval_flow_versions",
     "contract_approvals": "oa_contract_approvals",
@@ -181,6 +182,43 @@ CREATE TABLE IF NOT EXISTS contract_attachments (
 
 CREATE INDEX IF NOT EXISTS idx_contract_attachments_contract
     ON contract_attachments(contract_id, id);
+
+CREATE TABLE IF NOT EXISTS contract_scm_sync_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_id INTEGER NOT NULL REFERENCES contracts(id) ON DELETE CASCADE,
+    target_contract_id INTEGER NOT NULL REFERENCES contracts(id) ON DELETE CASCADE,
+    sync_key TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN (
+            'pending', 'processing', 'retry_wait', 'succeeded',
+            'failed', 'blocked', 'canceled'
+        )),
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 8,
+    next_retry_at TEXT,
+    locked_until TEXT,
+    worker_id TEXT NOT NULL DEFAULT '',
+    last_error_code TEXT NOT NULL DEFAULT '',
+    last_error_message TEXT NOT NULL DEFAULT '',
+    last_http_status INTEGER,
+    scm_contract_id INTEGER,
+    result_json TEXT NOT NULL DEFAULT '{}',
+    snapshot_json TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    pdf_path TEXT NOT NULL DEFAULT '',
+    pdf_sha256 TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    finished_at TEXT,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_contract_scm_sync_jobs_contract
+    ON contract_scm_sync_jobs(contract_id, id);
+CREATE INDEX IF NOT EXISTS idx_contract_scm_sync_jobs_target
+    ON contract_scm_sync_jobs(target_contract_id, id);
+CREATE INDEX IF NOT EXISTS idx_contract_scm_sync_jobs_due
+    ON contract_scm_sync_jobs(status, next_retry_at);
 
 CREATE TABLE IF NOT EXISTS approval_flows (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
