@@ -22,6 +22,7 @@ export const PARTY_ATTRIBUTE_META: PartyAttributeMeta[] = [
   { attribute: "bank_branch_code", field: "bank_branch_code", label: "行号" },
   { attribute: "tax_number", field: "tax_number", label: "税号" },
   { attribute: "contact_address", field: "contact_address", label: "联系地址" },
+  { attribute: "contact_phone", field: "contact_phone", label: "联系方式" },
 ];
 
 export const PARTY_SIDE_LABEL: Record<PartySide, string> = {
@@ -113,25 +114,12 @@ export const SYSTEM_PARTY_FIELDS: Array<{
       required: false,
       hint: `请手动填写${sideLabel}联系人。`,
     },
-    {
-      side,
-      role: "" as const,
-      key: SYSTEM_PARTY_FIELD_KEYS[side].contact_phone,
-      label: `${sideLabel}联系方式`,
-      required: false,
-      hint: `请手动填写${sideLabel}联系方式，不再从主体库自动带出。`,
-    },
   ];
 });
 
 const SYSTEM_MANUAL_FIELD_KEYS = new Set(
   SYSTEM_PARTY_FIELDS.filter((item) => !item.role).map((item) => item.key),
 );
-
-const LEGACY_CONTACT_PHONE_ROLES = new Set([
-  "party_a_contact_phone",
-  "party_b_contact_phone",
-]);
 
 const PARTY_ROLES = new Set<string>(
   (["party_a", "party_b"] as PartySide[]).flatMap((side) =>
@@ -153,6 +141,7 @@ const ATTRIBUTE_PATTERNS: { attribute: PartyAttribute; pattern: RegExp }[] = [
   { attribute: "bank_branch_code", pattern: /联行号|银行行号|行号|bank_branch|branch_code/ },
   { attribute: "account_name", pattern: /户名|账户名|account_name|accountname/ },
   { attribute: "contact_address", pattern: /联系地址|注册地址|地址|address/ },
+  { attribute: "contact_phone", pattern: /联系方式|联系电话|联系手机|手机号|电话|phone|mobile/ },
   { attribute: "name", pattern: /主体名称|名称|全称|name/ },
 ];
 
@@ -253,9 +242,6 @@ export function ensureSystemPartyFields(fields: TemplateField[]): TemplateField[
     );
     if (manualDefinition) {
       return { ...field, auto_fill: "" as const, label: manualDefinition.label };
-    }
-    if (LEGACY_CONTACT_PHONE_ROLES.has(String(field.auto_fill || ""))) {
-      return { ...field, auto_fill: "" as const };
     }
     const role = resolveAutoFill(field);
     if (isPartyAutoFillRole(role) && field.auto_fill !== role) {

@@ -247,3 +247,46 @@ def test_template_accepts_warehouse_auto_fill(client, login_as):
         "warehouse_short_name",
         "warehouse_address",
     ]
+
+
+def test_template_accepts_party_contact_phone_auto_fill(client, login_as):
+    login_as(client, "legal", "Legal@123")
+    payload = {
+        "name": "联系方式联动测试合同",
+        "category": "采购类",
+        "description": "验证甲乙方联系方式自动带出",
+        "instructions": "选择主体后自动带出联系方式。",
+        "content": "<p>甲方：{{甲方}} {{甲方联系方式}}</p><p>乙方：{{乙方}} {{乙方联系方式}}</p>",
+        "fields": [
+            {
+                "key": "甲方",
+                "label": "甲方名称",
+                "auto_fill": "party_a_name",
+            },
+            {
+                "key": "甲方联系方式",
+                "label": "甲方联系方式",
+                "auto_fill": "party_a_contact_phone",
+            },
+            {
+                "key": "乙方",
+                "label": "乙方名称",
+                "auto_fill": "party_b_name",
+            },
+            {
+                "key": "乙方联系方式",
+                "label": "乙方联系方式",
+                "auto_fill": "party_b_contact_phone",
+            },
+        ],
+    }
+
+    response = client.post("/api/templates", json=payload)
+
+    assert response.status_code == 201, response.text
+    assert [field["auto_fill"] for field in response.json()["fields"]] == [
+        "party_a_name",
+        "party_a_contact_phone",
+        "party_b_name",
+        "party_b_contact_phone",
+    ]
