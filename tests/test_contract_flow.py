@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
 
 from backend import contract_archive, party_db, seed
-from backend.contract_number import contract_serial_number
 from backend.pdf import (
     _contract_document_values,
     _format_field_values,
@@ -52,7 +50,7 @@ def test_business_to_legal_contract_flow(client, login_as):
     assert created.status_code == 201, created.text
     contract = created.json()
     assert contract["status"] == "draft"
-    assert re.fullmatch(r"TEST\d{12}", contract["contract_no"])
+    assert re.fullmatch(r"TESTA\d{5}-TESTB\d{5}", contract["contract_no"])
 
     submitted = client.post(f"/api/contracts/{contract['id']}/submit")
     assert submitted.status_code == 200, submitted.text
@@ -72,9 +70,14 @@ def test_business_to_legal_contract_flow(client, login_as):
     assert admin_approved.json()["status"] == "approved"
 
     login_as(client, "business", "Business@123")
+    second_values = {**values, "party_b": "测试乙方二"}
     legal_contract_response = client.post(
         "/api/contracts",
-        json={"template_id": template["id"], "title": "法务审批测试合同", "field_values": values},
+        json={
+            "template_id": template["id"],
+            "title": "法务审批测试合同",
+            "field_values": second_values,
+        },
     )
     assert legal_contract_response.status_code == 201, legal_contract_response.text
     legal_contract = legal_contract_response.json()
@@ -100,11 +103,18 @@ def test_business_to_legal_contract_flow(client, login_as):
     assert len(pdf.content) > 10_000
 
 
-def test_contract_number_uses_party_code_and_daily_sequence(client, login_as, monkeypatch):
+def test_contract_number_uses_party_a_and_party_b_codes(
+    client, login_as, monkeypatch
+):
+    party_codes = {
+        "测试甲方": "HZMMDY",
+        "测试乙方": "JINYA",
+        "测试丙方": "YIHE",
+    }
     monkeypatch.setattr(
         party_db,
         "party_code_for_party",
-        lambda entity_name, party_type="甲方": "MMDY-",
+        lambda entity_name, party_type="甲方": party_codes.get(entity_name, ""),
     )
     login_as(client, "legal", "Legal@123")
     created_template = client.post(
@@ -115,7 +125,7 @@ def test_contract_number_uses_party_code_and_daily_sequence(client, login_as, mo
             "category": "测试类",
             "description": "",
             "instructions": "",
-            "content": "<p>{{甲方}}</p>",
+            "content": "<p>{{甲方}} / {{乙方}}</p>",
             "fields": [
                 {
                     "key": "甲方",
@@ -126,21 +136,30 @@ def test_contract_number_uses_party_code_and_daily_sequence(client, login_as, mo
                     "placeholder": "",
                     "options": [],
                     "auto_fill": "party_a_name",
-                }
+                },
+                {
+                    "key": "乙方",
+                    "label": "乙方名称",
+                    "type": "text",
+                    "required": False,
+                    "hint": "",
+                    "placeholder": "",
+                    "options": [],
+                    "auto_fill": "party_b_name",
+                },
             ],
         },
     )
     assert created_template.status_code == 201, created_template.text
     template = created_template.json()
     login_as(client, "business", "Business@123")
-    today = datetime.now().strftime("%Y%m%d")
 
     first = client.post(
         "/api/contracts",
         json={
             "template_id": template["id"],
             "title": "编号规则测试一",
-            "field_values": {"甲方": "测试甲方"},
+            "field_values": {"甲方": "测试甲方", "乙方": "测试乙方"},
         },
     )
     second = client.post(
@@ -148,14 +167,25 @@ def test_contract_number_uses_party_code_and_daily_sequence(client, login_as, mo
         json={
             "template_id": template["id"],
             "title": "编号规则测试二",
-            "field_values": {"甲方": "测试甲方"},
+            "field_values": {"甲方": "测试甲方", "乙方": "测试丙方"},
+        },
+    )
+    duplicate = client.post(
+        "/api/contracts",
+        json={
+            "template_id": template["id"],
+            "title": "编号规则重复测试",
+            "field_values": {"甲方": "测试甲方", "乙方": "测试乙方"},
         },
     )
 
     assert first.status_code == 201, first.text
     assert second.status_code == 201, second.text
-    assert first.json()["contract_no"] == f"MMDY-{today}0001"
-    assert second.json()["contract_no"] == f"MMDY-{today}0002"
+    assert first.json()["contract_no"] == "HZMMDY-JINYA"
+    assert first.json()["contract_code"] == "HZMMDY"
+    assert second.json()["contract_no"] == "HZMMDY-YIHE"
+    assert duplicate.status_code == 409
+    assert "已存在" in duplicate.json()["detail"]
 
 
 def test_new_template_category_is_stored_and_returned_as_option(client, login_as):
@@ -185,7 +215,7 @@ def test_new_template_category_is_stored_and_returned_as_option(client, login_as
     assert contract.json()["template_category"] == "自定义分类"
 
 
-def test_contract_creation_requires_party_number(client, login_as, monkeypatch):
+def test_contract_creation_requires_party_a_code(client, login_as, monkeypatch):
     login_as(client, "legal", "Legal@123")
     template = client.post(
         "/api/templates",
@@ -227,6 +257,52 @@ def test_contract_creation_requires_party_number(client, login_as, monkeypatch):
     )
 
     assert response.status_code == 422
+    assert "主体编码" in response.json()["detail"]
+
+
+def test_contract_creation_requires_party_b_code(client, login_as, monkeypatch):
+    login_as(client, "legal", "Legal@123")
+    template = client.post(
+        "/api/templates",
+        json={
+            "name": "乙方编码缺失测试模板",
+            "category": "测试类",
+            "description": "",
+            "instructions": "",
+            "content": "<p>{{乙方}}</p>",
+            "fields": [
+                {
+                    "key": "乙方",
+                    "label": "乙方名称",
+                    "type": "text",
+                    "required": True,
+                    "hint": "",
+                    "placeholder": "",
+                    "options": [],
+                    "auto_fill": "party_b_name",
+                }
+            ],
+        },
+    )
+    assert template.status_code == 201, template.text
+    monkeypatch.setattr(
+        party_db,
+        "party_code_for_party",
+        lambda entity_name, party_type="甲方": "",
+    )
+
+    login_as(client, "business", "Business@123")
+    response = client.post(
+        "/api/contracts",
+        json={
+            "template_id": template.json()["id"],
+            "title": "乙方编码缺失合同",
+            "field_values": {"乙方": "未配置编码乙方"},
+        },
+    )
+
+    assert response.status_code == 422
+    assert "乙方主体" in response.json()["detail"]
     assert "主体编码" in response.json()["detail"]
 
 
@@ -293,7 +369,7 @@ def test_contract_record_syncs_through_status_transitions(client, login_as, monk
             "field_values": values,
         },
     ).json()
-    assert contract_serial_number(contract["contract_no"]) == contract["contract_no"][-4:]
+    assert re.fullmatch(r"TESTA\d{5}-TESTB\d{5}", contract["contract_no"])
     assert archived[-1]["contract_status"] == "draft"
 
     updated = client.put(
@@ -348,7 +424,7 @@ def test_contract_record_syncs_through_status_transitions(client, login_as, monk
     payload = archived[-1]
     assert payload["oa_contract_id"] == contract["id"]
     assert payload["contract_no"] == contract["contract_no"]
-    assert payload["contract_code"] == "TEST"
+    assert re.fullmatch(r"TESTA\d{5}", payload["contract_code"])
     assert payload["contract_category"] == template["category"]
     assert payload["contract_name"] == "归档状态流转测试合同"
     assert payload["initiator_name"] == "陈晨 · 商务经理"

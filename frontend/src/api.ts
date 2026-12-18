@@ -19,6 +19,7 @@ import type {
   Contract,
   ContractScmSync,
   ContractAttachment,
+  ContractTableImage,
   ContractApproverRequirement,
   GenericApprovalDefinition,
   GenericApprovalRequest,
@@ -707,6 +708,17 @@ export const api = {
       method: "POST",
       body: form,
     });
+  },
+  uploadContractInlineImage: (id: number | string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<{ item: ContractTableImage }>(
+      `/contracts/${id}/inline-images`,
+      {
+        method: "POST",
+        body: form,
+      },
+    );
   },
   deleteContractAttachment: (id: number) =>
     request<{ ok: boolean }>(`/attachments/${id}`, { method: "DELETE" }),

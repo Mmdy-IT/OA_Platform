@@ -3,13 +3,22 @@ from __future__ import annotations
 import html as html_module
 import re
 from html.parser import HTMLParser
-from typing import Iterable
+from pathlib import Path
+from typing import Callable, Iterable
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.platypus import HRFlowable, Paragraph, Spacer, Table, TableStyle
+from reportlab.lib.utils import ImageReader
+from reportlab.platypus import (
+    HRFlowable,
+    Image as ReportLabImage,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle,
+)
 
 from .richtext import BLANK, PLACEHOLDER_RE
 
@@ -168,6 +177,14 @@ def _is_block(node: "_Node | str") -> bool:
     return isinstance(node, _Node) and (node.tag in _BLOCK_TAGS or node.tag in _CONTAINER_TAGS)
 
 
+def _contains_image(node: "_Node | str") -> bool:
+    if not isinstance(node, _Node):
+        return False
+    if node.tag == "img":
+        return True
+    return any(_contains_image(child) for child in node.children)
+
+
 class _Renderer:
     def __init__(
         self,
@@ -179,6 +196,8 @@ class _Renderer:
         base_leading: float,
         base_color: str,
         content_width: float,
+        image_resolver: Callable[[_Node], Path | None] | None = None,
+        max_image_height: float = 150.0,
     ) -> None:
         self.values = values
         self.body_font = body_font
@@ -188,6 +207,8 @@ class _Renderer:
         self.base_leading = base_leading
         self.base_color = colors.HexColor(base_color)
         self.content_width = content_width
+        self.image_resolver = image_resolver
+        self.max_image_height = max_image_height
         self._style_seq = 0
         self._cell_depth = 0
 
@@ -222,11 +243,17 @@ class _Renderer:
 
     def render_node(self, node: _Node, level: int) -> list:
         tag = node.tag
+        if tag == "img":
+            return [self.image_flowable(node, self.content_width)]
         if tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
             return [self.heading(node)]
         if tag == "p":
+            if _contains_image(node):
+                return self.render_media_block(node, self.content_width)
             return [self.paragraph(node)]
         if tag == "div":
+            if _contains_image(node):
+                return self.render_media_block(node, self.content_width)
             if any(_is_block(child) for child in node.children):
                 flowables: list = []
                 for child in node.children:
@@ -263,6 +290,77 @@ class _Renderer:
             return [self.paragraph_from_inline([node])]
         markup = self.inline_children(node.children)
         return [Paragraph(markup, self.paragraph_style(None, "body"))] if markup.strip() else []
+
+    def image_flowable(
+        self,
+        node: _Node,
+        max_width: float,
+        max_height: float | None = None,
+    ):
+        path: Path | None = None
+        if self.image_resolver is not None:
+            try:
+                path = self.image_resolver(node)
+            except Exception:
+                path = None
+        if path is None or not path.is_file():
+            return Paragraph(
+                "[图片无法加载]",
+                self.paragraph_style(None, "body", indent_default=False),
+            )
+        try:
+            reader = ImageReader(str(path))
+            width, height = reader.getSize()
+        except Exception:
+            return Paragraph(
+                "[图片无法加载]",
+                self.paragraph_style(None, "body", indent_default=False),
+            )
+        if width <= 0 or height <= 0:
+            return Paragraph(
+                "[图片无法加载]",
+                self.paragraph_style(None, "body", indent_default=False),
+            )
+        limit_width = max(12.0, max_width)
+        limit_height = max(24.0, max_height or self.max_image_height)
+        scale = min(limit_width / width, limit_height / height, 1.0)
+        image = ReportLabImage(
+            str(path),
+            width=width * scale,
+            height=height * scale,
+        )
+        image.hAlign = "CENTER"
+        return image
+
+    def render_media_block(self, node: _Node, max_width: float) -> list:
+        flowables: list = []
+        inline_nodes: list[_Node | str] = []
+
+        def flush_inline() -> None:
+            if not inline_nodes:
+                return
+            markup = self.inline_children(inline_nodes)
+            inline_nodes.clear()
+            if markup.strip():
+                flowables.append(
+                    Paragraph(
+                        markup,
+                        self.paragraph_style(node, "body", indent_default=False),
+                    )
+                )
+
+        for child in node.children:
+            if isinstance(child, _Node) and child.tag == "img":
+                flush_inline()
+                flowables.append(self.image_flowable(child, max_width))
+                continue
+            if isinstance(child, _Node) and _contains_image(child):
+                flush_inline()
+                flowables.extend(self.render_media_block(child, max_width))
+                continue
+            inline_nodes.append(child)
+        flush_inline()
+        return flowables or [Spacer(1, self.base_size * 0.6)]
 
     # ------------------------------------------------------------------ text
     def render_text(self, text: str) -> str:
@@ -469,13 +567,10 @@ class _Renderer:
 
     # ------------------------------------------------------------------ tables
     def render_table(self, node: _Node) -> list:
-        rows: list[list] = []
-        spans: list[tuple] = []
-        occupied: set[tuple[int, int]] = set()
+        row_nodes: list[_Node] = []
         col_widths: list[float] | None = None
         header_rows = 0
 
-        row_nodes: list[_Node] = []
         for section in node.children:
             if not isinstance(section, _Node):
                 continue
@@ -493,6 +588,32 @@ class _Renderer:
             elif section.tag == "tr":
                 row_nodes.append(section)
 
+        if not row_nodes:
+            return []
+
+        def row_column_count(row_node: _Node) -> int:
+            count = 0
+            for cell_node in row_node.children:
+                if not isinstance(cell_node, _Node) or cell_node.tag not in {"td", "th"}:
+                    continue
+                try:
+                    colspan = max(1, int(cell_node.attrs.get("colspan") or 1))
+                except ValueError:
+                    colspan = 1
+                count += min(colspan, 12)
+            return max(1, count)
+
+        max_columns = max(row_column_count(row_node) for row_node in row_nodes)
+        if col_widths and len(col_widths) == max_columns:
+            widths = [max(12.0, ratio) for ratio in col_widths]
+            total = sum(widths)
+            widths = [width / total * self.content_width for width in widths]
+        else:
+            widths = [self.content_width / max_columns] * max_columns
+
+        rows: list[list] = []
+        spans: list[tuple] = []
+        occupied: set[tuple[int, int]] = set()
         for row_index, row_node in enumerate(row_nodes):
             cells: list = []
             column = 0
@@ -515,7 +636,9 @@ class _Renderer:
                     spans.append(
                         ("SPAN", (column, row_index), (column + colspan - 1, row_index + rowspan - 1))
                     )
-                cells.append(self._cell_flowables(cell_node))
+                spanned_width = sum(widths[column : column + colspan])
+                cell_width = max(12.0, spanned_width - 10.0)
+                cells.append(self._cell_flowables(cell_node, cell_width))
                 for _ in range(colspan - 1):
                     cells.append("")
                 column += colspan
@@ -527,16 +650,9 @@ class _Renderer:
 
         if not rows:
             return []
-        max_columns = max(len(row) for row in rows)
         for row in rows:
             while len(row) < max_columns:
                 row.append("")
-        if col_widths and len(col_widths) == max_columns:
-            widths = [max(12.0, ratio) for ratio in col_widths]
-            total = sum(widths)
-            widths = [width / total * self.content_width for width in widths]
-        else:
-            widths = [self.content_width / max_columns] * max_columns
 
         table = Table(rows, colWidths=widths, repeatRows=header_rows)
         commands = [
@@ -568,7 +684,7 @@ class _Renderer:
             return None
         return values
 
-    def _cell_flowables(self, node: _Node) -> list:
+    def _cell_flowables(self, node: _Node, max_width: float) -> list:
         self._cell_depth += 1
         try:
             flowables: list = []
@@ -576,6 +692,12 @@ class _Renderer:
                 if isinstance(child, str):
                     if child.strip():
                         flowables.append(self.paragraph_from_inline([child], indent_default=False))
+                    continue
+                if child.tag == "img":
+                    flowables.append(self.image_flowable(child, max_width))
+                    continue
+                if _contains_image(child):
+                    flowables.extend(self.render_media_block(child, max_width))
                     continue
                 if child.tag in _BLOCK_TAGS or child.tag in _CONTAINER_TAGS:
                     flowables.extend(self.render_node(child, 0))
@@ -608,6 +730,8 @@ def build_html_flowables(
     base_leading: float = 19.0,
     base_color: str = "#202b3b",
     content_width: float = 170 * mm,
+    image_resolver: Callable[[_Node], Path | None] | None = None,
+    max_image_height: float = 150.0,
 ) -> list:
     root = _parse_html(content)
     renderer = _Renderer(
@@ -619,5 +743,7 @@ def build_html_flowables(
         base_leading,
         base_color,
         content_width,
+        image_resolver=image_resolver,
+        max_image_height=max_image_height,
     )
     return renderer.build(root)

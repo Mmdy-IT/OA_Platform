@@ -4,6 +4,7 @@ import {
   EditOutlined,
   FileProtectOutlined,
   InfoCircleOutlined,
+  PictureOutlined,
   PlusOutlined,
   SaveOutlined,
   SendOutlined,
@@ -17,6 +18,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api";
 import type {
   ContractTableAdjustments,
+  ContractTableImage,
   ContractTableNewRow,
   ContractTableRow,
   ContractApproverRequirement,
@@ -27,6 +29,7 @@ import type {
   WarehouseInfo,
 } from "../types";
 import {
+  contractInlineImageUrl,
   extractPlaceholderKeys,
   inspectContractTables,
   isNewContractTableRow,
@@ -72,6 +75,14 @@ import {
 import { ContractPaper } from "./ContractPaper";
 import { ContractAttachments } from "./ContractAttachments";
 
+const INLINE_IMAGE_ACCEPT =
+  ".jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff";
+const INLINE_IMAGE_EXTENSIONS =
+  /\.(jpe?g|png|webp|bmp|tiff?)$/i;
+const MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_INLINE_IMAGES_PER_CELL = 3;
+const MAX_INLINE_IMAGES_PER_CONTRACT = 30;
+
 function newTableRowId(): string {
   return `row-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -97,6 +108,54 @@ function applyAutoTableRows(
   });
 }
 
+function hydrateRowImages(
+  rawImages: ContractTableNewRow["images"],
+  columnCount: number,
+): Record<string, ContractTableImage[]> | undefined {
+  if (!rawImages || typeof rawImages !== "object") return undefined;
+  const next: Record<string, ContractTableImage[]> = {};
+  for (const [rawColumn, rawItems] of Object.entries(rawImages)) {
+    const column = Number(rawColumn);
+    if (
+      !Number.isInteger(column) ||
+      column < 0 ||
+      column >= columnCount ||
+      !Array.isArray(rawItems)
+    ) {
+      continue;
+    }
+    const items: ContractTableImage[] = [];
+    for (const rawItem of rawItems.slice(0, MAX_INLINE_IMAGES_PER_CELL)) {
+      if (!rawItem || typeof rawItem !== "object") continue;
+      const id = String((rawItem as { id?: unknown }).id || "").toLowerCase();
+      if (!/^[0-9a-f]{32}$/.test(id)) continue;
+      const source = rawItem as Partial<ContractTableImage>;
+      items.push({
+        id,
+        name: String(source.name || "图片").slice(0, 255),
+        size: Number.isFinite(Number(source.size)) ? Math.max(0, Number(source.size)) : 0,
+        width: Number.isFinite(Number(source.width)) ? Math.max(0, Number(source.width)) : 0,
+        height: Number.isFinite(Number(source.height)) ? Math.max(0, Number(source.height)) : 0,
+      });
+    }
+    if (items.length) next[String(column)] = items;
+  }
+  return Object.keys(next).length ? next : undefined;
+}
+
+function countInlineImages(adjustments: ContractTableAdjustments): number {
+  let total = 0;
+  for (const rows of Object.values(adjustments)) {
+    for (const row of rows) {
+      if (!isNewContractTableRow(row) || !row.images) continue;
+      for (const images of Object.values(row.images)) {
+        total += images.length;
+      }
+    }
+  }
+  return total;
+}
+
 function hydrateTableAdjustments(
   content: string,
   adjustments: ContractTableAdjustments,
@@ -111,12 +170,14 @@ function hydrateTableAdjustments(
       model,
       rows.map((row) => {
         if (isNewContractTableRow(row)) {
+          const images = hydrateRowImages(row.images, model.columnCount);
           return {
             id: row.id || newTableRowId(),
             cells: Array.from(
               { length: model.columnCount },
               (_, cellIndex) => String(row.cells[cellIndex] || ""),
             ),
+            ...(images ? { images } : {}),
           };
         }
         if (row === null) {
@@ -194,6 +255,15 @@ export function ContractComposer({
   const [draggedRow, setDraggedRow] = useState<{ table: number; position: number } | null>(null);
   const [dropTarget, setDropTarget] = useState<{ table: number; position: number } | null>(null);
   const dragStateRef = useRef<{ table: number; from: number; to: number } | null>(null);
+  const inlineImageInputRef = useRef<HTMLInputElement>(null);
+  const [inlineImageTarget, setInlineImageTarget] = useState<{
+    table: number;
+    rowId: string;
+    cellIndex: number;
+  } | null>(null);
+  const [inlineImageUploadingKey, setInlineImageUploadingKey] = useState<
+    string | null
+  >(null);
   const [errors, setErrors] = useState<Set<string>>(new Set());
   const [previewFieldKey, setPreviewFieldKey] = useState<string | null>(null);
   const [busy, setBusy] = useState<"draft" | "submit" | null>(null);
@@ -538,6 +608,180 @@ export function ContractComposer({
     const next = [...rows];
     next[position] = { ...row, cells };
     setRowsForTable(model, next);
+  };
+
+  const appendInlineImageToRow = (
+    tableIndex: number,
+    rowId: string,
+    cellIndex: number,
+    image: ContractTableImage,
+  ) => {
+    const model = tableModels.find((item) => item.index === tableIndex);
+    if (!model) return;
+    setTableAdjustments((current) => {
+      const key = String(model.index);
+      const currentRows = current[key] || model.bodyRows;
+      const nextRows = currentRows.map((row) => {
+        if (!isNewContractTableRow(row) || row.id !== rowId) return row;
+        const images = { ...(row.images || {}) };
+        const cellKey = String(cellIndex);
+        images[cellKey] = [
+          ...(images[cellKey] || []),
+          image,
+        ].slice(0, MAX_INLINE_IMAGES_PER_CELL);
+        return { ...row, images };
+      });
+      return { ...current, [key]: applyAutoTableRows(model, nextRows) };
+    });
+  };
+
+  const removeInlineImageFromRow = (
+    model: ContractTableModel,
+    position: number,
+    cellIndex: number,
+    imageId: string,
+  ) => {
+    const rows = rowsForTable(model);
+    const row = rows[position];
+    if (!isNewContractTableRow(row)) return;
+    const nextImages = { ...(row.images || {}) };
+    const cellKey = String(cellIndex);
+    const remaining = (nextImages[cellKey] || []).filter(
+      (image) => image.id !== imageId,
+    );
+    if (remaining.length) nextImages[cellKey] = remaining;
+    else delete nextImages[cellKey];
+    const updatedRow: ContractTableNewRow = {
+      id: row.id,
+      cells: row.cells,
+    };
+    if (Object.keys(nextImages).length) updatedRow.images = nextImages;
+    const next = [...rows];
+    next[position] = updatedRow;
+    setRowsForTable(model, next);
+  };
+
+  const openInlineImagePicker = (
+    model: ContractTableModel,
+    position: number,
+    cellIndex: number,
+  ) => {
+    const rows = rowsForTable(model);
+    const row = rows[position];
+    if (!isNewContractTableRow(row)) return;
+    const existingCount = (row.images?.[String(cellIndex)] || []).length;
+    if (existingCount >= MAX_INLINE_IMAGES_PER_CELL) {
+      message.warning(
+        `每个单元格最多上传 ${MAX_INLINE_IMAGES_PER_CELL} 张图片`,
+      );
+      return;
+    }
+    setInlineImageTarget({
+      table: model.index,
+      rowId: row.id,
+      cellIndex,
+    });
+    inlineImageInputRef.current?.click();
+  };
+
+  const handleInlineImageFiles = async (
+    event: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+    const target = inlineImageTarget;
+    setInlineImageTarget(null);
+    if (!target || !files.length) return;
+
+    const model = tableModels.find((item) => item.index === target.table);
+    if (!model) return;
+    const currentRows =
+      tableAdjustments[String(model.index)] || model.bodyRows;
+    const currentRow = currentRows.find(
+      (row) => isNewContractTableRow(row) && row.id === target.rowId,
+    );
+    if (!currentRow || !isNewContractTableRow(currentRow)) {
+      message.error("目标行已不存在，请重新操作");
+      return;
+    }
+    const existingCount = (
+      currentRow.images?.[String(target.cellIndex)] || []
+    ).length;
+    const remainingSlots = Math.max(
+      0,
+      MAX_INLINE_IMAGES_PER_CELL - existingCount,
+    );
+    if (!remainingSlots) {
+      message.warning(
+        `每个单元格最多上传 ${MAX_INLINE_IMAGES_PER_CELL} 张图片`,
+      );
+      return;
+    }
+
+    const validFiles: File[] = [];
+    for (const file of files) {
+      if (!INLINE_IMAGE_EXTENSIONS.test(file.name)) {
+        message.error(
+          `${file.name}：仅支持 JPG、PNG、WebP、BMP、TIFF 图片`,
+        );
+        continue;
+      }
+      if (file.size > MAX_INLINE_IMAGE_BYTES) {
+        message.error(`${file.name} 超过 10MB，无法上传`);
+        continue;
+      }
+      validFiles.push(file);
+    }
+    if (!validFiles.length) return;
+    if (validFiles.length > remainingSlots) {
+      message.warning(
+        `每个单元格最多 ${MAX_INLINE_IMAGES_PER_CELL} 张图片，本次仅上传前 ${remainingSlots} 张`,
+      );
+    }
+    const selectedFiles = validFiles.slice(0, remainingSlots);
+    const totalImages = countInlineImages(tableAdjustments);
+    if (totalImages + selectedFiles.length > MAX_INLINE_IMAGES_PER_CONTRACT) {
+      message.warning(
+        `每份合同最多上传 ${MAX_INLINE_IMAGES_PER_CONTRACT} 张表格图片`,
+      );
+      return;
+    }
+
+    const uploadKey = `${target.table}:${target.rowId}:${target.cellIndex}`;
+    setInlineImageUploadingKey(uploadKey);
+    try {
+      let targetId = attachmentContractId || contractId;
+      if (!targetId) {
+        if (!onEnsureAttachmentContract) {
+          throw new Error("请先保存合同草稿后再上传图片");
+        }
+        targetId = await ensureAttachmentContract();
+      }
+      let uploadedCount = 0;
+      for (const file of selectedFiles) {
+        const result = await api.uploadContractInlineImage(targetId, file);
+        appendInlineImageToRow(
+          target.table,
+          target.rowId,
+          target.cellIndex,
+          result.item,
+        );
+        uploadedCount += 1;
+      }
+      if (uploadedCount) {
+        message.success(`已上传 ${uploadedCount} 张图片，保存合同后生效`);
+      }
+    } catch (caught) {
+      message.error(
+        caught instanceof ApiError
+          ? caught.message
+          : caught instanceof Error
+            ? caught.message
+            : "图片上传失败",
+      );
+    } finally {
+      setInlineImageUploadingKey(null);
+    }
   };
 
   const rowAtPoint = (x: number, y: number) => {
@@ -962,10 +1206,18 @@ export function ContractComposer({
                   <small>{tableModels.length} 张表格 · 可增删、拖拽排序</small>
                 </div>
                 <div className="contract-table-editor">
+                  <input
+                    ref={inlineImageInputRef}
+                    type="file"
+                    hidden
+                    multiple
+                    accept={INLINE_IMAGE_ACCEPT}
+                    onChange={handleInlineImageFiles}
+                  />
                   <div className="contract-table-editor-note">
                     <TableOutlined />
                     <span>
-                      表格列与表头由法务锁定。新增正文行可直接填写各列内容；拖拽左侧行号图标可调整行顺序。
+                      表格列与表头由法务锁定。新增正文行可直接填写各列内容；单元格右侧图片按钮可为该行上传产品图片（JPG/PNG/WebP，单张不超过 10MB，每格最多 3 张），图片会自动转为 WebP 并同步到正文预览和正式 PDF。拖拽左侧行号图标可调整行顺序。
                       {tableModels.some((model) => model.columnRoles.sequence !== null) &&
                         " 序号列会按数据行顺序自动生成。"}
                       {tableModels.some(
@@ -1032,30 +1284,113 @@ export function ContractComposer({
                                         model.columnRoles.total === cellIndex &&
                                         model.columnRoles.quantity !== null &&
                                         model.columnRoles.unitPrice !== null;
+                                      const cellImages =
+                                        source.images?.[String(cellIndex)] || [];
+                                      const uploadKey = `${model.index}:${source.id}:${cellIndex}`;
+                                      const uploadingThis =
+                                        inlineImageUploadingKey === uploadKey;
+                                      const imageUploadDisabled =
+                                        calculatedSequence ||
+                                        calculatedTotal ||
+                                        cellImages.length >=
+                                          MAX_INLINE_IMAGES_PER_CELL ||
+                                        (inlineImageUploadingKey !== null &&
+                                          !uploadingThis);
+                                      const imageContractRef =
+                                        attachmentContractId || contractId;
                                       return (
-                                        <Input
+                                        <div
+                                          className="contract-table-cell-editor"
                                           key={cellIndex}
-                                          size="small"
-                                          value={source.cells[cellIndex] || ""}
-                                          placeholder={
-                                            calculatedSequence
-                                              ? "自动生成"
-                                              : calculatedTotal
-                                                ? "自动计算"
-                                                : model.columnLabels[cellIndex]
-                                          }
-                                          aria-label={`${model.columnLabels[cellIndex]}，第 ${position + 1} 行`}
-                                          maxLength={500}
-                                          readOnly={calculatedSequence || calculatedTotal}
-                                          onChange={(event) =>
-                                            updateTableRowCell(
-                                              model,
-                                              position,
-                                              cellIndex,
-                                              event.target.value,
-                                            )
-                                          }
-                                        />
+                                        >
+                                          <Input
+                                            size="small"
+                                            value={source.cells[cellIndex] || ""}
+                                            placeholder={
+                                              calculatedSequence
+                                                ? "自动生成"
+                                                : calculatedTotal
+                                                  ? "自动计算"
+                                                  : model.columnLabels[cellIndex]
+                                            }
+                                            aria-label={`${model.columnLabels[cellIndex]}，第 ${position + 1} 行`}
+                                            maxLength={500}
+                                            readOnly={calculatedSequence || calculatedTotal}
+                                            suffix={
+                                              <Button
+                                                type="text"
+                                                size="small"
+                                                className="contract-table-cell-image-btn"
+                                                icon={<PictureOutlined />}
+                                                loading={uploadingThis}
+                                                disabled={imageUploadDisabled}
+                                                title={
+                                                  calculatedSequence || calculatedTotal
+                                                    ? "自动计算列无需上传图片"
+                                                    : cellImages.length >=
+                                                        MAX_INLINE_IMAGES_PER_CELL
+                                                      ? `每个单元格最多 ${MAX_INLINE_IMAGES_PER_CELL} 张图片`
+                                                      : "上传产品图片（JPG/PNG/WebP，不超过 10MB）"
+                                                }
+                                                aria-label={`为${model.columnLabels[cellIndex]}上传图片`}
+                                                onClick={() =>
+                                                  openInlineImagePicker(
+                                                    model,
+                                                    position,
+                                                    cellIndex,
+                                                  )
+                                                }
+                                              />
+                                            }
+                                            onChange={(event) =>
+                                              updateTableRowCell(
+                                                model,
+                                                position,
+                                                cellIndex,
+                                                event.target.value,
+                                              )
+                                            }
+                                          />
+                                          {cellImages.length > 0 && (
+                                            <div className="contract-table-cell-images">
+                                              {cellImages.map((image) => (
+                                                <div
+                                                  className="contract-table-cell-thumb"
+                                                  key={image.id}
+                                                >
+                                                  <img
+                                                    src={
+                                                      contractInlineImageUrl(
+                                                        imageContractRef,
+                                                        image.id,
+                                                      ) || undefined
+                                                    }
+                                                    alt={image.name}
+                                                    width={image.width || undefined}
+                                                    height={image.height || undefined}
+                                                    loading="lazy"
+                                                  />
+                                                  <button
+                                                    type="button"
+                                                    className="contract-table-cell-thumb-remove"
+                                                    title={`移除图片 ${image.name}`}
+                                                    aria-label={`移除图片 ${image.name}`}
+                                                    onClick={() =>
+                                                      removeInlineImageFromRow(
+                                                        model,
+                                                        position,
+                                                        cellIndex,
+                                                        image.id,
+                                                      )
+                                                    }
+                                                  >
+                                                    <DeleteOutlined />
+                                                  </button>
+                                                </div>
+                                              ))}
+                                            </div>
+                                          )}
+                                        </div>
                                       );
                                     })}
                                   </div>
@@ -1154,6 +1489,7 @@ export function ContractComposer({
               fields={activeFields}
               tableAdjustments={tableAdjustments}
               contractNo={contractNo}
+              imageContractId={attachmentContractId || contractId}
               hideContractNumber={hideContractNumber}
               templateName={`${template.name} · ${template.version}`}
               activeFieldKey={previewFieldKey || undefined}

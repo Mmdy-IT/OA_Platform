@@ -28,6 +28,12 @@ def normalize_party_code(value: str) -> str:
     return code
 
 
+def build_contract_number(party_a_code: str, party_b_code: str) -> str:
+    party_a = normalize_party_code(party_a_code)
+    party_b = normalize_party_code(party_b_code)
+    return f"{party_a}-{party_b}"
+
+
 def next_contract_number(conn, contract_code: str, now: datetime | None = None) -> str:
     code = normalize_contract_code(contract_code or DEFAULT_CONTRACT_CODE)
     date_part = (now or datetime.now()).strftime("%Y%m%d")

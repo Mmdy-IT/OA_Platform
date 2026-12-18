@@ -22,6 +22,7 @@ from reportlab.platypus import (
     Spacer,
 )
 
+from . import db as db_module
 from .amounts import (
     apply_auto_amounts,
     apply_table_summary_totals,
@@ -29,6 +30,7 @@ from .amounts import (
     resolve_payment_base_amount,
 )
 from .field_validation import format_multi_select_value
+from .inline_images import INLINE_IMAGE_ID_RE
 from .warehouse_db import resolve_warehouse_values
 from .richpdf import build_html_flowables
 from .richtext import BLANK, CONTRACT_NUMBER_PLACEHOLDER, PLACEHOLDER_RE, is_html
@@ -251,6 +253,33 @@ def _xml_text(text: str) -> str:
     return escape(text).replace("\n", "<br/>")
 
 
+def _contract_image_resolver(contract_id: object):
+    try:
+        parsed_id = int(contract_id)
+    except (TypeError, ValueError):
+        return None
+    if parsed_id <= 0:
+        return None
+    root = (
+        Path(db_module.DATA_DIR) / "contract-inline-images" / str(parsed_id)
+    ).resolve()
+
+    def resolve(node) -> Path | None:
+        image_id = str(node.attrs.get("data-inline-image-id") or "").strip().lower()
+        if not INLINE_IMAGE_ID_RE.fullmatch(image_id):
+            source = str(node.attrs.get("src") or "").strip()
+            match = re.search(r"/inline-images/([0-9a-f]{32})\.webp$", source)
+            image_id = match.group(1) if match else ""
+        if not INLINE_IMAGE_ID_RE.fullmatch(image_id):
+            return None
+        candidate = (root / f"{image_id}.webp").resolve()
+        if root not in candidate.parents or not candidate.is_file():
+            return None
+        return candidate
+
+    return resolve
+
+
 def build_contract_pdf(contract: dict) -> bytes:
     _register_fonts()
     buffer = BytesIO()
@@ -318,6 +347,8 @@ def build_contract_pdf(contract: dict) -> bytes:
                 base_leading=19.0,
                 base_color="#202b3b",
                 content_width=A4[0] - 40 * mm,
+                image_resolver=_contract_image_resolver(contract.get("id")),
+                max_image_height=150.0,
             )
         )
     else:

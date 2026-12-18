@@ -10,6 +10,7 @@ import type { ContractTableAdjustments, TemplateField } from "../types";
 import {
   CONTRACT_NUMBER_PLACEHOLDER,
   applyTableAdjustments,
+  contractInlineImageUrl,
   escapeHtml,
   renderPlaceholderHtml,
   stripRichHeading,
@@ -24,6 +25,7 @@ interface ContractPaperProps {
   fields?: TemplateField[];
   tableAdjustments?: ContractTableAdjustments;
   contractNo?: string;
+  imageContractId?: number | string;
   hideContractNumber?: boolean;
   templateName?: string;
   highlight?: boolean;
@@ -39,6 +41,7 @@ export function ContractPaper({
   fields = [],
   tableAdjustments,
   contractNo,
+  imageContractId,
   hideContractNumber = false,
   templateName,
   highlight = true,
@@ -64,14 +67,28 @@ export function ContractPaper({
     () =>
       renderPlaceholderHtml(
         applyTableSummaryTotals(
-          applyTableAdjustments(stripRichHeading(content), tableAdjustments),
+          applyTableAdjustments(
+            stripRichHeading(content),
+            tableAdjustments,
+            imageContractId
+              ? (imageId) => contractInlineImageUrl(imageContractId, imageId)
+              : undefined,
+          ),
         ),
         renderedValues,
         fields,
         highlight,
         activeFieldKey,
       ),
-    [content, renderedValues, fields, highlight, tableAdjustments, activeFieldKey],
+    [
+      content,
+      renderedValues,
+      fields,
+      highlight,
+      tableAdjustments,
+      activeFieldKey,
+      imageContractId,
+    ],
   );
   const firstHeaderHtml = useMemo(() => {
     return [

@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify";
 import type {
   ContractTableAdjustments,
+  ContractTableImage,
   ContractTableNewRow,
   ContractTableRow,
   TemplateField,
@@ -35,20 +36,42 @@ export function isAutoPlaceholderKey(key: string): boolean {
 }
 
 const HTML_TAG_RE =
-  /<\/?(?:p|div|br|h[1-6]|strong|b|em|i|u|s|strike|span|font|table|thead|tbody|tfoot|tr|td|th|ul|ol|li|blockquote|hr|sub|sup|pre|colgroup|col)\b[^>]*>/i;
+  /<\/?(?:p|div|br|h[1-6]|strong|b|em|i|u|s|strike|span|font|table|thead|tbody|tfoot|tr|td|th|ul|ol|li|blockquote|hr|sub|sup|pre|colgroup|col|img)\b[^>]*>/i;
 
 const ALLOWED_TAGS = [
   "p", "div", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6",
   "strong", "b", "em", "i", "u", "s", "strike", "del", "span", "mark",
   "table", "thead", "tbody", "tfoot", "tr", "td", "th", "colgroup", "col",
-  "ul", "ol", "li", "blockquote", "pre", "sub", "sup",
+  "ul", "ol", "li", "blockquote", "pre", "sub", "sup", "img",
 ];
 
 const SANITIZE_OPTIONS = {
   ALLOWED_TAGS,
-  ALLOWED_ATTR: ["style", "class", "colspan", "rowspan", "start", "data-field-key"],
+  ALLOWED_ATTR: [
+    "style",
+    "class",
+    "colspan",
+    "rowspan",
+    "start",
+    "data-field-key",
+    "src",
+    "alt",
+    "title",
+    "width",
+    "height",
+  ],
   ALLOW_DATA_ATTR: false,
 };
+
+const INLINE_IMAGE_ID_RE = /^[0-9a-f]{32}$/;
+
+export function contractInlineImageUrl(
+  contractId: number | string | null | undefined,
+  imageId: string,
+): string {
+  if (!contractId || !INLINE_IMAGE_ID_RE.test(imageId)) return "";
+  return `/api/contracts/${contractId}/inline-images/${imageId}.webp`;
+}
 
 export function isRichHtml(content: string | null | undefined): boolean {
   return !!content && HTML_TAG_RE.test(content);
@@ -296,6 +319,7 @@ export function inspectContractTables(content: string | null | undefined): Contr
 export function applyTableAdjustments(
   content: string,
   adjustments: ContractTableAdjustments | undefined,
+  imageUrlFor?: (imageId: string) => string,
 ): string {
   if (!content || !adjustments || !Object.keys(adjustments).length) return content;
   const doc = new DOMParser().parseFromString(content, "text/html");
@@ -347,6 +371,8 @@ export function applyTableAdjustments(
       if (item === null || isNewContractTableRow(item)) {
         const row = doc.createElement("tr");
         const values = isNewContractTableRow(item) ? item.cells : [];
+        const rowImages: Record<string, ContractTableImage[]> =
+          isNewContractTableRow(item) && item.images ? item.images : {};
         for (let cellIndex = 0; cellIndex < columnCount; cellIndex += 1) {
           const cell = doc.createElement("td");
           const lines = String(values[cellIndex] || "").split(/\r?\n/);
@@ -354,6 +380,24 @@ export function applyTableAdjustments(
           for (const line of lines.slice(1)) {
             cell.appendChild(doc.createElement("br"));
             cell.appendChild(doc.createTextNode(line || "\u00a0"));
+          }
+          const cellImages = rowImages[String(cellIndex)] || [];
+          if (imageUrlFor && cellImages.length) {
+            const wrapper = doc.createElement("div");
+            wrapper.className = "contract-cell-images";
+            for (const image of cellImages) {
+              if (!INLINE_IMAGE_ID_RE.test(image.id)) continue;
+              const src = imageUrlFor(image.id);
+              if (!src) continue;
+              const img = doc.createElement("img");
+              img.src = src;
+              img.alt = image.name || "合同图片";
+              img.className = "contract-inline-image";
+              if (image.width > 0) img.setAttribute("width", String(image.width));
+              if (image.height > 0) img.setAttribute("height", String(image.height));
+              wrapper.appendChild(img);
+            }
+            if (wrapper.childElementCount) cell.appendChild(wrapper);
           }
           row.appendChild(cell);
         }

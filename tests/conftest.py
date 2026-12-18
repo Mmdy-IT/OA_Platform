@@ -37,13 +37,17 @@ def client(tmp_path, monkeypatch):
         user_permissions, "feishu_union_id_for_oa_user", lambda _user_id: ""
     )
     def fake_list_parties(force_refresh=False, query="", party_type=""):
-        if party_type != "甲方":
+        if party_type not in {"甲方", "乙方"}:
             return []
-        entity_name = (query or "测试甲方").strip()
+        entity_name = (
+            query or ("测试甲方" if party_type == "甲方" else "测试乙方")
+        ).strip()
+        side = "A" if party_type == "甲方" else "B"
+        suffix = sum(ord(char) for char in entity_name) % 100000
         return [
             {
-                "party_type": "甲方",
-                "party_code": "TEST",
+                "party_type": party_type,
+                "party_code": f"TEST{side}{suffix:05d}",
                 "entity_name": entity_name,
                 "unified_social_credit_code": "",
                 "account_name": "",

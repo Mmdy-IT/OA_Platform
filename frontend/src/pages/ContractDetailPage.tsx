@@ -452,6 +452,7 @@ export function ContractDetailPage() {
               fields={contract.fields_schema}
               tableAdjustments={contract.table_adjustments}
               contractNo={contract.contract_no}
+              imageContractId={contract.id}
               hideContractNumber={
                 contract.template_category === "通用类" && !!contract.bundle_id
               }

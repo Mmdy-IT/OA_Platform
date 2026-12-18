@@ -10,8 +10,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { hasPermission, useAuth } from "../auth";
-import { htmlToPlainText, renderPlaceholderHtml } from "../richtext";
-import type { Contract } from "../types";
+import {
+  contractInlineImageUrl,
+  htmlToPlainText,
+  renderPlaceholderHtml,
+} from "../richtext";
+import type { Contract, ContractTableImage } from "../types";
 import { compactDate, STATUS_LABEL, statusTone } from "./contractUtils";
 
 const SCM_SYNC_LABEL: Record<string, string> = {
@@ -119,6 +123,34 @@ export function MobileContractDetailPage() {
     () => [...(contract?.events || [])].slice(-4).reverse(),
     [contract?.events],
   );
+
+  const inlineImages = useMemo(() => {
+    const found: ContractTableImage[] = [];
+    const seen = new Set<string>();
+    for (const rows of Object.values(contract?.table_adjustments || {})) {
+      if (!Array.isArray(rows)) continue;
+      for (const row of rows) {
+        if (!row || typeof row !== "object" || !("images" in row) || !row.images) {
+          continue;
+        }
+        for (const items of Object.values(row.images)) {
+          if (!Array.isArray(items)) continue;
+          for (const image of items) {
+            if (
+              !image ||
+              seen.has(image.id) ||
+              !/^[0-9a-f]{32}$/i.test(image.id)
+            ) {
+              continue;
+            }
+            seen.add(image.id);
+            found.push(image);
+          }
+        }
+      }
+    }
+    return found.slice(0, 30);
+  }, [contract?.table_adjustments]);
 
   const openReview = (next: "approve" | "reject") => {
     setDecision(next);
@@ -286,6 +318,18 @@ export function MobileContractDetailPage() {
           <strong>{contract.title}</strong>
           <p>{excerpt || "暂无正文内容"}</p>
         </div>
+        {inlineImages.length > 0 && (
+          <div className="mobile-paper-images">
+            {inlineImages.map((image) => (
+              <img
+                key={image.id}
+                src={contractInlineImageUrl(contract.id, image.id)}
+                alt={image.name || "合同图片"}
+                loading="lazy"
+              />
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="mobile-detail-card">

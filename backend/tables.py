@@ -4,6 +4,10 @@ from copy import deepcopy
 
 from lxml import etree, html
 
+from .inline_images import (
+    INLINE_IMAGE_ID_RE,
+    MAX_INLINE_IMAGES_PER_CELL,
+)
 
 MAX_TABLES = 40
 MAX_BODY_ROWS = 200
@@ -69,6 +73,54 @@ def _row_dict(item) -> dict | None:
     return item if isinstance(item, dict) else None
 
 
+def _normalize_row_images(
+    raw_images,
+    column_count: int,
+) -> dict[str, list[dict]]:
+    if not isinstance(raw_images, dict):
+        return {}
+    normalized: dict[str, list[dict]] = {}
+    for raw_column, raw_items in list(raw_images.items())[:column_count]:
+        try:
+            column = int(str(raw_column).strip())
+        except (TypeError, ValueError):
+            continue
+        if column < 0 or column >= column_count or not isinstance(raw_items, list):
+            continue
+        items: list[dict] = []
+        for raw_item in raw_items[:MAX_INLINE_IMAGES_PER_CELL]:
+            if not isinstance(raw_item, dict):
+                continue
+            image_id = str(raw_item.get("id") or "").strip().lower()
+            if not INLINE_IMAGE_ID_RE.fullmatch(image_id):
+                continue
+            try:
+                size = max(0, int(raw_item.get("size") or 0))
+            except (TypeError, ValueError):
+                size = 0
+            try:
+                width = max(0, int(raw_item.get("width") or 0))
+            except (TypeError, ValueError):
+                width = 0
+            try:
+                height = max(0, int(raw_item.get("height") or 0))
+            except (TypeError, ValueError):
+                height = 0
+            name = str(raw_item.get("name") or "图片").strip()[:255] or "图片"
+            items.append(
+                {
+                    "id": image_id,
+                    "name": name,
+                    "size": size,
+                    "width": width,
+                    "height": height,
+                }
+            )
+        if items:
+            normalized[str(column)] = items
+    return normalized
+
+
 def _new_row(item: dict, table_index: int, position: int, column_count: int, seen_ids: set[str]) -> dict:
     cells = item.get("cells") if isinstance(item.get("cells"), list) else []
     normalized_cells = [str(value or "")[:2000] for value in cells[:column_count]]
@@ -77,7 +129,11 @@ def _new_row(item: dict, table_index: int, position: int, column_count: int, see
     while row_id in seen_ids:
         row_id = f"{row_id[:72]}-{position}-{len(seen_ids)}"
     seen_ids.add(row_id)
-    return {"id": row_id, "cells": normalized_cells}
+    normalized: dict = {"id": row_id, "cells": normalized_cells}
+    images = _normalize_row_images(item.get("images"), column_count)
+    if images:
+        normalized["images"] = images
+    return normalized
 
 
 def _normalize_rows(
@@ -174,6 +230,7 @@ def apply_table_adjustments(content: str, adjustments: dict | None) -> str:
             if isinstance(item, dict):
                 row = html.Element("tr")
                 cells = item.get("cells") if isinstance(item.get("cells"), list) else []
+                images = _normalize_row_images(item.get("images"), model["column_count"])
                 for column in range(max(1, model["column_count"])):
                     value = str(cells[column] if column < len(cells) else "")
                     cell = html.Element("td")
@@ -183,6 +240,17 @@ def apply_table_adjustments(content: str, adjustments: dict | None) -> str:
                         br = html.Element("br")
                         br.tail = line or "\u00a0"
                         cell.append(br)
+                    cell_images = images.get(str(column), [])
+                    if cell_images:
+                        wrapper = html.Element("div")
+                        wrapper.set("class", "contract-cell-images")
+                        for image in cell_images:
+                            img = html.Element("img")
+                            img.set("src", f"inline-image:{image['id']}")
+                            img.set("data-inline-image-id", image["id"])
+                            img.set("alt", image["name"])
+                            wrapper.append(img)
+                        cell.append(wrapper)
                     row.append(cell)
                 target.append(row)
             else:

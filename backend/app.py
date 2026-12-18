@@ -7,6 +7,7 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from urllib.parse import quote, unquote
@@ -33,6 +34,7 @@ from . import (
     contract_archive,
     db as db_module,
     generic_approvals,
+    inline_images,
     procurement,
     party_db,
     scm_sync,
@@ -44,6 +46,7 @@ from . import (
 from .amounts import apply_auto_amounts, apply_table_row_auto_values
 from .contract_number import (
     DEFAULT_CONTRACT_CODE,
+    build_contract_number,
     next_contract_number,
     normalize_contract_code,
     normalize_party_code,
@@ -352,6 +355,10 @@ def _attachments_root() -> Path:
     return Path(db_module.DATA_DIR) / "attachments"
 
 
+def _inline_images_root() -> Path:
+    return Path(db_module.DATA_DIR) / "contract-inline-images"
+
+
 def _approval_upload_root() -> Path:
     return Path(db_module.DATA_DIR) / "approval_uploads"
 
@@ -411,6 +418,77 @@ def _remove_attachment_files(conn, contract_ids: list[int]) -> None:
             directory.rmdir()
         except OSError:
             pass
+
+
+def _contract_inline_image_ids(adjustments: dict) -> set[str]:
+    found: set[str] = set()
+    if not isinstance(adjustments, dict):
+        return found
+    for rows in adjustments.values():
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            images = row.get("images")
+            if not isinstance(images, dict):
+                continue
+            for items in images.values():
+                if not isinstance(items, list):
+                    continue
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    image_id = str(item.get("id") or "").strip().lower()
+                    if inline_images.INLINE_IMAGE_ID_RE.fullmatch(image_id):
+                        found.add(image_id)
+    return found
+
+
+def _validate_inline_image_refs(contract_id: int, adjustments: dict) -> None:
+    image_ids = _contract_inline_image_ids(adjustments)
+    if not image_ids:
+        return
+    directory = _inline_images_root() / str(contract_id)
+    missing = [
+        image_id
+        for image_id in sorted(image_ids)
+        if not (directory / f"{image_id}.webp").is_file()
+    ]
+    if missing:
+        raise HTTPException(
+            status_code=422,
+            detail="合同表格中的图片不存在或已失效，请重新上传后再保存",
+        )
+
+
+def _prune_inline_images(contract_id: int, adjustments: dict) -> None:
+    directory = _inline_images_root() / str(contract_id)
+    if not directory.is_dir():
+        return
+    referenced = {
+        f"{image_id}.webp" for image_id in _contract_inline_image_ids(adjustments)
+    }
+    for path in list(directory.iterdir()):
+        if not path.is_file() or path.name in referenced:
+            continue
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Failed to remove inline image file %s", path)
+    try:
+        directory.rmdir()
+    except OSError:
+        pass
+
+
+def _remove_inline_image_files(contract_ids: list[int]) -> None:
+    for contract_id in contract_ids:
+        directory = _inline_images_root() / str(contract_id)
+        try:
+            shutil.rmtree(directory, ignore_errors=True)
+        except OSError:
+            logger.warning("Failed to remove inline image directory %s", directory)
 
 
 def _public_user(user: dict) -> dict:
@@ -667,45 +745,54 @@ def _required_bundle_templates(conn, template_id: int) -> list[dict]:
     return list(unique.values())
 
 
-_PARTY_A_NAME_KEYS = {"party_a", "party_a_name", "甲方", "甲方名称", "甲方主体名称"}
+_PARTY_NAME_KEYS = {
+    "甲方": {"party_a", "party_a_name", "甲方", "甲方名称", "甲方主体名称"},
+    "乙方": {"party_b", "party_b_name", "乙方", "乙方名称", "乙方主体名称"},
+}
 
 
-def _party_a_name(fields: list[dict], values: dict[str, str]) -> str:
+def _party_name(
+    fields: list[dict], values: dict[str, str], party_type: str
+) -> str:
+    auto_fill_role = "party_a_name" if party_type == "甲方" else "party_b_name"
     for field in fields:
-        if str(field.get("auto_fill") or "") == "party_a_name":
+        if str(field.get("auto_fill") or "") == auto_fill_role:
             value = values.get(str(field.get("key") or ""), "").strip()
             if value:
                 return value
+    party_keys = _PARTY_NAME_KEYS[party_type]
     for field in fields:
         key = str(field.get("key") or "").strip()
         label = str(field.get("label") or "").replace(" ", "").strip()
-        if key in _PARTY_A_NAME_KEYS or label in _PARTY_A_NAME_KEYS:
+        if key in party_keys or label in party_keys:
             value = values.get(key, "").strip()
             if value:
                 return value
     return ""
 
 
-def _party_contract_code(
+def _party_code_for_contract(
     fields: list[dict],
     values: dict[str, str],
-    *,
-    allow_default: bool,
+    party_type: str,
 ) -> str | None:
-    party_name = _party_a_name(fields, values)
+    party_name = _party_name(fields, values, party_type)
     if not party_name:
-        return DEFAULT_CONTRACT_CODE if allow_default else None
+        return None
     try:
-        code = party_db.party_code_for_party(party_name, "甲方")
+        code = party_db.party_code_for_party(party_name, party_type)
     except party_db.PartyDatabaseError as exc:
         raise HTTPException(
             status_code=503,
-            detail="甲方主体信息库暂时不可用，请稍后重试",
+            detail=f"{party_type}主体信息库暂时不可用，请稍后重试",
         ) from exc
     if not code:
         raise HTTPException(
             status_code=422,
-            detail=f"甲方主体「{party_name}」尚未配置主体编码，请先在甲方主体信息中维护",
+            detail=(
+                f"{party_type}主体「{party_name}」尚未配置主体编码，"
+                f"请先在{party_type}主体信息中维护"
+            ),
         )
     try:
         return normalize_party_code(code)
@@ -713,16 +800,49 @@ def _party_contract_code(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+def _contract_number_exists(
+    conn, contract_no: str, exclude_contract_id: int | None = None
+) -> bool:
+    if exclude_contract_id is None:
+        row = conn.execute(
+            "SELECT 1 FROM contracts WHERE contract_no = ?",
+            (contract_no,),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT 1 FROM contracts WHERE contract_no = ? AND id <> ?",
+            (contract_no, exclude_contract_id),
+        ).fetchone()
+    return row is not None
+
+
 def _refreshed_contract_identity(conn, row, fields: list[dict], values: dict[str, str]) -> tuple[str, str]:
     current_no = str(row["contract_no"])
     current_code = str(row["contract_code"] or DEFAULT_CONTRACT_CODE)
-    new_code = _party_contract_code(fields, values, allow_default=False)
-    if not new_code or new_code == current_code:
+    if row["template_category"] == "通用类" and row["bundle_id"]:
         return current_no, current_code
-    try:
-        new_no = next_contract_number(conn, new_code)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    party_a_code = _party_code_for_contract(fields, values, "甲方")
+    party_b_code = _party_code_for_contract(fields, values, "乙方")
+    if party_a_code and party_b_code:
+        new_code = party_a_code
+        new_no = build_contract_number(party_a_code, party_b_code)
+    elif party_a_code and party_a_code != current_code:
+        new_code = party_a_code
+        try:
+            new_no = next_contract_number(conn, new_code)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    else:
+        return current_no, current_code
+    if new_no == current_no and new_code == current_code:
+        return current_no, current_code
+    if new_no != current_no and _contract_number_exists(
+        conn, new_no, int(row["id"])
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail=f"合同编号「{new_no}」已被其他合同使用",
+        )
     return new_no, new_code
 
 
@@ -745,19 +865,40 @@ def _insert_contract_record(
         template_row["content"], table_adjustments
     )
     adjustments = apply_table_row_auto_values(template_row["content"], adjustments)
+    if _contract_inline_image_ids(adjustments):
+        raise HTTPException(
+            status_code=422,
+            detail="请先保存合同草稿后再上传表格图片",
+        )
     values = apply_auto_amounts(template_row["content"], adjustments, fields, values)
     values = _filter_values(values, fields)
     _ensure_valid_field_values(fields, values)
     now = utcnow()
-    contract_code = (
-        normalize_contract_code(contract_code_override)
-        if contract_code_override
-        else _party_contract_code(fields, values, allow_default=True)
-    ) or DEFAULT_CONTRACT_CODE
-    try:
-        contract_no = next_contract_number(conn, contract_code)
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if contract_code_override:
+        contract_code = normalize_contract_code(contract_code_override)
+        try:
+            contract_no = next_contract_number(conn, contract_code)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    else:
+        party_a_code = _party_code_for_contract(fields, values, "甲方")
+        party_b_code = _party_code_for_contract(fields, values, "乙方")
+        contract_code = party_a_code or DEFAULT_CONTRACT_CODE
+        if party_a_code and party_b_code:
+            contract_no = build_contract_number(party_a_code, party_b_code)
+            if _contract_number_exists(conn, contract_no):
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"合同编号「{contract_no}」已存在，"
+                        "同一甲方和乙方主体不能重复生成相同合同编号"
+                    ),
+                )
+        else:
+            try:
+                contract_no = next_contract_number(conn, contract_code)
+            except ValueError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
     cursor = conn.execute(
         """
         INSERT INTO contracts(
@@ -855,16 +996,22 @@ def _submit_bundle(
         adjustments = apply_table_row_auto_values(member["template_content"], adjustments)
         values = warehouse_db.resolve_warehouse_values(values, fields)
         values = apply_auto_amounts(member["template_content"], adjustments, fields, values)
+        contract_no, contract_code = _refreshed_contract_identity(
+            conn, member, fields, values
+        )
         conn.execute(
             """
             UPDATE contracts
-               SET status = 'pending', submitted_at = ?, updated_at = ?,
+               SET contract_no = ?, contract_code = ?,
+                   status = 'pending', submitted_at = ?, updated_at = ?,
                    field_values_json = ?, table_adjustments_json = ?,
                    reviewed_at = NULL, reviewer_id = NULL, reviewer_name = NULL,
                    review_comment = ''
              WHERE id = ?
             """,
             (
+                contract_no,
+                contract_code,
                 now,
                 now,
                 json.dumps(values, ensure_ascii=False),
@@ -896,8 +1043,8 @@ def _submit_bundle(
         )
         _sync_contract_archive(
             oa_contract_id=member["id"],
-            contract_no=member["contract_no"],
-            contract_code=member["contract_code"] or DEFAULT_CONTRACT_CODE,
+            contract_no=contract_no,
+            contract_code=contract_code,
             contract_name=member["title"],
             contract_status="pending",
             initiator_name=member["creator_name"],
@@ -4143,6 +4290,103 @@ def delete_attachment(
     return {"ok": True}
 
 
+@app.post(
+    "/api/contracts/{contract_id}/inline-images",
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_contract_inline_image(
+    contract_id: int,
+    file: UploadFile = File(...),
+    user: dict = Depends(require_permission("contracts")),
+):
+    with db_cursor() as conn:
+        contract = conn.execute(
+            "SELECT * FROM contracts WHERE id = ?", (contract_id,)
+        ).fetchone()
+        if not contract:
+            raise HTTPException(status_code=404, detail="合同不存在")
+        if contract["creator_id"] != user["id"] and not has_role(user, "admin"):
+            raise HTTPException(status_code=403, detail="无权修改该合同")
+        if contract["status"] not in {"draft", "rejected"}:
+            raise HTTPException(status_code=409, detail="仅草稿或已驳回合同可以上传表格图片")
+
+    original_name = inline_images.normalize_image_name(file.filename)
+    suffix = Path(original_name).suffix.lower()
+    if suffix not in inline_images.ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=422,
+            detail="表格图片仅支持 JPG、PNG、WebP、BMP、TIFF 格式",
+        )
+    payload = await file.read(inline_images.MAX_INLINE_IMAGE_BYTES + 1)
+    if len(payload) > inline_images.MAX_INLINE_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="单张图片不能超过 10MB")
+    try:
+        webp_bytes, width, height = inline_images.process_image(payload)
+    except inline_images.InlineImageError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    directory = _inline_images_root() / str(contract_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    existing_count = sum(
+        1
+        for path in directory.iterdir()
+        if path.is_file()
+        and inline_images.INLINE_IMAGE_FILENAME_RE.fullmatch(path.name)
+    )
+    if existing_count >= inline_images.MAX_INLINE_IMAGES_PER_CONTRACT:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "每份合同最多上传 "
+                f"{inline_images.MAX_INLINE_IMAGES_PER_CONTRACT} 张表格图片"
+            ),
+        )
+    image_id = secrets.token_hex(16)
+    stored_path = directory / f"{image_id}.webp"
+    stored_path.write_bytes(webp_bytes)
+    return {
+        "item": {
+            "id": image_id,
+            "name": original_name,
+            "size": len(webp_bytes),
+            "width": width,
+            "height": height,
+            "content_type": "image/webp",
+        }
+    }
+
+
+@app.get("/api/contracts/{contract_id}/inline-images/{filename}")
+def get_contract_inline_image(
+    contract_id: int,
+    filename: str,
+    user: dict = Depends(get_current_user),
+):
+    if not inline_images.INLINE_IMAGE_FILENAME_RE.fullmatch(filename):
+        raise HTTPException(status_code=404, detail="合同图片不存在")
+    with db_cursor() as conn:
+        contract = conn.execute(
+            "SELECT id, creator_id FROM contracts WHERE id = ?", (contract_id,)
+        ).fetchone()
+        if not contract:
+            raise HTTPException(status_code=404, detail="合同不存在")
+        if not _can_view_contract(
+            conn,
+            contract_id,
+            int(contract["creator_id"]),
+            user,
+        ):
+            raise HTTPException(status_code=403, detail="无权查看该合同图片")
+    path = _inline_images_root() / str(contract_id) / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="合同图片文件不存在")
+    return FileResponse(
+        path,
+        media_type="image/webp",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
+
+
 @app.post("/api/contracts", status_code=status.HTTP_201_CREATED)
 def create_contract(
     payload: ContractCreate,
@@ -4254,6 +4498,7 @@ def update_contract(
     payload: ContractUpdate,
     user: dict = Depends(require_permission("contracts")),
 ):
+    saved_adjustments: dict = {}
     with db_cursor(commit=True) as conn:
         row = conn.execute("SELECT * FROM contracts WHERE id = ?", (contract_id,)).fetchone()
         if not row:
@@ -4293,6 +4538,7 @@ def update_contract(
         current_adjustments = apply_table_row_auto_values(
             row["template_content"], current_adjustments
         )
+        _validate_inline_image_refs(contract_id, current_adjustments)
         current_values = warehouse_db.resolve_warehouse_values(current_values, fields)
         current_values = apply_auto_amounts(
             row["template_content"], current_adjustments, fields, current_values
@@ -4334,7 +4580,10 @@ def update_contract(
             contract_category=row["template_category"],
             review_comment=row["review_comment"] or "",
         )
-        return _fetch_contract(conn, contract_id, user)
+        saved_adjustments = current_adjustments
+        result = _fetch_contract(conn, contract_id, user)
+    _prune_inline_images(contract_id, saved_adjustments)
+    return result
 
 
 @app.get("/api/contracts/{contract_id}/approver-requirements")
@@ -4773,6 +5022,7 @@ def delete_contract(
         except contract_archive.ContractArchiveError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
     scm_sync_jobs.remove_snapshot_files(snapshot_paths)
+    _remove_inline_image_files(member_ids)
     return {"ok": True, "deleted_count": len(member_ids)}
 
 

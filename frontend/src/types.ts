@@ -229,6 +229,15 @@ export type ContractStatus =
 export interface ContractTableNewRow {
   id: string;
   cells: string[];
+  images?: Record<string, ContractTableImage[]>;
+}
+
+export interface ContractTableImage {
+  id: string;
+  name: string;
+  size: number;
+  width: number;
+  height: number;
 }
 
 export type ContractTableRow = number | null | ContractTableNewRow;

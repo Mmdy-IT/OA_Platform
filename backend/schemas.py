@@ -6,6 +6,11 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .contract_number import normalize_contract_code, normalize_party_code
+from .inline_images import (
+    INLINE_IMAGE_ID_RE,
+    MAX_INLINE_IMAGES_PER_CELL,
+    MAX_INLINE_IMAGES_PER_CONTRACT,
+)
 from .richtext import (
     AUTO_PLACEHOLDER_KEYS,
     FIELD_KEY_RE,
@@ -24,14 +29,54 @@ APPROVAL_CATEGORIES = (
 )
 
 
+class TableCellImage(BaseModel):
+    id: str = Field(min_length=32, max_length=32)
+    name: str = Field(default="图片", max_length=255)
+    size: int = Field(default=0, ge=0)
+    width: int = Field(default=0, ge=0, le=100000)
+    height: int = Field(default=0, ge=0, le=100000)
+
+    @field_validator("id")
+    @classmethod
+    def validate_id(cls, value: str) -> str:
+        value = value.strip().lower()
+        if not INLINE_IMAGE_ID_RE.fullmatch(value):
+            raise ValueError("图片标识格式不正确")
+        return value
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        return str(value or "图片").strip()[:255] or "图片"
+
+
 class NewTableRow(BaseModel):
     id: str = Field(min_length=1, max_length=80)
     cells: list[str] = Field(default_factory=list, max_length=60)
+    images: dict[str, list[TableCellImage]] = Field(default_factory=dict)
 
     @field_validator("cells")
     @classmethod
     def normalize_cells(cls, values: list[str]) -> list[str]:
         return [str(value or "")[:2000] for value in values]
+
+    @field_validator("images")
+    @classmethod
+    def normalize_images(
+        cls, values: dict[str, list[TableCellImage]]
+    ) -> dict[str, list[TableCellImage]]:
+        normalized: dict[str, list[TableCellImage]] = {}
+        for raw_column, items in values.items():
+            column = str(raw_column).strip()
+            if not column.isdigit() or int(column) >= 60:
+                raise ValueError("图片列索引格式不正确")
+            if len(items) > MAX_INLINE_IMAGES_PER_CELL:
+                raise ValueError(
+                    f"每个单元格最多上传 {MAX_INLINE_IMAGES_PER_CELL} 张图片"
+                )
+            if items:
+                normalized[column] = items
+        return normalized
 
 
 TableRowSelection = list[int | None | NewTableRow]
@@ -58,11 +103,19 @@ def validate_table_adjustments(value: TableAdjustments | None) -> TableAdjustmen
         return None
     if len(value) > 40:
         raise ValueError("单份合同最多支持调整 40 张表格")
+    total_images = 0
     for key, rows in value.items():
         if not str(key).strip().isdigit():
             raise ValueError("表格编号格式不正确")
         if len(rows) > 200:
             raise ValueError("单张表格最多支持 200 行")
+        for row in rows:
+            if isinstance(row, NewTableRow):
+                total_images += sum(len(items) for items in row.images.values())
+    if total_images > MAX_INLINE_IMAGES_PER_CONTRACT:
+        raise ValueError(
+            f"单份合同最多上传 {MAX_INLINE_IMAGES_PER_CONTRACT} 张表格图片"
+        )
     return value
 
 
