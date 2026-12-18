@@ -107,7 +107,7 @@ DEFAULT_MODULES: list[dict[str, Any]] = [
         "label": "甲方主体信息",
         "group_name": "合同管理",
         "kind": "page",
-        "description": "查看、搜索并维护甲方主体及主体编号。",
+        "description": "查看、搜索并维护甲方主体及主体编码。",
         "menu_path": "/party-a",
         "icon": "TeamOutlined",
         "sort_order": 20,

@@ -16,7 +16,7 @@ class PartyDatabaseError(RuntimeError):
 
 
 class PartyConflictError(PartyDatabaseError):
-    """Raised when a party with the same name already exists."""
+    """Raised when a party with the same name or credit code already exists."""
 
 
 class PartyNotFoundError(PartyDatabaseError):
@@ -25,7 +25,7 @@ class PartyNotFoundError(PartyDatabaseError):
 
 PARTY_COLUMNS = (
     "party_type",
-    "party_no",
+    "party_code",
     "entity_name",
     "unified_social_credit_code",
     "account_name",
@@ -68,7 +68,8 @@ def _ensure_schema(cursor, full_table: str) -> None:
     if _SCHEMA_READY:
         return
     cursor.execute(f"SHOW COLUMNS FROM {full_table}")
-    columns = {str(row.get("Field") or "") for row in cursor.fetchall()}
+    column_rows = list(cursor.fetchall())
+    columns = {str(row.get("Field") or "") for row in column_rows}
     if "party_type" not in columns:
         cursor.execute(
             f"ALTER TABLE {full_table} "
@@ -76,19 +77,123 @@ def _ensure_schema(cursor, full_table: str) -> None:
             "COMMENT '主体类型：甲方/乙方' AFTER `entity_name`"
         )
         cursor.execute(f"UPDATE {full_table} SET `party_type` = '甲方'")
-    if "contract_code" in columns and "party_no" not in columns:
-        cursor.execute(
-            f"ALTER TABLE {full_table} "
-            "CHANGE COLUMN `contract_code` `party_no` VARCHAR(20) "
-            "NOT NULL DEFAULT '' COMMENT '主体编号'"
-        )
-    elif "party_no" not in columns:
-        cursor.execute(
-            f"ALTER TABLE {full_table} "
-            "ADD COLUMN `party_no` VARCHAR(20) NOT NULL DEFAULT '' "
-            "COMMENT '主体编号' AFTER `party_type`"
-        )
+        columns.add("party_type")
+    if "party_code" not in columns:
+        if "party_no" in columns:
+            cursor.execute(
+                f"ALTER TABLE {full_table} "
+                "CHANGE COLUMN `party_no` `party_code` VARCHAR(20) "
+                "NOT NULL DEFAULT '' COMMENT '主体编码'"
+            )
+        elif "contract_code" in columns:
+            cursor.execute(
+                f"ALTER TABLE {full_table} "
+                "CHANGE COLUMN `contract_code` `party_code` VARCHAR(20) "
+                "NOT NULL DEFAULT '' COMMENT '主体编码'"
+            )
+        else:
+            cursor.execute(
+                f"ALTER TABLE {full_table} "
+                "ADD COLUMN `party_code` VARCHAR(20) NOT NULL DEFAULT '' "
+                "COMMENT '主体编码' AFTER `party_type`"
+            )
+        columns.add("party_code")
+    else:
+        if "party_no" in columns:
+            cursor.execute(
+                f"UPDATE {full_table} SET `party_code` = `party_no` "
+                "WHERE (`party_code` IS NULL OR `party_code` = '') "
+                "AND `party_no` <> ''"
+            )
+        if "contract_code" in columns:
+            cursor.execute(
+                f"UPDATE {full_table} SET `party_code` = `contract_code` "
+                "WHERE (`party_code` IS NULL OR `party_code` = '') "
+                "AND `contract_code` <> ''"
+            )
+    _ensure_credit_code_primary_key(cursor, full_table, columns)
     _SCHEMA_READY = True
+
+
+def _ensure_credit_code_primary_key(
+    cursor, full_table: str, columns: set[str]
+) -> None:
+    if "unified_social_credit_code" not in columns:
+        raise PartyDatabaseError("主体信息表缺少统一社会信用代码字段")
+
+    cursor.execute(f"SHOW COLUMNS FROM {full_table}")
+    column_rows = list(cursor.fetchall())
+    column_info = {
+        str(row.get("Field") or ""): row for row in column_rows
+    }
+    cursor.execute(f"SHOW INDEX FROM {full_table}")
+    index_rows = list(cursor.fetchall())
+    primary_columns = [
+        str(row.get("Column_name") or "")
+        for row in sorted(
+            (
+                row
+                for row in index_rows
+                if str(row.get("Key_name") or "") == "PRIMARY"
+            ),
+            key=lambda row: int(row.get("Seq_in_index") or 0),
+        )
+    ]
+    if primary_columns == ["unified_social_credit_code"]:
+        return
+
+    cursor.execute(
+        f"SELECT 1 FROM {full_table} "
+        "WHERE `unified_social_credit_code` IS NULL "
+        "OR TRIM(`unified_social_credit_code`) = '' LIMIT 1"
+    )
+    if cursor.fetchone():
+        raise PartyDatabaseError(
+            "主体信息表存在空的统一社会信用代码，无法将其设为主键"
+        )
+    cursor.execute(
+        f"SELECT 1 FROM {full_table} "
+        "GROUP BY `unified_social_credit_code` "
+        "HAVING COUNT(*) > 1 LIMIT 1"
+    )
+    if cursor.fetchone():
+        raise PartyDatabaseError(
+            "主体信息表存在重复的统一社会信用代码，无法将其设为主键"
+        )
+
+    auto_increment_columns = {
+        field
+        for field, row in column_info.items()
+        if "auto_increment" in str(row.get("Extra") or "").lower()
+    }
+    dropped_auto_increment = [
+        column for column in primary_columns if column in auto_increment_columns
+    ]
+    if dropped_auto_increment:
+        indexed_leading_columns = {
+            str(row.get("Column_name") or "")
+            for row in index_rows
+            if str(row.get("Key_name") or "") != "PRIMARY"
+            and int(row.get("Seq_in_index") or 0) == 1
+        }
+        for column in dropped_auto_increment:
+            if column not in indexed_leading_columns:
+                index_name = f"idx_auto_{column}"[:64]
+                cursor.execute(
+                    f"ALTER TABLE {full_table} "
+                    f"ADD INDEX `{index_name}` (`{column}`)"
+                )
+
+    if primary_columns:
+        cursor.execute(
+            f"ALTER TABLE {full_table} DROP PRIMARY KEY, "
+            "ADD PRIMARY KEY (`unified_social_credit_code`)"
+        )
+    else:
+        cursor.execute(
+            f"ALTER TABLE {full_table} "
+            "ADD PRIMARY KEY (`unified_social_credit_code`)"
+        )
 
 
 def _fetch_parties() -> list[dict[str, str]]:
@@ -113,10 +218,14 @@ def _fetch_parties() -> list[dict[str, str]]:
     items: list[dict[str, str]] = []
     seen: set[str] = set()
     for row in rows:
+        credit_code = str(
+            row.get("unified_social_credit_code") or ""
+        ).strip()
         name = str(row.get("entity_name") or "").strip()
-        if not name or name in seen:
+        dedupe_key = credit_code or name
+        if not name or not dedupe_key or dedupe_key in seen:
             continue
-        seen.add(name)
+        seen.add(dedupe_key)
         items.append({column: str(row.get(column) or "").strip() for column in PARTY_COLUMNS})
     return items
 
@@ -166,8 +275,6 @@ def create_party(values: dict[str, str]) -> dict[str, str]:
     cleaned["party_type"] = (
         "甲方" if cleaned["party_type"] == "甲方" else "乙方"
     )
-    if cleaned["party_type"] == "乙方":
-        cleaned["party_no"] = ""
     connection = None
     try:
         connection = pymysql.connect(**connection_config())
@@ -218,8 +325,6 @@ def update_party(original_credit_code: str, values: dict[str, str]) -> dict[str,
         for column in PARTY_COLUMNS
     }
     cleaned["party_type"] = "甲方" if cleaned["party_type"] == "甲方" else "乙方"
-    if cleaned["party_type"] == "乙方":
-        cleaned["party_no"] = ""
     connection = None
     try:
         connection = pymysql.connect(**connection_config())
@@ -269,13 +374,13 @@ def update_party(original_credit_code: str, values: dict[str, str]) -> dict[str,
     return cleaned
 
 
-def party_number_for_party(entity_name: str, party_type: str = "甲方") -> str:
+def party_code_for_party(entity_name: str, party_type: str = "甲方") -> str:
     name = (entity_name or "").strip()
     if not name:
         return ""
     for item in list_parties(query=name, party_type=party_type):
         if item.get("entity_name") == name:
-            return str(item.get("party_no") or "").strip()
+            return str(item.get("party_code") or "").strip()
     return ""
 
 

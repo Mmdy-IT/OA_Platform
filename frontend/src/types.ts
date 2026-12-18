@@ -122,7 +122,7 @@ export type AutoFillRole = PartyAutoFillRole | WarehouseAutoFillRole;
 
 export interface PartyInfo {
   party_type: "甲方" | "乙方";
-  party_no: string;
+  party_code: string;
   entity_name: string;
   unified_social_credit_code: string;
   account_name: string;

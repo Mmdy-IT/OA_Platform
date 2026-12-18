@@ -43,7 +43,7 @@ def client(tmp_path, monkeypatch):
         return [
             {
                 "party_type": "甲方",
-                "party_no": "TEST",
+                "party_code": "TEST",
                 "entity_name": entity_name,
                 "unified_social_credit_code": "",
                 "account_name": "",

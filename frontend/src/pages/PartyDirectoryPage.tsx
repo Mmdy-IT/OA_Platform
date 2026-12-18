@@ -8,7 +8,7 @@ import type { PartyInfo } from "../types";
 
 const PARTY_LABELS: Record<keyof PartyInfo, string> = {
   party_type: "主体类型",
-  party_no: "主体编号",
+  party_code: "主体编码",
   entity_name: "主体名称",
   unified_social_credit_code: "统一社会信用代码",
   account_name: "户名",
@@ -54,7 +54,7 @@ export function PartyDirectoryPage({
   const openCreate = () => {
     setEditing(null);
     form.resetFields();
-    form.setFieldsValue({ party_type: partyType, party_no: "" });
+    form.setFieldsValue({ party_type: partyType, party_code: "" });
     setOpen(true);
   };
 
@@ -96,17 +96,13 @@ export function PartyDirectoryPage({
       fixed: "left",
       render: (value: string) => <strong className="party-name-cell">{value}</strong>,
     },
-    ...(isPartyA
-      ? [
-          {
-            title: PARTY_LABELS.party_no,
-            dataIndex: "party_no",
-            key: "party_no",
-            width: 150,
-            render: (value: string) => value ? <code>{value}</code> : "—",
-          },
-        ]
-      : []),
+    {
+      title: PARTY_LABELS.party_code,
+      dataIndex: "party_code",
+      key: "party_code",
+      width: 150,
+      render: (value: string) => value ? <code>{value}</code> : "—",
+    },
     ...(
       [
         "unified_social_credit_code",
@@ -165,12 +161,12 @@ export function PartyDirectoryPage({
           <span>共 {items.length} 个主体</span>
         </div>
         <Table
-          rowKey="entity_name"
+          rowKey="unified_social_credit_code"
           loading={loading}
           columns={columns}
           dataSource={items}
           pagination={{ pageSize: 10, showSizeChanger: false }}
-          scroll={{ x: isPartyA ? 1610 : 1460 }}
+          scroll={{ x: 1670 }}
           locale={{ emptyText: "暂无主体信息" }}
         />
       </div>
@@ -190,15 +186,13 @@ export function PartyDirectoryPage({
         destroyOnClose
       >
         <Form form={form} layout="vertical" className="party-form-grid">
-          {isPartyA && (
-            <Form.Item
-              name="party_no"
-              label={PARTY_LABELS.party_no}
-              rules={[{ required: true, message: "请输入主体编号" }]}
-            >
-              <Input maxLength={20} placeholder="例如：MMDY-CG" />
-            </Form.Item>
-          )}
+          <Form.Item
+            name="party_code"
+            label={PARTY_LABELS.party_code}
+            rules={[{ required: true, message: "请输入主体编码" }]}
+          >
+            <Input maxLength={20} placeholder="例如：MMDY-CG" />
+          </Form.Item>
           <Form.Item
             name="entity_name"
             label={PARTY_LABELS.entity_name}

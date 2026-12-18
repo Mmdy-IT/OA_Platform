@@ -6,7 +6,7 @@ import type { PartyInfo } from "../types";
 
 const LABELS: Record<keyof PartyInfo, string> = {
   party_type: "主体类型",
-  party_no: "主体编号",
+  party_code: "主体编码",
   entity_name: "主体名称",
   unified_social_credit_code: "统一社会信用代码",
   account_name: "户名",
@@ -18,7 +18,6 @@ const LABELS: Record<keyof PartyInfo, string> = {
 };
 
 export function MobilePartyPage({ partyType }: { partyType: "甲方" | "乙方" }) {
-  const isPartyA = partyType === "甲方";
   const [items, setItems] = useState<PartyInfo[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -48,7 +47,12 @@ export function MobilePartyPage({ partyType }: { partyType: "甲方" | "乙方" 
     const text = query.trim().toLowerCase();
     if (!text) return items;
     return items.filter((item) =>
-      [item.entity_name, item.unified_social_credit_code, item.contact_address]
+      [
+        item.entity_name,
+        item.party_code,
+        item.unified_social_credit_code,
+        item.contact_address,
+      ]
         .join(" ")
         .toLowerCase()
         .includes(text),
@@ -58,7 +62,7 @@ export function MobilePartyPage({ partyType }: { partyType: "甲方" | "乙方" 
   const openCreate = () => {
     setEditing(null);
     form.resetFields();
-    form.setFieldsValue({ party_type: partyType });
+    form.setFieldsValue({ party_type: partyType, party_code: "" });
     setOpen(true);
   };
 
@@ -125,7 +129,7 @@ export function MobilePartyPage({ partyType }: { partyType: "甲方" | "乙方" 
               </button>
             </div>
             <div className="mobile-party-meta">
-              {isPartyA && <div><span>主体编号</span><strong>{item.party_no || "—"}</strong></div>}
+              <div><span>主体编码</span><strong>{item.party_code || "—"}</strong></div>
               <div><span>开户行</span><strong>{item.bank_name || "—"}</strong></div>
               <div><span>联系人</span><strong>{item.contact_phone || "—"}</strong></div>
             </div>
@@ -151,11 +155,9 @@ export function MobilePartyPage({ partyType }: { partyType: "甲方" | "乙方" 
         styles={{ body: { maxHeight: "64vh", overflowY: "auto" } }}
       >
         <Form form={form} layout="vertical" className="mobile-party-form">
-          {isPartyA && (
-            <Form.Item name="party_no" label={LABELS.party_no} rules={[{ required: true, message: "请输入主体编号" }]}>
-              <Input maxLength={20} placeholder="例如：MMDY-CG" />
-            </Form.Item>
-          )}
+          <Form.Item name="party_code" label={LABELS.party_code} rules={[{ required: true, message: "请输入主体编码" }]}>
+            <Input maxLength={20} placeholder="例如：MMDY-CG" />
+          </Form.Item>
           <Form.Item name="entity_name" label={LABELS.entity_name} rules={[{ required: true, message: "请输入主体名称" }]}>
             <Input maxLength={255} />
           </Form.Item>
